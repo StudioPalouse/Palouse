@@ -6,7 +6,7 @@ import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 
-const { invitation, member, organization, person, user } = schema;
+const { invitation, member, organization, person, session, twoFactor, user } = schema;
 const INVITE_DAYS = 7;
 
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -29,7 +29,7 @@ export function listOrganizations(db: Db, userId: string): Promise<Organization[
 export async function listMembers(ctx: Context): Promise<Member[]> {
   const rows = await inTenant(ctx, (tx) =>
     tx
-      .select({ member, name: user.name, email: user.email })
+      .select({ member, name: user.name, email: user.email, twoStep: user.twoFactorEnabled })
       .from(member)
       .innerJoin(user, eq(user.id, member.userId))
       .where(eq(member.organizationId, ctx.organizationId))
@@ -42,6 +42,7 @@ export async function listMembers(ctx: Context): Promise<Member[]> {
     role: r.member.role,
     joinedAt: r.member.createdAt.toISOString(),
     isYou: r.member.userId === ctx.user.id,
+    twoStep: r.twoStep,
   }));
 }
 
@@ -55,8 +56,8 @@ async function memberForChange(tx: Tx, ctx: Context, id: string, losesAdmin: boo
   if (losesAdmin && found.role === "admin" && rows.filter((m) => m.role === "admin").length === 1) {
     throw new AppError(409, "Make someone else an admin first. An organization needs at least one.");
   }
-  const [who] = await tx.select({ name: user.name }).from(user).where(eq(user.id, found.userId));
-  return { ...found, name: who?.name ?? "" };
+  const [who] = await tx.select({ name: user.name, email: user.email }).from(user).where(eq(user.id, found.userId));
+  return { ...found, name: who?.name ?? "", email: who?.email ?? "" };
 }
 
 /** Someone who stops being an admin shouldn't leave a way back in. */
@@ -107,6 +108,26 @@ export function removeMember(ctx: Context, id: string) {
       entity: { type: "member", id, name: target.name },
       before: { role: target.role },
     });
+  });
+}
+
+/**
+ * For someone who lost their phone and backup codes. They set up a new one the next time they sign in.
+ * An account can belong to several organizations, and one can't weaken it for the others.
+ */
+export function resetTwoStep(ctx: Context, id: string) {
+  requireRole(ctx, "admin");
+  return inTenant(ctx, async (tx) => {
+    const target = await memberForChange(tx, ctx, id, false);
+    if (target.userId === ctx.user.id) throw new AppError(409, "Change your own from your account page");
+    if ((await listOrganizations(ctx.db, target.userId)).length > 1) {
+      throw new AppError(409, "They belong to another organization too, so an admin here can't reset it.");
+    }
+    await tx.delete(twoFactor).where(eq(twoFactor.userId, target.userId));
+    await tx.update(user).set({ twoFactorEnabled: false }).where(eq(user.id, target.userId));
+    await tx.delete(session).where(eq(session.userId, target.userId));
+    await audit(tx, ctx, { action: "member.two_step_reset", entity: { type: "member", id, name: target.name } });
+    return { name: target.name, email: target.email };
   });
 }
 

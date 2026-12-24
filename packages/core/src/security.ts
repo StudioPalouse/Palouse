@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { type Db, schema } from "@palouse/db";
-import { eq, lt, sql } from "drizzle-orm";
+import { and, eq, gt, lt, ne, or, sql } from "drizzle-orm";
 import { AppError } from "./errors.ts";
 
 const { attempt, securityEvent, session, verification } = schema;
@@ -32,7 +32,19 @@ export async function limit(db: Db, name: string, rule: { max: number; minutes: 
 export const clearLimit = (db: Db, name: string) => db.delete(attempt).where(eq(attempt.key, keyOf(name)));
 
 export type SecurityEvent = {
-  type: "sign_in" | "sign_out" | "password_reset_requested" | "password_reset" | "password_changed" | "refused";
+  type:
+    | "sign_in"
+    | "sign_out"
+    | "password_reset_requested"
+    | "password_reset"
+    | "password_changed"
+    | "two_step_started"
+    | "two_step_on"
+    | "two_step_off"
+    | "two_step_code"
+    | "backup_code"
+    | "backup_codes_replaced"
+    | "refused";
   ok: boolean;
   userId?: string | undefined;
   /** What was typed at sign-in, which may not belong to anyone. */
@@ -49,6 +61,21 @@ export const recordSecurityEvent = (db: Db, event: SecurityEvent) =>
     userAgent: event.userAgent?.slice(0, 300),
     detail: event.detail?.slice(0, 200),
   });
+
+const CONFIRMED_MINUTES = 15;
+/** Whether the person proved who they are lately, by signing in or by entering a code. */
+export async function confirmedRecently(db: Db, sessionId: string) {
+  const since = new Date(Date.now() - CONFIRMED_MINUTES * 60_000);
+  const [row] = await db
+    .select({ id: session.id })
+    .from(session)
+    .where(and(eq(session.id, sessionId), or(gt(session.createdAt, since), gt(session.confirmedAt, since))));
+  return !!row;
+}
+export const confirmSession = (db: Db, sessionId: string) =>
+  db.update(session).set({ confirmedAt: new Date() }).where(eq(session.id, sessionId));
+export const endOtherSessions = (db: Db, current: { id: string; userId: string }) =>
+  db.delete(session).where(and(eq(session.userId, current.userId), ne(session.id, current.id)));
 
 /** Run daily. Sign-in records go after a year, everything else once it has expired. */
 export async function deleteExpired(db: Db) {

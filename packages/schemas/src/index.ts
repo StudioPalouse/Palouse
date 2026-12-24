@@ -196,10 +196,20 @@ export type Repository = {
 };
 export type Person = PersonRef & { email: string | null; hasLogin: boolean };
 export type Team = PersonRef;
-export type Member = { id: string; name: string; email: string; role: Role; joinedAt: string; isYou: boolean };
+export type Member = {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  joinedAt: string;
+  isYou: boolean;
+  twoStep: boolean;
+};
 export type Invitation = { id: string; email: string; role: Role; expiresAt: string };
 export type Organization = { id: string; name: string; slug: string; role: Role };
-export type Me = { user: { id: string; name: string; email: string }; organizations: Organization[] };
+/** Roles that can only be used with two-step sign-in. */
+export const needsTwoStep = (role: Role) => role !== "member";
+export type Me = { user: { id: string; name: string; email: string; twoStep: boolean }; organizations: Organization[] };
 export type AuditEvent = {
   id: string;
   seq: number;

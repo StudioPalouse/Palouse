@@ -85,6 +85,10 @@ const cases: Record<string, () => Promise<void>> = {
   "PATCH /members/:id": async () =>
     expect((await a.call("PATCH", `/members/${ids.member}`, { role: "member" })).status).toBe(404),
   "DELETE /members/:id": async () => expect((await a.call("DELETE", `/members/${ids.member}`)).status).toBe(404),
+  "DELETE /members/:id/two-step": async () => {
+    expect((await a.call("DELETE", `/members/${ids.member}/two-step`)).status).toBe(404);
+    expect((await b.call("GET", "/members")).body[0].twoStep).toBe(true);
+  },
   "DELETE /invitations/:id": async () =>
     expect((await a.call("DELETE", `/invitations/${ids.invitation}`)).status).toBe(404),
 };
@@ -148,6 +152,7 @@ describe("the database enforces it without the app's help", () => {
       "organization",
       "security_event",
       "session",
+      "two_factor",
       "user",
       "verification",
     ]);

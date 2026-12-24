@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { totp } from "../../server/test/totp.ts";
 
 /** Accessible, nothing off the side of the screen, and nothing blocked by the security policy. */
 async function check(page: Page) {
@@ -172,6 +174,16 @@ test("invite someone and pass the link on", async ({ page, browser }, info) => {
   await other.getByLabel("Password").fill("another long password");
   await check(other);
   await other.getByRole("button", { name: "Create account" }).click();
+  await other.getByLabel("Your password").fill("another long password");
+  await check(other);
+  await other.screenshot({ path: `test-results/shots/${info.project.name}-two-step.png`, fullPage: true });
+  await other.getByRole("button", { name: "Continue" }).click();
+  const uri = (await other.getByRole("link", { name: "Open your authenticator app" }).getAttribute("href")) ?? "";
+  await check(other);
+  await other.screenshot({ path: `test-results/shots/${info.project.name}-qr.png`, fullPage: true });
+  await other.getByLabel("6-digit code").fill(totp(uri));
+  await other.getByRole("button", { name: "Turn on" }).click();
+  await other.getByRole("button", { name: "I saved them" }).click();
   await expect(other.getByRole("heading", { name: "Apps", level: 1 })).toBeVisible();
   await other.goto("/members");
   await expect(other.getByText(email)).toBeVisible();
@@ -201,6 +213,14 @@ test("sign out, and get sent to sign in", async ({ browser }, info) => {
   await expect(page.getByRole("alert")).toContainText("don't match");
   await page.getByLabel("Password").fill("a long test password");
   await page.getByRole("button", { name: "Sign in" }).click();
+  // Both screen sizes sign in as the same admin and each code works once, so they use different backup codes.
+  const { codes } = JSON.parse(readFileSync("test-results/admin-codes.json", "utf8"));
+  await expect(page.getByLabel("6-digit code")).toBeVisible();
+  await check(page);
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-code.png` });
+  await page.getByRole("button", { name: "Use a backup code" }).click();
+  await page.getByLabel("Backup code").fill(codes[info.project.name === "phone" ? 0 : 1]);
+  await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Apps", level: 1 })).toBeVisible();
   await page.goto("/account");
   await check(page);
@@ -212,4 +232,28 @@ test("sign out, and get sent to sign in", async ({ browser }, info) => {
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/sign-in$/);
   await context.close();
+});
+
+test("a page left open asks for a code before inviting someone", async ({ page }, info) => {
+  await page.goto("/members");
+  // Stands in for a session that's more than 15 minutes old.
+  let asked = false;
+  await page.route("**/api/v1/invitations", async (route) => {
+    if (route.request().method() !== "POST" || asked) return route.fallback();
+    asked = true;
+    await route.fulfill({ status: 403, json: { error: "Enter a code", code: "confirm" } });
+  });
+  await page.route("**/two-factor/verify-totp", (route) => route.fulfill({ json: { ok: true } }));
+  await page.getByLabel("Email").fill(`kim-${info.project.name}@example.com`);
+  await page.getByRole("button", { name: "Send invitation" }).click();
+  const dialog = page.getByRole("dialog", { name: "Confirm it's you" });
+  await expect(dialog).toBeVisible();
+  await check(page);
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-confirm.png` });
+  await dialog.getByLabel("6-digit code").fill("123456");
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByLabel("Invitation link")).toBeVisible();
+  await expect(dialog).toBeHidden();
+  // The browser logs the refusal itself.
+  problems = problems.filter((p) => !p.includes("403"));
 });

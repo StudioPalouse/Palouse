@@ -118,7 +118,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 
 | Entity | Key fields |
 |---|---|
-| `organization`, `member`, `invitation` | Managed by `packages/core`, so every change is checked and audited in the same transaction. Better Auth handles sign-in only. Roles: admin, reviewer, member |
+| `organization`, `member`, `invitation` | Managed by `packages/core`, so every change is checked and audited in the same transaction. Better Auth handles sign-in only, with two-step sign-in required for admins and reviewers. Roles: admin, reviewer, member |
 | `team` | name, external_refs |
 | `person` | name, email, linked user (optional). Owners need not have a login |
 | `app` | name, slug, owner, team, builder_tool, source_kind, deployed_url, deployed_at, risk_tier, status, last_scan_id, external_refs |

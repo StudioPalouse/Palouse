@@ -1,4 +1,5 @@
 import "./styles.css";
+import { needsTwoStep } from "@palouse/schemas";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRoute,
@@ -12,7 +13,7 @@ import {
 } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { ApiError, queries, queryClient } from "./api.ts";
+import { ApiError, currentOrg, queries, queryClient } from "./api.ts";
 import { Door, Shell } from "./layout.tsx";
 import { Account } from "./pages/account.tsx";
 import { Activity } from "./pages/activity.tsx";
@@ -22,6 +23,7 @@ import { AcceptInvitation, ForgotPassword, ResetPassword, SignIn } from "./pages
 import { Members } from "./pages/people.tsx";
 import { LinkRepo, NewApp } from "./pages/repo.tsx";
 import { Systems } from "./pages/systems.tsx";
+import { SetUpTwoStep } from "./pages/two-step.tsx";
 
 const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound });
 const at = <P extends string>(path: P, component: () => React.ReactNode) =>
@@ -36,7 +38,9 @@ const shell = createRoute({
       if (error instanceof ApiError && error.status === 401) throw redirect({ to: "/sign-in" });
       throw error;
     });
-    if (!me.organizations.length) throw redirect({ to: "/no-organization" });
+    const org = me.organizations.find((o) => o.id === currentOrg.get()) ?? me.organizations[0];
+    if (!org) throw redirect({ to: "/no-organization" });
+    if (needsTwoStep(org.role) && !me.user.twoStep) throw redirect({ to: "/two-step" });
   },
 });
 const page = <P extends string>(path: P, component: () => React.ReactNode) =>
@@ -49,6 +53,7 @@ const router = createRouter({
     at("/reset-password", ResetPassword),
     at("/invite", AcceptInvitation),
     at("/no-organization", NoOrganization),
+    at("/two-step", SetUpTwoStep),
     shell.addChildren([
       page("/", Apps),
       page("/apps/new", NewApp),

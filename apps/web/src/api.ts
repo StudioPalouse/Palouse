@@ -22,10 +22,12 @@ import { QueryClient, queryOptions } from "@tanstack/react-query";
 export class ApiError extends Error {
   readonly status: number;
   readonly field: string | undefined;
-  constructor(status: number, message: string, field?: string) {
+  readonly code: string | undefined;
+  constructor(status: number, message: string, field?: string, code?: string) {
     super(message);
     this.status = status;
     this.field = field;
+    this.code = code;
   }
 }
 
@@ -34,6 +36,12 @@ export const currentOrg = {
   get: () => localStorage.getItem(ORG_KEY),
   set: (id: string) => localStorage.setItem(ORG_KEY, id),
   clear: () => localStorage.removeItem(ORG_KEY),
+};
+
+/** Asks for a code from the person's authenticator app. Set by the page frame. Resolves to false if they give up. */
+let askForCode: (() => Promise<boolean>) | undefined;
+export const onCodeNeeded = (ask: typeof askForCode) => {
+  askForCode = ask;
 };
 
 export async function call<T>(method: string, path: string, json?: unknown): Promise<T> {
@@ -50,7 +58,18 @@ export async function call<T>(method: string, path: string, json?: unknown): Pro
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new ApiError(res.status, data?.error ?? data?.message ?? "Something went wrong. Try again.", data?.field);
+    if (data?.code === "confirm" && askForCode) {
+      if (await askForCode()) return call(method, path, json);
+      throw new ApiError(res.status, "Nothing changed, because you didn't enter a code.");
+    }
+    // Their role changed while they were signed in, and the new one needs two-step sign-in.
+    if (data?.code === "two_step") location.assign("/two-step");
+    throw new ApiError(
+      res.status,
+      data?.error ?? data?.message ?? "Something went wrong. Try again.",
+      data?.field,
+      data?.code,
+    );
   }
   return data as T;
 }
@@ -81,7 +100,15 @@ export const queries = {
 };
 
 export const api = {
-  signIn: (email: string, password: string) => call("POST", "/auth/sign-in/email", { email, password }),
+  signIn: (email: string, password: string) =>
+    call<{ twoStep?: boolean }>("POST", "/auth/sign-in/email", { email, password }),
+  sendCode: (code: string) => call("POST", "/auth/two-factor/verify-totp", { code }),
+  sendBackupCode: (code: string) => call("POST", "/auth/two-factor/verify-backup-code", { code }),
+  startTwoStep: (password: string) =>
+    call<{ uri: string; backupCodes: string[] }>("POST", "/auth/two-factor/enable", { password }),
+  stopTwoStep: (password: string) => call("POST", "/auth/two-factor/disable", { password }),
+  newBackupCodes: (password: string) =>
+    call<{ backupCodes: string[] }>("POST", "/auth/two-factor/generate-backup-codes", { password }),
   signOut: () => call("POST", "/auth/sign-out", {}),
   requestReset: (email: string) => call("POST", "/auth/request-password-reset", { email }),
   resetPassword: (token: string, newPassword: string) => call("POST", "/auth/reset-password", { token, newPassword }),
@@ -107,6 +134,7 @@ export const api = {
     call<{ invitation: Invitation; sent: boolean; link: string | null }>("POST", "/v1/invitations", { email, role }),
   revokeInvitation: (id: string) => call("DELETE", `/v1/invitations/${id}`),
   changeRole: (id: string, role: Role) => call("PATCH", `/v1/members/${id}`, { role }),
+  resetTwoStep: (id: string) => call("DELETE", `/v1/members/${id}/two-step`),
   removeMember: (id: string) => call("DELETE", `/v1/members/${id}`),
   audit: (before?: number) => call<AuditEvent[]>("GET", `/v1/audit${before ? `?before=${before}` : ""}`),
 };

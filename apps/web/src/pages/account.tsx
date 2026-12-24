@@ -5,6 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { api, currentOrg, queryClient } from "../api.ts";
 import { ROLE_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
+import { TwoStep } from "./two-step.tsx";
 
 export function Account() {
   const { user, org, organizations } = useMe();
@@ -52,6 +53,7 @@ export function Account() {
           </SelectField>
         )}
       </section>
+      <TwoStep />
       <ChangePassword />
     </>
   );
