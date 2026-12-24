@@ -1,4 +1,5 @@
 import { mailConfig } from "./mail.ts";
+import type { FlyConfig } from "./scan-fly.ts";
 
 const env = process.env;
 const production = env.NODE_ENV === "production";
@@ -37,6 +38,17 @@ function githubApp() {
   };
 }
 
+/** Self-hosted scans go through a shared folder. Hosted ones each get a Fly machine. */
+function scanConfig(env: NodeJS.ProcessEnv): { folder: string } | { fly: FlyConfig } | null {
+  if (env.PALOUSE_JOBS_DIR) return { folder: env.PALOUSE_JOBS_DIR };
+  if (env.PALOUSE_SCAN_APP) {
+    return {
+      fly: { app: env.PALOUSE_SCAN_APP, token: required("PALOUSE_SCAN_TOKEN"), image: required("PALOUSE_SCAN_IMAGE") },
+    };
+  }
+  return null;
+}
+
 export const config = {
   databaseUrl: required("DATABASE_URL"),
   baseUrl,
@@ -54,5 +66,6 @@ export const config = {
     rawUrl: env.GITHUB_RAW_URL || undefined,
     webUrl: env.GITHUB_WEB_URL || undefined,
   },
+  scan: scanConfig(env),
   ...mailConfig(env),
 };

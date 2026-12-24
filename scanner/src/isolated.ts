@@ -15,7 +15,13 @@ const tcp = (host: string, port: number) =>
     s.on("error", (e: NodeJS.ErrnoException) => end(e.code === "ECONNREFUSED" && host !== "localhost")());
   });
 const lookup = (name: string) =>
-  Promise.race([dns.resolve4(name).then(() => true, () => false), new Promise<false>((r) => setTimeout(r, 3_000, false))]);
+  Promise.race([
+    dns.resolve4(name).then(
+      () => true,
+      () => false,
+    ),
+    new Promise<false>((r) => setTimeout(r, 3_000, false)),
+  ]);
 const writes = (path: string) => {
   try {
     writeFileSync(path, "x");
@@ -25,7 +31,11 @@ const writes = (path: string) => {
   }
 };
 const status = readFileSync("/proc/self/status", "utf8");
-const interfaces = readFileSync("/proc/net/dev", "utf8").split("\n").slice(2).map((l) => l.split(":")[0]?.trim()).filter(Boolean);
+const interfaces = readFileSync("/proc/net/dev", "utf8")
+  .split("\n")
+  .slice(2)
+  .map((l) => l.split(":")[0]?.trim())
+  .filter(Boolean);
 const open = Object.entries({
   "internet over IPv4": await tcp("1.1.1.1", 443),
   "internet over IPv6": await tcp("2606:4700:4700::1111", 443),
@@ -33,7 +43,9 @@ const open = Object.entries({
   "Fly's API": await tcp("_api.internal", 4280),
   DNS: await lookup("example.com"),
   "metadata address": await tcp("169.254.169.254", 80),
-  "network interface": interfaces.some((i) => i !== "lo" && !/^(tunl|sit|ip6tnl|gre|erspan|ip_vti|ip6_vti|ip6gre|gretap)/.test(i ?? "")),
+  "network interface": interfaces.some(
+    (i) => i !== "lo" && !/^(tunl|sit|ip6tnl|gre|erspan|ip_vti|ip6_vti|ip6gre|gretap)/.test(i ?? ""),
+  ),
   "Fly's socket": existsSync("/.fly/api"),
   "Docker's socket": existsSync("/var/run/docker.sock"),
   "root user": process.getuid?.() === 0,

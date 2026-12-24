@@ -1,0 +1,20 @@
+{
+  "findings": [
+    "high config palouse-certificate-checks-off app/api/orders/route.ts:4",
+    "high code palouse-sql-from-strings app/api/orders/route.ts:10"
+  ],
+  "packages": {
+    "lodash@4.17.15 package-lock.json": [
+      "CVE-2020-28500",
+      "CVE-2020-8203",
+      "CVE-2021-23337",
+      "CVE-2025-13465",
+      "CVE-2026-4800"
+    ]
+  },
+  "later": [
+    "Route with no sign-in check: GET app/api/orders/route.ts",
+    "Any site can read the answer: app/api/orders/route.ts",
+    "No security headers"
+  ]
+}

@@ -215,6 +215,9 @@ importers:
       '@palouse/ingest':
         specifier: workspace:*
         version: link:../../packages/ingest
+      '@palouse/sarif':
+        specifier: workspace:*
+        version: link:../../packages/sarif
       '@palouse/schemas':
         specifier: workspace:*
         version: link:../../packages/schemas
@@ -292,6 +295,9 @@ importers:
       '@palouse/ingest':
         specifier: workspace:*
         version: link:../ingest
+      '@palouse/sarif':
+        specifier: workspace:*
+        version: link:../sarif
       '@palouse/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -320,6 +326,12 @@ importers:
       '@palouse/schemas':
         specifier: workspace:*
         version: link:../schemas
+
+  packages/sarif:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/schemas:
     dependencies:

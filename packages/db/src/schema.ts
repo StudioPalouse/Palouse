@@ -1,4 +1,5 @@
-import type { Detected } from "@palouse/schemas";
+import type { Detected, ScanCounts } from "@palouse/schemas";
+import { sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   bigint,
@@ -13,6 +14,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -339,4 +341,127 @@ export const auditEvent = pgTable(
     hash: text("hash").notNull(),
   },
   (t) => [unique().on(t.organizationId, t.seq), index().on(t.organizationId, t.entityId)],
+);
+
+/** One look at an app's code. Also the queue: a worker takes the oldest one that's waiting. */
+export const scan = pgTable(
+  "scan",
+  {
+    id: id(),
+    organizationId: org(),
+    appId: uuid("app_id").notNull(),
+    status: text("status", { enum: ["queued", "running", "done", "failed"] })
+      .notNull()
+      .default("queued"),
+    trigger: text("trigger", { enum: ["manual"] }).notNull(),
+    requestedBy: text("requested_by"),
+    /** Where the code came from. An app can be linked to another repository later. */
+    repoId: text("repo_id").notNull(),
+    fullName: text("full_name").notNull(),
+    branch: text("branch").notNull(),
+    folder: text("folder").notNull(),
+    commit: text("commit"),
+    /** Why it failed, in words for the person looking. */
+    error: text("error"),
+    notes: jsonb("notes").$type<string[]>().notNull().default([]),
+    files: integer("files"),
+    vulnerabilityDataAt: at("vulnerability_data_at"),
+    /** Open findings by severity once it finished, and how many it opened and resolved. */
+    counts: jsonb("counts").$type<ScanCounts>(),
+    attempts: integer("attempts").notNull().default(0),
+    /** Whoever runs it has until then. After that, another worker may take it. */
+    leaseUntil: at("lease_until"),
+    createdAt: createdAt(),
+    startedAt: at("started_at"),
+    finishedAt: at("finished_at"),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    index().on(t.organizationId, t.appId, t.createdAt),
+    // One at a time for each app, however many people press Scan.
+    uniqueIndex("scan_one_active").on(t.organizationId, t.appId).where(sql`status in ('queued', 'running')`),
+    index("scan_queue").on(t.createdAt).where(sql`status in ('queued', 'running')`),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/** How each tool did in a scan. */
+export const scanRun = pgTable(
+  "scan_run",
+  {
+    organizationId: org(),
+    scanId: uuid("scan_id").notNull(),
+    tool: text("tool").notNull(),
+    version: text("version").notNull(),
+    ok: boolean("ok").notNull(),
+    ms: integer("ms").notNull(),
+    error: text("error"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.scanId, t.tool] }),
+    foreignKey({ columns: [t.organizationId, t.scanId], foreignColumns: [scan.organizationId, scan.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+export const finding = pgTable(
+  "finding",
+  {
+    id: id(),
+    organizationId: org(),
+    appId: uuid("app_id").notNull(),
+    /** The same problem in the same place, from scan to scan. */
+    fingerprint: text("fingerprint").notNull(),
+    category: text("category", { enum: ["secrets", "dependencies", "code", "config"] }).notNull(),
+    severity: text("severity", { enum: ["critical", "high", "medium", "low"] }).notNull(),
+    confidence: text("confidence", { enum: ["high", "medium", "low"] }).notNull(),
+    ruleId: text("rule_id").notNull(),
+    title: text("title").notNull(),
+    message: text("message").notNull(),
+    path: text("path").notNull(),
+    line: integer("line"),
+    /** A few lines around it. Secrets are taken out in the scanner, before anything is stored. */
+    snippet: jsonb("snippet").$type<{ startLine: number; text: string }>(),
+    package: jsonb("package").$type<{ name: string; version: string; fixedIn: string | null; ids: string[] }>(),
+    link: text("link"),
+    tools: jsonb("tools").$type<string[]>().notNull(),
+    state: text("state", { enum: ["open", "resolved"] }).notNull(),
+    firstSeenAt: at("first_seen_at").notNull(),
+    lastSeenAt: at("last_seen_at").notNull(),
+    lastScanId: uuid("last_scan_id").notNull(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    unique().on(t.organizationId, t.appId, t.fingerprint),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
+      "cascade",
+    ),
+    foreignKey({ columns: [t.organizationId, t.lastScanId], foreignColumns: [scan.organizationId, scan.id] }),
+  ],
+);
+
+/** Insert-only for the app role, like the audit log. */
+export const findingEvent = pgTable(
+  "finding_event",
+  {
+    id: id(),
+    organizationId: org(),
+    findingId: uuid("finding_id").notNull(),
+    scanId: uuid("scan_id").notNull(),
+    type: text("type", { enum: ["opened", "resolved", "reopened"] }).notNull(),
+    at: at("at").notNull(),
+  },
+  (t) => [
+    index().on(t.organizationId, t.findingId),
+    foreignKey({
+      columns: [t.organizationId, t.findingId],
+      foreignColumns: [finding.organizationId, finding.id],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.organizationId, t.scanId], foreignColumns: [scan.organizationId, scan.id] }).onDelete(
+      "cascade",
+    ),
+  ],
 );

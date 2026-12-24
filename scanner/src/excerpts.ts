@@ -3,11 +3,25 @@ import { join, normalize, sep } from "node:path";
 
 type Region = { startLine?: number; endLine?: number; snippet?: { text?: string } };
 type Physical = { artifactLocation?: { uri?: string }; region?: Region; contextRegion?: Region };
-export type SarifResult = { ruleId?: string; message?: { text?: string }; locations?: { physicalLocation?: Physical }[] };
+export type SarifRule = {
+  id?: string;
+  shortDescription?: { text?: string };
+  helpUri?: string;
+  defaultConfiguration?: { level?: string };
+  deprecatedIds?: string[];
+  properties?: { "security-severity"?: string; tags?: string[]; title?: string; category?: string };
+};
+export type SarifResult = {
+  ruleId?: string;
+  level?: string;
+  message?: { text?: string };
+  locations?: { physicalLocation?: Physical }[];
+};
 export type Sarif = {
   version: string;
   runs: {
-    results?: SarifResult[];
+    tool?: { driver?: { rules?: SarifRule[] } };
+    results?: SarifResult[] | null;
     invocations?: { toolConfigurationNotifications?: { level?: string }[] }[];
     [key: string]: unknown;
   }[];
@@ -53,12 +67,38 @@ export async function addExcerpts(sarif: Sarif, root: string) {
         if (!region?.startLine || !all) continue;
         const start = Math.min(region.startLine, all.length);
         const end = Math.min(Math.max(region.endLine ?? start, start), start + MAX_LINES - 1, all.length);
-        const cut = (from: number, to: number) => all.slice(from - 1, to).map((l) => l.slice(0, MAX_LINE)).join("\n");
+        const cut = (from: number, to: number) =>
+          all
+            .slice(from - 1, to)
+            .map((l) => l.slice(0, MAX_LINE))
+            .join("\n");
         at.region = { startLine: start, endLine: end, snippet: { text: cut(start, end) } };
         const [from, to] = [Math.max(1, start - CONTEXT), Math.min(all.length, end + CONTEXT)];
         at.contextRegion = { startLine: from, endLine: to, snippet: { text: cut(from, to) } };
       }
     }
+  }
+}
+
+/** Supabase's anon and publishable keys are made to be sent to browsers, so finding one isn't a leak. */
+function isPublicKey(text: string) {
+  if (/\bsb_publishable_[\w-]+/.test(text)) return !/\bsb_secret_/.test(text);
+  const payloads = [...text.matchAll(/\beyJ[\w-]+\.(eyJ[\w-]+)\.[\w-]+/g)].map((m) => {
+    try {
+      return JSON.parse(Buffer.from(m[1] ?? "", "base64url").toString()) as { iss?: string; role?: string };
+    } catch {
+      return null;
+    }
+  });
+  return payloads.length > 0 && payloads.every((p) => p?.iss === "supabase" && p.role === "anon");
+}
+export function dropPublicKeys(sarif: Sarif) {
+  for (const run of sarif.runs) {
+    run.results = (run.results ?? []).filter(
+      (r) =>
+        !["jwt", "generic-api-key"].includes(r.ruleId ?? "") ||
+        !isPublicKey(r.locations?.[0]?.physicalLocation?.region?.snippet?.text ?? ""),
+    );
   }
 }
 
@@ -88,4 +128,61 @@ export function redactAll<T>(value: T, secrets: string[]): T {
     return v;
   };
   return walk(value) as T;
+}
+
+const MAX_RESULTS = 2_000;
+const cut = (s: string | undefined, max: number) => (typeof s === "string" ? s.slice(0, max) : undefined);
+/** Titles and categories of our own rules, which Opengrep leaves out. The key is the rule's id. */
+export type RuleNames = Map<string, { title: string; category: string }>;
+
+/** Keeps only what Palouse reads. Tools repeat long help texts that a small server shouldn't have to hold. */
+export function compact(sarif: Sarif, names: RuleNames): { sarif: Sarif; truncated: boolean } {
+  let left = MAX_RESULTS;
+  let truncated = false;
+  const runs = sarif.runs.map((run) => {
+    const all = run.results ?? [];
+    const kept = all.slice(0, left);
+    truncated ||= kept.length < all.length;
+    left -= kept.length;
+    const used = new Set(kept.map((r) => r.ruleId));
+    const rules = (run.tool?.driver?.rules ?? []).flatMap((r): SarifRule[] => {
+      if (!r.id || !used.has(r.id)) return [];
+      const { tags = [], ...p } = r.properties ?? {};
+      return [
+        {
+          id: r.id,
+          shortDescription: { text: cut(r.shortDescription?.text, 300) ?? "" },
+          ...(r.helpUri ? { helpUri: cut(r.helpUri, 500) ?? "" } : {}),
+          ...(r.defaultConfiguration?.level ? { defaultConfiguration: { level: r.defaultConfiguration.level } } : {}),
+          deprecatedIds: (r.deprecatedIds ?? []).slice(0, 20),
+          properties: {
+            ...(p["security-severity"] ? { "security-severity": p["security-severity"] } : {}),
+            tags: tags.slice(0, 20),
+            ...names.get(r.id.split(".").at(-1) ?? ""),
+          },
+        },
+      ];
+    });
+    const results = kept.map((r) => {
+      const at = r.locations?.[0]?.physicalLocation;
+      return {
+        ruleId: r.ruleId ?? "",
+        ...(r.level ? { level: r.level } : {}),
+        message: { text: cut(r.message?.text, 2_000) ?? "" },
+        locations: at ? [{ physicalLocation: at }] : [],
+      };
+    });
+    return { tool: { driver: { rules } }, results };
+  });
+  return { sarif: { version: "2.1.0", runs }, truncated };
+}
+
+/** Our rules keep their details on one line, so this doesn't need a YAML reader. */
+export function readNames(yaml: string): RuleNames {
+  const names: RuleNames = new Map();
+  for (const part of yaml.split(/^ {2}- id: /m).slice(1)) {
+    const meta = /^ {4}metadata: \{ title: (.+?), category: (\w+),/m.exec(part);
+    if (meta?.[1] && meta[2]) names.set(part.split("\n")[0]?.trim() ?? "", { title: meta[1], category: meta[2] });
+  }
+  return names;
 }

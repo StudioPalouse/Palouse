@@ -6,6 +6,7 @@ import {
   type CreateAppInput,
   type Detected,
   RISK_TIERS,
+  type ScanStatus,
   systemKey,
   type UpdateAppInput,
 } from "@palouse/schemas";
@@ -13,6 +14,7 @@ import { and, asc, eq, inArray, like } from "drizzle-orm";
 import { audit, diff } from "./audit.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { scansByApp } from "./scans.ts";
 import { freeSlug, slugify } from "./slug.ts";
 import { attachSource, sourceView } from "./sources.ts";
 import { setSystems } from "./systems.ts";
@@ -20,9 +22,13 @@ import { setSystems } from "./systems.ts";
 const { app, appSource, appSystem, person, system, team } = schema;
 type Row = typeof app.$inferSelect;
 
-/** Status is always worked out from facts, never set by hand. Scans and approvals will add to it. */
-export function deriveStatus(facts: { retiredAt: Date | null }): AppStatus {
-  return facts.retiredAt ? "retired" : "not_scanned";
+/** Status is always worked out from facts, never set by hand. A clean scan still needs a person's review. */
+export function deriveStatus(facts: { retiredAt: Date | null; lastScan: ScanStatus | null }): AppStatus {
+  if (facts.retiredAt) return "retired";
+  if (!facts.lastScan) return "not_scanned";
+  return ({ queued: "scanning", running: "scanning", done: "needs_review", failed: "scan_failed" } as const)[
+    facts.lastScan
+  ];
 }
 
 /** Admins and reviewers edit any app. Members edit apps they added or own. */
@@ -47,35 +53,42 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         .where(and(eq(appSystem.organizationId, ctx.organizationId), inArray(appSystem.appId, ids)))
         .orderBy(asc(system.name))
     : [];
-  return rows.map(({ app: row, owner, team: t, source }) => ({
-    row,
-    view: {
-      id: row.id,
-      slug: row.slug,
-      name: row.name,
-      description: row.description,
-      owner: owner && { id: owner.id, name: owner.name },
-      team: t && { id: t.id, name: t.name },
-      builderTool: row.builderTool as BuilderTool,
-      sourceKind: row.sourceKind,
-      deployedUrl: row.deployedUrl,
-      deployedAt: row.deployedAt,
-      riskTier: row.riskTier,
-      status: deriveStatus(row),
-      systems: systems
-        .filter(({ link }) => link.appId === row.id)
-        .map(({ link, name }) => ({
-          id: link.systemId,
-          name,
-          classification: link.classification,
-          evidence: link.evidence,
-        })),
-      source: source && sourceView(source, row.builderTool),
-      canEdit: canEdit(ctx, row, owner?.userId ?? null),
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    } satisfies App,
-  }));
+  const scans = await scansByApp(tx, ctx.organizationId, ids);
+  return rows.map(({ app: row, owner, team: t, source }) => {
+    const scanned = scans(row.id, source);
+    const editable = canEdit(ctx, row, owner?.userId ?? null);
+    return {
+      row,
+      view: {
+        id: row.id,
+        slug: row.slug,
+        name: row.name,
+        description: row.description,
+        owner: owner && { id: owner.id, name: owner.name },
+        team: t && { id: t.id, name: t.name },
+        builderTool: row.builderTool as BuilderTool,
+        sourceKind: row.sourceKind,
+        deployedUrl: row.deployedUrl,
+        deployedAt: row.deployedAt,
+        riskTier: row.riskTier,
+        status: deriveStatus({ retiredAt: row.retiredAt, lastScan: scanned?.last.status ?? null }),
+        systems: systems
+          .filter(({ link }) => link.appId === row.id)
+          .map(({ link, name }) => ({
+            id: link.systemId,
+            name,
+            classification: link.classification,
+            evidence: link.evidence,
+          })),
+        source: source && sourceView(source, row.builderTool),
+        canEdit: editable,
+        lastScan: editable ? (scanned?.last ?? null) : null,
+        openFindings: editable ? (scanned?.open ?? null) : null,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      } satisfies App,
+    };
+  });
 }
 
 export const listApps = (ctx: Context): Promise<App[]> =>

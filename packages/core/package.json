@@ -8,6 +8,7 @@
   "dependencies": {
     "@palouse/db": "workspace:*",
     "@palouse/ingest": "workspace:*",
+    "@palouse/sarif": "workspace:*",
     "@palouse/schemas": "workspace:*",
     "drizzle-orm": "^0.45.4"
   }

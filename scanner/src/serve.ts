@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { chown, lstat, mkdir } from "node:fs/promises";
+import { chown, lstat, mkdir, readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import { connect } from "node:net";
 import { Transform } from "node:stream";
@@ -14,7 +14,8 @@ import { pipeline } from "node:stream/promises";
  */
 const KEY_HASH = Buffer.from(process.env.SCAN_KEY_SHA256 ?? "", "hex");
 const MAX_ARCHIVE = 200_000_000;
-const MAX_RESULT = 60_000_000;
+/** Matches what the Palouse server accepts. */
+const MAX_RESULT = 20_000_000;
 const LIFETIME = 12 * 60_000;
 setTimeout(() => process.exit(1), LIFETIME);
 
@@ -31,10 +32,12 @@ const run = (args: string[]) =>
   new Promise<number>((resolve) => {
     const child = spawn("/scanner/lockdown.sh", args, { env: { PATH: process.env.PATH ?? "" }, stdio: "inherit" });
     const timer = setTimeout(() => child.kill("SIGKILL"), 10 * 60_000);
-    child.on("error", () => resolve(-1)).on("close", (code) => {
-      clearTimeout(timer);
-      resolve(code ?? -1);
-    });
+    child
+      .on("error", () => resolve(-1))
+      .on("close", (code) => {
+        clearTimeout(timer);
+        resolve(code ?? -1);
+      });
   });
 
 // Both layers, checked on this very machine and not assumed.
@@ -43,11 +46,14 @@ const [ipv4, ipv6, locked] = await Promise.all([
   reaches("2606:4700:4700::1111", 443),
   run(["node", "/scanner/isolated.ts"]),
 ]);
-const problem = ipv4 || ipv6 ? "The network policy isn't blocking this machine" : locked ? "The lockdown didn't hold" : null;
+const problem =
+  ipv4 || ipv6 ? "The network policy isn't blocking this machine" : locked ? "The lockdown didn't hold" : null;
 if (problem) console.error(problem);
 
 function allowed(req: IncomingMessage) {
-  const given = createHash("sha256").update(req.headers.authorization?.replace("Bearer ", "") ?? "").digest();
+  const given = createHash("sha256")
+    .update(req.headers.authorization?.replace("Bearer ", "") ?? "")
+    .digest();
   return KEY_HASH.length === given.length && timingSafeEqual(KEY_HASH, given);
 }
 let used = false;
@@ -56,7 +62,16 @@ const server = createServer(async (req, res) => {
     res.writeHead(status, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ error }));
   if (!allowed(req)) return fail(401, "Wrong key");
   if (problem) return fail(503, problem);
-  if (req.method === "GET") return res.writeHead(204).end();
+  if (req.method === "GET") {
+    // Says how old the vulnerability data is, so the server can have it refreshed first.
+    const dataAt = await readFile("/data/updated.json", "utf8").then(
+      (s) => JSON.parse(s).at as string,
+      () => null,
+    );
+    return res
+      .writeHead(200, { "content-type": "application/json", connection: "close" })
+      .end(JSON.stringify({ dataAt }));
+  }
   if (used) return fail(409, "This machine has already been used");
   used = true;
   try {

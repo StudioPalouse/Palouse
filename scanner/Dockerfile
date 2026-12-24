@@ -23,7 +23,7 @@ RUN set -eu; \
   esac; \
   tar -xzf gitleaks.tgz gitleaks; tar -xzf trivy.tgz trivy; rm ./*.tgz; chmod 755 ./*
 
-FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS scanner
 COPY --from=tools /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=tools /tools/ /usr/local/bin/
 COPY packages/rules/ /rules/
@@ -32,3 +32,12 @@ RUN chmod 755 /scanner/lockdown.sh && mkdir -p /work /data /jobs/in /jobs/out &&
 ENV NODE_ENV=production
 USER node
 CMD ["node", "/scanner/watch.ts"]
+
+# Fly machines are thrown away after one scan. This starts as root there, only to cut itself off and
+# give up its rights before the code is opened. See src/lockdown.sh.
+FROM scanner AS hosted
+USER root
+CMD ["node", "/scanner/serve.ts"]
+
+# The default: self-hosted, where Docker does the cutting off.
+FROM scanner

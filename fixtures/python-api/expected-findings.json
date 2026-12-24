@@ -1,0 +1,20 @@
+{
+  "findings": [
+    "high secrets generic-api-key app/main.py:11",
+    "high code palouse-sql-from-strings-python app/main.py:17",
+    "high code palouse-command-from-strings-python app/main.py:29"
+  ],
+  "packages": {
+    "Jinja2@2.10 requirements.txt": [
+      "CVE-2019-10906",
+      "CVE-2020-28493",
+      "CVE-2024-22195",
+      "CVE-2024-34064",
+      "CVE-2024-56326",
+      "CVE-2025-27516"
+    ]
+  },
+  "later": [
+    "Route with no sign-in check: GET /rates in app/main.py"
+  ]
+}

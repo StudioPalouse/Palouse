@@ -10,6 +10,7 @@ import {
   createInvitationInput,
   createPersonInput,
   createTeamInput,
+  findingsQuery,
   inspectRepoInput,
   invitationTokenInput,
   type Me,
@@ -62,7 +63,15 @@ const idParam = (c: HonoContext) => {
   return id.data;
 };
 
-export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; github: GitHub; webRoot?: string }) {
+export function createServer(deps: {
+  db: Db;
+  auth: Auth;
+  config: typeof Config;
+  github: GitHub;
+  webRoot?: string;
+  /** Called when a scan is waiting. Missing when no scanner is set up. */
+  onScan?: () => void;
+}) {
   const { db, auth, config, github } = deps;
   /** From the trusted proxy if there is one, otherwise from the connection itself. */
   const clientIp = (c: HonoContext) =>
@@ -214,6 +223,36 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
   api.patch("/apps/:id", async (c) =>
     c.json(await core.updateApp(c.get("ctx"), idParam(c), await body(c, updateAppInput))),
   );
+
+  api.get("/apps/:id/scans", async (c) => c.json(await core.listScans(c.get("ctx"), idParam(c))));
+  api.post("/apps/:id/scans", async (c) => {
+    const ctx = c.get("ctx");
+    const id = idParam(c);
+    if (!deps.onScan) throw new core.AppError(409, "Scanning isn't set up on this Palouse yet");
+    const { canEdit } = await core.getApp(ctx, id);
+    // Only counts people who may scan, so nobody else can use up the limit. Scans cost the host money.
+    if (canEdit) {
+      await core.limit(db, `scan:${id}`, {
+        max: 10,
+        minutes: 60,
+        message: "This app was scanned 10 times in the last hour. Wait a while, then try again.",
+      });
+      await core.limit(db, `scans:${ctx.organizationId}`, {
+        max: 200,
+        minutes: 24 * 60,
+        message: "Your organization has run 200 scans today. Try again tomorrow.",
+      });
+    }
+    const scan = await core.requestScan(ctx, id);
+    deps.onScan();
+    return c.json(scan, 202);
+  });
+  api.get("/scans/:id", async (c) => c.json(await core.getScan(c.get("ctx"), idParam(c))));
+  api.get("/findings", async (c) => {
+    const query = findingsQuery.parse(c.req.query());
+    return c.json(await core.listFindings(c.get("ctx"), query));
+  });
+  api.get("/findings/:id", async (c) => c.json(await core.getFinding(c.get("ctx"), idParam(c))));
 
   api.get("/systems", async (c) => c.json(await core.listSystems(c.get("ctx"))));
   api.patch("/systems/:id", async (c) =>

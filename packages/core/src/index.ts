@@ -4,6 +4,17 @@ export type { Context } from "./context.ts";
 export * from "./directory.ts";
 export { AppError } from "./errors.ts";
 export * from "./members.ts";
+export {
+  claimScan,
+  failScan,
+  finishScan,
+  getFinding,
+  getScan,
+  listFindings,
+  listScans,
+  requestScan,
+  type ScanJob,
+} from "./scans.ts";
 export * from "./security.ts";
 export { slugify } from "./slug.ts";
 export {

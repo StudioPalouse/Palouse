@@ -19,7 +19,14 @@ async function refresh() {
   await mkdir(next, { recursive: true });
   execFileSync(
     "trivy",
-    ["filesystem", "--download-db-only", `--cache-dir=${next}/trivy`, "--disable-telemetry", "--skip-version-check", "--quiet"],
+    [
+      "filesystem",
+      "--download-db-only",
+      `--cache-dir=${next}/trivy`,
+      "--disable-telemetry",
+      "--skip-version-check",
+      "--quiet",
+    ],
     { stdio: "inherit", timeout: 10 * 60_000, env: { PATH: process.env.PATH, HOME: next } },
   );
   for (const name of ECOSYSTEMS) {

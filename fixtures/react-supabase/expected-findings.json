@@ -1,0 +1,21 @@
+{
+  "findings": [
+    "high secrets jwt src/lib/supabase.ts:4",
+    "medium code palouse-raw-html src/Notes.tsx:5"
+  ],
+  "packages": {
+    "marked@0.3.5 package-lock.json": [
+      "CVE-2016-10531",
+      "CVE-2017-1000427",
+      "CVE-2017-16114",
+      "CVE-2018-25110",
+      "CVE-2022-21680",
+      "CVE-2022-21681"
+    ]
+  },
+  "later": [
+    "Service-role key reachable from the browser: src/lib/supabase.ts",
+    "Table without row-level security: carriers",
+    "Policy that lets everyone in: notes"
+  ]
+}

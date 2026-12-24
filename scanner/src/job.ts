@@ -2,8 +2,17 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
+import {
+  addExcerpts,
+  compact,
+  dropPublicKeys,
+  type RuleNames,
+  readNames,
+  redactAll,
+  type Sarif,
+  secretsIn,
+} from "./excerpts.ts";
 import { extract } from "./extract.ts";
-import { addExcerpts, redactAll, type Sarif, secretsIn } from "./excerpts.ts";
 
 /**
  * One scan, run inside the isolation: node job.ts <archive> <result file> <folder>
@@ -16,6 +25,8 @@ export type ToolResult = {
   ok: boolean;
   ms: number;
   error: string | null;
+  /** It found more than we keep. */
+  truncated: boolean;
   sarif: Sarif | null;
 };
 
@@ -33,26 +44,72 @@ const TOOLS: Tool[] = [
     name: "gitleaks",
     version: ["version"],
     // The values are needed once, to remove them from every tool's output. They never leave this process.
-    run: ["dir", src, "--report-format=sarif", `--report-path=${raw}/gitleaks.sarif`, "--no-banner", "--exit-code=0", "--ignore-gitleaks-allow", "--max-target-megabytes=5"],
+    run: [
+      "dir",
+      src,
+      "--report-format=sarif",
+      `--report-path=${raw}/gitleaks.sarif`,
+      "--no-banner",
+      "--exit-code=0",
+      "--ignore-gitleaks-allow",
+      "--max-target-megabytes=5",
+    ],
     ok: [0],
   },
   {
     name: "opengrep",
     version: ["--version"],
-    run: ["scan", `--config=${RULES}`, `--sarif-output=${raw}/opengrep.sarif`, "--disable-nosem", "--no-git-ignore", "--disable-version-check", "--timeout=20", "--max-target-bytes=2000000", "--jobs=2", "--quiet", src],
+    run: [
+      "scan",
+      `--config=${RULES}`,
+      `--sarif-output=${raw}/opengrep.sarif`,
+      "--disable-nosem",
+      "--no-git-ignore",
+      "--disable-version-check",
+      "--timeout=20",
+      "--max-target-bytes=2000000",
+      "--jobs=2",
+      "--quiet",
+      src,
+    ],
     ok: [0],
   },
   {
     name: "trivy",
     version: ["--version"],
-    run: ["filesystem", "--scanners=vuln,misconfig", "--format=sarif", `--output=${raw}/trivy.sarif`, `--cache-dir=${DATA}/trivy`, "--skip-db-update", "--skip-java-db-update", "--skip-check-update", "--skip-version-check", "--offline-scan", "--include-dev-deps", "--disable-telemetry", "--quiet", "--timeout=4m", src],
+    run: [
+      "filesystem",
+      "--scanners=vuln,misconfig",
+      "--format=sarif",
+      `--output=${raw}/trivy.sarif`,
+      `--cache-dir=${DATA}/trivy`,
+      "--skip-db-update",
+      "--skip-java-db-update",
+      "--skip-check-update",
+      "--skip-version-check",
+      "--offline-scan",
+      "--include-dev-deps",
+      "--disable-telemetry",
+      "--quiet",
+      "--timeout=4m",
+      src,
+    ],
     ok: [0],
     data: "trivy/db/trivy.db",
   },
   {
     name: "osv-scanner",
     version: ["--version"],
-    run: ["scan", "source", "--recursive", "--offline", "--no-ignore", "--format=sarif", `--output-file=${raw}/osv-scanner.sarif`, src],
+    run: [
+      "scan",
+      "source",
+      "--recursive",
+      "--offline",
+      "--no-ignore",
+      "--format=sarif",
+      `--output-file=${raw}/osv-scanner.sarif`,
+      src,
+    ],
     // 1 means it found something, 128 that there was nothing for it to read.
     ok: [0, 1, 128],
     data: "osv-scalibr/npm/all.zip",
@@ -93,9 +150,11 @@ async function runTool(tool: Tool): Promise<ToolResult> {
     ok: !error,
     ms: Math.round(performance.now() - start),
     error,
+    truncated: false,
     sarif,
   });
-  if (tool.data && !existsSync(join(DATA, tool.data))) return done("The vulnerability data hasn't been downloaded", null);
+  if (tool.data && !existsSync(join(DATA, tool.data)))
+    return done("The vulnerability data hasn't been downloaded", null);
   const { code, output, timedOut } = await exec(tool.name, tool.run, TOOL_TIMEOUT);
   if (timedOut) return done("It ran out of time", null);
   if (!tool.ok.includes(code)) {
@@ -143,13 +202,27 @@ try {
     (async () => [await runTool(TOOLS[1] as Tool), await runTool(TOOLS[3] as Tool)])(),
   ]);
   const tools = [...quick, ...slow];
-  const secrets = secretsIn(tools.find((t) => t.name === "gitleaks")?.sarif);
-  for (const t of tools) if (t.sarif) await addExcerpts(t.sarif, src);
+  const leaks = tools.find((t) => t.name === "gitleaks")?.sarif;
+  if (leaks) dropPublicKeys(leaks);
+  const secrets = secretsIn(leaks);
+  const names: RuleNames = new Map();
+  for (const file of await readdir(RULES)) {
+    if (/\.ya?ml$/.test(file))
+      for (const [id, n] of readNames(await readFile(join(RULES, file), "utf8"))) names.set(id, n);
+  }
+  for (const t of tools) {
+    if (!t.sarif) continue;
+    await addExcerpts(t.sarif, src);
+    Object.assign(t, compact(t.sarif, names));
+  }
   const dataAt = await readFile(join(DATA, "updated.json"), "utf8").then(
     (s) => JSON.parse(s).at as string,
     () => null,
   );
-  result = redactAll({ version: 1, error: null, files, notes: await notes(files), vulnerabilityDataAt: dataAt, tools }, secrets);
+  result = redactAll(
+    { version: 1, error: null, files, notes: await notes(files), vulnerabilityDataAt: dataAt, tools },
+    secrets,
+  );
 } catch (error) {
   console.error(error);
   result = { version: 1, error: error instanceof Error ? error.message : "The scan failed", tools: [] };
