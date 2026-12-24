@@ -14,6 +14,7 @@ import { and, asc, eq, inArray, like } from "drizzle-orm";
 import { audit, diff } from "./audit.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { notify } from "./notifications.ts";
 import { scansByApp } from "./scans.ts";
 import { freeSlug, slugify } from "./slug.ts";
 import { attachSource, sourceView } from "./sources.ts";
@@ -119,6 +120,18 @@ async function checkRefs(tx: Tx, ctx: Context, refs: { ownerId?: string | null; 
   }
 }
 
+/** Tells whoever was just made the owner, unless they did it themselves. */
+async function tellOwner(tx: Tx, ctx: Context, appId: string, ownerId: string | null) {
+  if (!ownerId) return;
+  const [owner] = await tx
+    .select({ userId: person.userId })
+    .from(person)
+    .where(and(eq(person.organizationId, ctx.organizationId), eq(person.id, ownerId)));
+  if (owner?.userId !== ctx.user.id) {
+    await notify(tx, ctx.organizationId, [owner?.userId], { type: "app_assigned", appId });
+  }
+}
+
 const evidenceByKey = (detected: Detected | null) =>
   detected && new Map(detected.systems.map((s) => [systemKey(s.name), s.evidence]));
 
@@ -171,6 +184,7 @@ export function createApp(ctx: Context, input: CreateAppInput): Promise<App> {
       entity: { type: "app", id: row.id, name: created.view.name },
       after: { ...facts(created.view), urlAuthorized: urlAuthorized ?? false },
     });
+    await tellOwner(tx, ctx, row.id, created.row.ownerId);
     return created.view;
   });
 }
@@ -219,6 +233,7 @@ export function updateApp(ctx: Context, id: string, input: UpdateAppInput): Prom
         change.after.retired === true ? "app.retired" : change.after.retired === false ? "app.restored" : "app.updated";
       await audit(tx, ctx, { action, entity: { type: "app", id, name: updated.view.name }, ...change });
     }
+    if (updated.row.ownerId !== current.row.ownerId) await tellOwner(tx, ctx, id, updated.row.ownerId);
     return updated.view;
   });
 }

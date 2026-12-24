@@ -63,6 +63,31 @@ beforeAll(async () => {
     })
     .returning({ id: schema.finding.id });
   ids.finding = finding?.id ?? "";
+  await ownerDb.insert(schema.appSource).values({
+    organizationId: b.id,
+    appId: ids.app ?? "",
+    provider: "github",
+    repoId: "101",
+    fullName: "ridgeline/secret-b",
+    private: true,
+    branch: "main",
+    folder: "",
+    commit: "c0ffee",
+    detected: {
+      name: "x",
+      description: "",
+      builder: { value: "unknown", evidence: [] },
+      deployedUrl: null,
+      systems: [],
+    },
+    readAt: new Date(),
+  });
+  const [person] = await ownerDb.select().from(schema.member).where(eq(schema.member.organizationId, b.id));
+  const [news] = await ownerDb
+    .insert(schema.notification)
+    .values({ organizationId: b.id, userId: person?.userId ?? "", type: "app_assigned", appId: ids.app ?? "" })
+    .returning({ id: schema.notification.id });
+  ids.notification = news?.id ?? "";
   ids.person = (await b.call("POST", "/people", { name: "Secret B person" })).body.id;
   ids.team = (await b.call("POST", "/teams", { name: "Secret B team" })).body.id;
   ids.member = (await b.call("GET", "/members")).body[0].id;
@@ -114,6 +139,20 @@ const cases: Record<string, () => Promise<void>> = {
   "GET /findings/:id": async () => {
     expect((await b.call("GET", `/findings/${ids.finding}`)).status).toBe(200);
     expect((await a.call("GET", `/findings/${ids.finding}`)).status).toBe(404);
+  },
+  "GET /apps/:id/fix-prompt": async () => {
+    expect((await b.call("GET", `/apps/${ids.app}/fix-prompt`)).body.text).toContain("Secret B finding");
+    expect((await a.call("GET", `/apps/${ids.app}/fix-prompt`)).status).toBe(404);
+    expect((await a.call("GET", `/apps/${ids.app}/fix-prompt?findingId=${ids.finding}`)).status).toBe(404);
+  },
+  "GET /notifications": async () => {
+    expect((await b.call("GET", "/notifications")).body.notifications).toHaveLength(1);
+    expect((await a.call("GET", "/notifications")).body).toEqual({ notifications: [], unread: 0, waiting: false });
+  },
+  "POST /notifications/read": async () => {
+    expect((await a.call("POST", "/notifications/read", { ids: [ids.notification] })).status).toBe(204);
+    expect((await a.call("POST", "/notifications/read", {})).status).toBe(204);
+    expect((await b.call("GET", "/notifications")).body.unread).toBe(1);
   },
   "PATCH /organization": async () => {
     expect((await a.call("PATCH", "/organization", { name: "Renamed A" })).status).toBe(204);

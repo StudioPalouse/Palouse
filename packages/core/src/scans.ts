@@ -13,6 +13,7 @@ import { and, asc, count, desc, eq, inArray, isNull, lt, or, type SQL, sql } fro
 import { audit } from "./audit.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { notify } from "./notifications.ts";
 
 const { app, appSource, finding, findingEvent, person, scan, scanRun, sourceConnection, user } = schema;
 type ScanRow = typeof scan.$inferSelect;
@@ -184,9 +185,15 @@ const held = (job: ScanJob) =>
 
 async function record(tx: Tx, row: ScanRow, after: Record<string, unknown>) {
   const [found] = await tx
-    .select({ name: app.name })
+    .select({ name: app.name, owner: person.userId })
     .from(app)
+    .leftJoin(person, ownerJoin)
     .where(and(eq(app.organizationId, row.organizationId), eq(app.id, row.appId)));
+  await notify(tx, row.organizationId, [row.requestedBy, found?.owner], {
+    type: after.result === "done" ? "scan_done" : "scan_failed",
+    appId: row.appId,
+    scanId: row.id,
+  });
   await audit(
     tx,
     { organizationId: row.organizationId, user: PALOUSE },

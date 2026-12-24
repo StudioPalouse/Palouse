@@ -5,6 +5,7 @@ import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { notify } from "./notifications.ts";
 import { endTwoStepSkip } from "./security.ts";
 
 const { invitation, member, organization, person, session, twoFactor, user } = schema;
@@ -90,6 +91,9 @@ export function changeRole(ctx: Context, id: string, role: Role) {
       before: { role: target.role },
       after: { role },
     });
+    if (target.userId !== ctx.user.id) {
+      await notify(tx, ctx.organizationId, [target.userId], { type: "role_changed", detail: role });
+    }
   });
 }
 
@@ -274,6 +278,7 @@ export function acceptInvitation(db: Db, token: string, who: Context["user"]) {
       { organizationId: org.id, user: who },
       { action: "member.joined", entity: { type: "member", id: joined.id, name: who.name }, after: { role: row.role } },
     );
+    await notify(tx, org.id, [row.invitedBy], { type: "member_joined", detail: who.name });
     return { organizationId: org.id };
   });
 }

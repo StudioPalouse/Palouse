@@ -67,7 +67,7 @@ export function SecurityPolicy() {
           everyone loses access right away. We erase it {KEEP_DELETED_MONTHS} months later. Older backups can hold a
           copy for a while after that.
         </li>
-        <li>Records of sign-ins are kept for a year.</li>
+        <li>Records of sign-ins are kept for a year, and notifications for 90 days.</li>
       </ul>
       <h2>If something goes wrong</h2>
       <ul>
@@ -103,7 +103,11 @@ export function AiPolicy() {
           flaws.
         </li>
         <li>Palouse doesn't send your code, findings or account details to an AI company.</li>
-        <li>We don't use them to train AI.</li>
+        <li>
+          You can copy a prompt that asks your own coding agent to fix findings. Palouse doesn't send it anywhere. It
+          goes to whichever agent you paste it into, under your agreement with that company.
+        </li>
+        <li>We don't use your code or findings to train AI.</li>
         <li>Nothing in Palouse is approved by AI. A person makes that decision.</li>
       </ul>
       <h2>How we build Palouse</h2>

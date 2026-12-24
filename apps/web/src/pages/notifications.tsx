@@ -1,0 +1,122 @@
+import type { Notification } from "@palouse/schemas";
+import { Alert, Icon } from "@palouse/ui";
+import { useQuery } from "@tanstack/react-query";
+import { Link, type LinkProps } from "@tanstack/react-router";
+import { useId, useRef, useState } from "react";
+import { api, queries, queryClient } from "../api.ts";
+import { formatMoment, plural } from "../format.ts";
+
+/** What to say, and where to go. */
+function news(n: Notification): { title: string; about: string; to: LinkProps } {
+  const app = n.app?.name ?? "An app";
+  const scan: LinkProps = n.scanId ? { to: "/scans/$id", params: { id: n.scanId } } : { to: "/" };
+  switch (n.type) {
+    case "scan_done":
+      return {
+        title: `${app} was scanned`,
+        about: n.counts ? `${n.counts.opened} new and ${n.counts.resolved} fixed.` : "See what it found.",
+        to: scan,
+      };
+    case "scan_failed":
+      return { title: `The scan of ${app} failed`, about: "See what went wrong, then scan again.", to: scan };
+    case "app_assigned":
+      return {
+        title: `You own ${app} now`,
+        about: "Check its details and findings.",
+        to: n.app ? { to: "/apps/$id", params: { id: n.app.id } } : { to: "/" },
+      };
+    case "member_joined":
+      return { title: `${n.detail} joined`, about: "They accepted your invitation.", to: { to: "/members" } };
+    case "role_changed":
+      return {
+        title: `You're ${n.detail === "admin" ? "an" : "a"} ${n.detail} now`,
+        about: "An admin changed your role.",
+        to: { to: "/organization" },
+      };
+  }
+}
+
+export function Bell() {
+  const id = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState<string>();
+  const { data } = useQuery({
+    ...queries.notifications,
+    // Otherwise it's read again when the person comes back or changes page, so an idle server can sleep.
+    refetchInterval: (q) => (q.state.data?.waiting ? 5_000 : false),
+  });
+  const unread = data?.unread ?? 0;
+
+  async function open() {
+    setFailed(undefined);
+    try {
+      const now = await queryClient.fetchQuery({ ...queries.notifications, staleTime: 0 });
+      if (!now.unread) return;
+      const ids = now.notifications.filter((n) => !n.read).map((n) => n.id);
+      // Only what's on screen, unless there are more than the list holds.
+      await api.readNotifications(ids.length < now.unread ? undefined : ids);
+      // The dots stay until the list is read again, to show what's new.
+      queryClient.setQueryData(queries.notifications.queryKey, { ...now, unread: 0 });
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : "Something went wrong. Try again.");
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="btn bell"
+        popoverTarget={id}
+        aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
+      >
+        <Icon name="bell" size={18} />
+        {unread > 0 && (
+          <span className="bell-count" aria-hidden="true">
+            {unread > 99 ? "99+" : unread}
+          </span>
+        )}
+      </button>
+      <div
+        ref={panel}
+        id={id}
+        popover="auto"
+        role="dialog"
+        aria-label="Notifications"
+        className="news"
+        onToggle={(e) => e.newState === "open" && open()}
+      >
+        <div className="flex items-center gap-3 border-b border-(--line) py-2 pr-2 pl-4">
+          <h2 className="flex-1">Notifications</h2>
+          <button type="button" className="btn" popoverTarget={id} popoverTargetAction="hide">
+            Close
+          </button>
+        </div>
+        {failed && <Alert>{failed}</Alert>}
+        {data?.notifications.length === 0 && (
+          <p className="p-4">Nothing yet. You'll hear here when a scan finishes or an app becomes yours.</p>
+        )}
+        <ul>
+          {data?.notifications.map((n) => {
+            const { title, about, to } = news(n);
+            return (
+              <li key={n.id} className="border-b border-(--line) last:border-0">
+                <Link {...to} className="finding-row" onClick={() => panel.current?.hidePopover()}>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="font-semibold [overflow-wrap:anywhere]">{title}</span>
+                    <span>{about}</span>
+                    <span className="small muted">{formatMoment(n.createdAt)}</span>
+                  </span>
+                  {!n.read && <span className="pill pill-ok">New</span>}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <span role="status" className="sr-only">
+        {unread > 0 && plural(unread, "unread notification")}
+      </span>
+    </>
+  );
+}

@@ -6,11 +6,13 @@ import type {
   CreateAppInput,
   Finding,
   FindingDetail,
+  FixPrompt,
   Inspection,
   InspectRepoInput,
   Invitation,
   Me,
   Member,
+  Notifications,
   Person,
   Repository,
   Role,
@@ -113,6 +115,7 @@ export const queries = {
   scan: (id: string) => get<Scan>(["scan", id], `/v1/scans/${encodeURIComponent(id)}`),
   members: get<Member[]>(["members"], "/v1/members"),
   invitations: get<Invitation[]>(["invitations"], "/v1/invitations"),
+  notifications: get<Notifications>(["notifications"], "/v1/notifications"),
   auditCheck: get<AuditCheck>(["audit", "check"], "/v1/audit/verify"),
 };
 
@@ -143,6 +146,9 @@ export const api = {
   createApp: (input: CreateAppInput) => call<App>("POST", "/v1/apps", input),
   updateApp: (id: string, input: UpdateAppInput) => call<App>("PATCH", `/v1/apps/${id}`, input),
   scan: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/scans`),
+  fixPrompt: (appId: string, findingId?: string) =>
+    call<FixPrompt>("GET", `/v1/apps/${appId}/fix-prompt${findingId ? `?findingId=${findingId}` : ""}`),
+  readNotifications: (ids?: string[]) => call("POST", "/v1/notifications/read", ids ? { ids } : {}),
   inspectRepo: (input: InspectRepoInput) => call<Inspection>("POST", "/v1/repo-inspections", input),
   updateSystem: (id: string, input: UpdateSystemInput) => call<{ id: string }>("PATCH", `/v1/systems/${id}`, input),
   connectGitHub: (installed: boolean) => call<{ url: string }>("POST", "/v1/connections/github", { installed }),

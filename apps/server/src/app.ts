@@ -12,11 +12,13 @@ import {
   createTeamInput,
   deleteOrganizationInput,
   findingsQuery,
+  fixPromptQuery,
   inspectRepoInput,
   invitationTokenInput,
   type Me,
   mustSetUpTwoStep,
   needsTwoStep,
+  readNotificationsInput,
   updateAppInput,
   updateMemberInput,
   updateOrganizationInput,
@@ -274,12 +276,22 @@ export function createServer(deps: {
     deps.onScan();
     return c.json(scan, 202);
   });
+  api.get("/apps/:id/fix-prompt", async (c) => {
+    const { findingId } = fixPromptQuery.parse(c.req.query());
+    return c.json(await core.getFixPrompt(c.get("ctx"), idParam(c), findingId));
+  });
   api.get("/scans/:id", async (c) => c.json(await core.getScan(c.get("ctx"), idParam(c))));
   api.get("/findings", async (c) => {
     const query = findingsQuery.parse(c.req.query());
     return c.json(await core.listFindings(c.get("ctx"), query));
   });
   api.get("/findings/:id", async (c) => c.json(await core.getFinding(c.get("ctx"), idParam(c))));
+
+  api.get("/notifications", async (c) => c.json(await core.listNotifications(c.get("ctx"))));
+  api.post("/notifications/read", async (c) => {
+    await core.readNotifications(c.get("ctx"), (await body(c, readNotificationsInput)).ids);
+    return c.body(null, 204);
+  });
 
   api.get("/systems", async (c) => c.json(await core.listSystems(c.get("ctx"))));
   api.patch("/systems/:id", async (c) =>

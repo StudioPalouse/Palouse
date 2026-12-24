@@ -3,7 +3,9 @@ export { listAudit, verifyAudit } from "./audit.ts";
 export type { Context } from "./context.ts";
 export * from "./directory.ts";
 export { AppError } from "./errors.ts";
+export { getFixPrompt } from "./fix-prompt.ts";
 export * from "./members.ts";
+export { listNotifications, readNotifications } from "./notifications.ts";
 export { deleteOrganization, renameOrganization } from "./organizations.ts";
 export {
   claimScan,

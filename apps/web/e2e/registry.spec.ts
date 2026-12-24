@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { totp } from "../../server/test/totp.ts";
@@ -105,6 +105,26 @@ test("scan an app and follow a finding", async ({ page }, info) => {
   await expect(page.getByText(/^Update to /)).toBeVisible();
   await check(page);
   await shot("scanned");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy fix prompt" }).click();
+  await expect(page.getByText(/^Copied \d+ findings/)).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  writeFileSync(`test-results/${info.project.name}-fix-prompt.txt`, copied);
+  expect(copied).toContain("src/Notes.tsx:5");
+  expect(copied).toContain("marked 0.3.5");
+
+  await page.getByRole("button", { name: /^Notifications, \d+ unread/ }).click();
+  const news = page.getByRole("dialog", { name: "Notifications" });
+  await expect(news.getByRole("link", { name: /was scanned/ }).first()).toBeVisible();
+  await check(page);
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-news.png` });
+  await news
+    .getByRole("link", { name: new RegExp(REPO[info.project.name as keyof typeof REPO].name) })
+    .first()
+    .click();
+  await expect(page.getByRole("heading", { name: /^Scan from/, level: 1 })).toBeVisible();
+  await expect(news).toBeHidden();
+  await page.goBack();
 
   await page.getByRole("link", { name: /src\/Notes.tsx:5/ }).click();
   await expect(page.getByRole("region", { name: "Code" })).toBeVisible();
@@ -278,6 +298,9 @@ test("move between organizations", async ({ page }, info) => {
     const me = await res.json();
     await route.fulfill({ response: res, json: { ...me, organizations: [...me.organizations, second] } });
   });
+  await page.route("**/api/v1/notifications", (route) =>
+    route.fulfill({ json: { notifications: [], unread: 0, waiting: false } }),
+  );
   const asked: (string | null)[] = [];
   await page.route("**/api/v1/apps", async (route) => {
     asked.push(await route.request().headerValue("palouse-organization"));

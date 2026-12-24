@@ -196,6 +196,7 @@ export function FindingDetail() {
                 Read more about this
               </a>
             )}
+            {f.state === "open" && <CopyPrompt appId={f.app.id} findingId={f.id} />}
           </section>
           {f.snippet && (
             <section className="card overflow-hidden">
@@ -310,8 +311,40 @@ export function ScanState({ status }: { status: ScanStatus }) {
 export function useScan(id: string) {
   return useMutation({
     mutationFn: () => api.scan(id),
-    onSuccess: () => Promise.all(["apps", "scans"].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+    onSuccess: () =>
+      Promise.all(["apps", "scans", "notifications"].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   });
+}
+
+/** Copies what to fix, written for a coding agent. Where it goes from there is up to the person. */
+function CopyPrompt({ appId, findingId }: { appId: string; findingId?: string }) {
+  const copy = useMutation({
+    mutationFn: async () => {
+      const prompt = api.fixPrompt(appId, findingId);
+      const text = prompt.then((p) => new Blob([p.text], { type: "text/plain" }));
+      // Started before the answer is here, because Safari only allows it right after the click.
+      const written = navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]).then(
+        () => true,
+        () => false,
+      );
+      const done = await prompt;
+      if (!(await written)) throw new Error("Couldn't copy. Let this site use your clipboard, then try again.");
+      return done;
+    },
+  });
+  return (
+    <div className={`flex flex-col items-start gap-2 ${findingId ? "" : "sm:items-end sm:text-right"}`}>
+      <button type="button" className="btn" disabled={copy.isPending} onClick={() => copy.mutate()}>
+        Copy fix prompt
+      </button>
+      <p className="small muted" role="status">
+        {copy.data
+          ? `Copied ${plural(copy.data.findings, "finding")}${copy.data.more ? ", starting with the most serious" : ""}. Paste it into your coding agent, then check its work.`
+          : "For a coding agent, like Claude Code, Codex or Cursor."}
+      </p>
+      {copy.error && <Alert>{copy.error.message}</Alert>}
+    </div>
+  );
 }
 
 /** What a scan didn't check, so a short list of findings isn't taken for more than it is. */
@@ -380,9 +413,10 @@ export function AppFindings({ app }: { app: App }) {
     <>
       {!!findings.data?.findings.length && (
         <section className="card overflow-hidden" aria-labelledby="open-findings">
-          <h2 id="open-findings" className="border-b border-(--line) px-4 py-3">
-            Open findings
-          </h2>
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-(--line) px-4 py-3">
+            <h2 id="open-findings">Open findings</h2>
+            {app.source && <CopyPrompt appId={app.id} />}
+          </div>
           {findings.data.more && <p className="px-4 pt-3">Showing the 1,000 most serious.</p>}
           <FindingList findings={findings.data.findings} />
         </section>

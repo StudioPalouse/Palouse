@@ -469,3 +469,33 @@ export const findingEvent = pgTable(
     ),
   ],
 );
+
+/** Something one person should know about. The words are put together when it's shown. */
+export const notification = pgTable(
+  "notification",
+  {
+    id: id(),
+    organizationId: org(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    type: text("type", {
+      enum: ["scan_done", "scan_failed", "app_assigned", "member_joined", "role_changed"],
+    }).notNull(),
+    appId: uuid("app_id"),
+    scanId: uuid("scan_id"),
+    /** Who joined, or the new role. */
+    detail: text("detail"),
+    readAt: at("read_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index().on(t.organizationId, t.userId, t.createdAt),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
+      "cascade",
+    ),
+    foreignKey({ columns: [t.organizationId, t.scanId], foreignColumns: [scan.organizationId, scan.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);

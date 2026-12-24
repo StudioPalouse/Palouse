@@ -71,6 +71,13 @@
       "when": 1798140447016,
       "tag": "0009_delete_organizations",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798140865884,
+      "tag": "0010_notifications",
+      "breakpoints": true
     }
   ]
 }
