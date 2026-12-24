@@ -124,6 +124,11 @@ test("scan an app and follow a finding", async ({ page }, info) => {
     .click();
   await expect(page.getByRole("heading", { name: /^Scan from/, level: 1 })).toBeVisible();
   await expect(news).toBeHidden();
+  await page.getByRole("button", { name: "Copy fix prompt" }).click();
+  await expect(page.getByText(/^Copied \d+ findings/)).toBeVisible();
+  await page.getByRole("link", { name: "See open findings" }).click();
+  await expect(page.getByRole("heading", { name: "Open findings" })).toBeInViewport();
+  await page.goBack();
   await page.goBack();
 
   await page.getByRole("link", { name: /src\/Notes.tsx:5/ }).click();
