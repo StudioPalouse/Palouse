@@ -1,6 +1,6 @@
 import { Horizon, Icon, type IconName } from "@palouse/ui";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { Link, Outlet, useLocation } from "@tanstack/react-router";
+import { Link, type LinkProps, Outlet, useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { currentOrg, queries } from "./api.ts";
 import { ConfirmCode } from "./pages/two-step.tsx";
@@ -14,11 +14,16 @@ export function useMe() {
 
 export function Shell() {
   const { user, org } = useMe();
-  const inApps = useLocation({ select: (l) => l.pathname.startsWith("/apps/") });
-  /** App pages belong to Apps, though their address doesn't start with its "/". */
+  const inApps = useLocation({ select: (l) => /^\/(apps|scans)\//.test(l.pathname) });
+  /** App and scan pages belong to Apps, though their address doesn't start with its "/". */
   const current = (to: string) => (to === "/" && inApps ? { "aria-current": "page" as const } : {});
-  const items: { to: "/" | "/systems" | "/members" | "/activity" | "/account"; icon: IconName; label: string }[] = [
+  const items: {
+    to: "/" | "/findings" | "/systems" | "/members" | "/activity" | "/account";
+    icon: IconName;
+    label: string;
+  }[] = [
     { to: "/", icon: "apps", label: "Apps" },
+    { to: "/findings", icon: "findings", label: "Findings" },
     { to: "/systems", icon: "systems", label: "Systems" },
     { to: "/members", icon: "members", label: "Members" },
     ...(org.role === "member" ? [] : [{ to: "/activity", icon: "activity", label: "Activity" } as const]),
@@ -72,6 +77,15 @@ export function Shell() {
   );
 }
 
+export function Back({ children, ...link }: LinkProps & { children: string }) {
+  return (
+    <Link {...link} className="small inline-flex min-h-6 items-center gap-1 [overflow-wrap:anywhere]">
+      <Icon name="back" size={13} />
+      {children}
+    </Link>
+  );
+}
+
 export function PageHeader({
   title,
   sub,
@@ -80,18 +94,14 @@ export function PageHeader({
 }: {
   title: string;
   sub: ReactNode;
-  back?: boolean;
+  /** Where this page belongs. */
+  back?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <header className="glass flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4">
       <div className="min-w-0 flex-[1_1_240px]">
-        {back && (
-          <Link to="/" className="small inline-flex min-h-6 items-center gap-1">
-            <Icon name="back" size={13} />
-            Apps
-          </Link>
-        )}
+        {back}
         <h1 className="[overflow-wrap:anywhere]">{title}</h1>
         <p>{sub}</p>
       </div>

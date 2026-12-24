@@ -4,7 +4,7 @@ import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { ApiError, api, queries, queryClient } from "../api.ts";
-import { PageHeader, useMe } from "../layout.tsx";
+import { Back, PageHeader, useMe } from "../layout.tsx";
 import { AppForm } from "./app-form.tsx";
 
 /** How connecting GitHub ended. The server only ever sends one of these words. */
@@ -24,7 +24,11 @@ export function NewApp() {
   const [found, setFound] = useState<Inspection>();
   return (
     <>
-      <PageHeader back title="Add an app" sub="Point Palouse at its repo and it fills in the details.">
+      <PageHeader
+        back={<Back to="/">Apps</Back>}
+        title="Add an app"
+        sub="Point Palouse at its repo and it fills in the details."
+      >
         <Link to="/apps/new/by-hand" className="btn">
           No repo? Add it by hand
         </Link>
@@ -56,7 +60,11 @@ export function LinkRepo() {
   const [found, setFound] = useState<Inspection>();
   return (
     <>
-      <PageHeader back title={`Link a repo to ${app.name}`} sub="Palouse fills in what's missing and keeps the rest." />
+      <PageHeader
+        back={<Back to="/">Apps</Back>}
+        title={`Link a repo to ${app.name}`}
+        sub="Palouse fills in what's missing and keeps the rest."
+      />
       {found ? (
         <Found inspection={found} onBack={() => setFound(undefined)}>
           <AppForm key={found.id} app={app} inspection={found} />

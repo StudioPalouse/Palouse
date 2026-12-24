@@ -20,6 +20,7 @@ import { Activity } from "./pages/activity.tsx";
 import { EditApp, NewAppByHand } from "./pages/app-form.tsx";
 import { AppDetail, Apps } from "./pages/apps.tsx";
 import { AcceptInvitation, ForgotPassword, ResetPassword, SignIn } from "./pages/door.tsx";
+import { FindingDetail, Findings, ScanDetail } from "./pages/findings.tsx";
 import { Members } from "./pages/people.tsx";
 import { LinkRepo, NewApp } from "./pages/repo.tsx";
 import { Systems } from "./pages/systems.tsx";
@@ -61,6 +62,9 @@ const router = createRouter({
       page("/apps/$id", AppDetail),
       page("/apps/$id/repo", LinkRepo),
       page("/apps/$id/edit", EditApp),
+      page("/findings", Findings),
+      page("/findings/$id", FindingDetail),
+      page("/scans/$id", ScanDetail),
       page("/systems", Systems),
       page("/members", Members),
       page("/activity", Activity),

@@ -16,7 +16,7 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { ApiError, api, queries, queryClient } from "../api.ts";
 import { CLASS_LABEL, plural, TIER_LABEL } from "../format.ts";
-import { PageHeader } from "../layout.tsx";
+import { Back, PageHeader } from "../layout.tsx";
 
 const NEW = "new";
 const SUGGESTED = "suggested";
@@ -24,7 +24,11 @@ const SUGGESTED = "suggested";
 export function NewAppByHand() {
   return (
     <>
-      <PageHeader back title="Add an app by hand" sub="For apps that have no repo, like Power Apps or Retool." />
+      <PageHeader
+        back={<Back to="/">Apps</Back>}
+        title="Add an app by hand"
+        sub="For apps that have no repo, like Power Apps or Retool."
+      />
       <AppForm />
     </>
   );
@@ -35,7 +39,11 @@ export function EditApp() {
   const { data: app } = useSuspenseQuery(queries.app(id));
   return (
     <>
-      <PageHeader back title={`Edit ${app.name}`} sub="Every change goes in the activity log." />
+      <PageHeader
+        back={<Back to="/">Apps</Back>}
+        title={`Edit ${app.name}`}
+        sub="Every change goes in the activity log."
+      />
       <AppForm app={app} />
     </>
   );

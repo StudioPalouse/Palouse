@@ -86,6 +86,44 @@ test("connect GitHub and add an app from its repo", async ({ page }, info) => {
   await shot("systems");
 });
 
+test("scan an app and follow a finding", async ({ page }, info) => {
+  const shot = (name: string) =>
+    page.screenshot({ path: `test-results/shots/${info.project.name}-${name}.png`, fullPage: true });
+  await page.goto("/");
+  await page
+    .getByRole("link", { name: new RegExp(`^${REPO[info.project.name as keyof typeof REPO].name}`) })
+    .filter({ visible: true })
+    .click();
+  await page.getByRole("button", { name: "Scan", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Scanning" })).toBeDisabled();
+  await check(page);
+  // Shows up without a reload.
+  await expect(page.getByText("Needs review")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Scan again" })).toBeEnabled();
+  await expect(page.getByText(/Open findings: /)).toBeVisible();
+  await page.getByText(/marked 0.3.5 has 6 known flaws/).click();
+  await expect(page.getByText(/^Update to /)).toBeVisible();
+  await check(page);
+  await shot("scanned");
+
+  await page.getByRole("link", { name: /src\/Notes.tsx:5/ }).click();
+  await expect(page.getByRole("region", { name: "Code" })).toBeVisible();
+  await check(page);
+  await shot("finding");
+  await page.getByRole("link", { name: "Found", exact: true }).click();
+  await expect(page.getByText("OSV-Scanner")).toBeVisible();
+  await check(page);
+  await shot("scan");
+
+  await page.goto("/findings");
+  await page.getByRole("searchbox").fill(REPO[info.project.name as keyof typeof REPO].name);
+  await expect(page.getByRole("link", { name: /src\/Notes.tsx:5/ })).toBeVisible();
+  await check(page);
+  await shot("findings");
+  await page.getByRole("button", { name: "Fixed" }).click();
+  await expect(page.getByText("No findings match that search.")).toBeVisible();
+});
+
 test("combine a system that was entered twice", async ({ page }, info) => {
   const [right, wrong] = [`Workday ${info.project.name}`, `Workday HR ${info.project.name}`];
   await page.goto("/apps/new/by-hand");
