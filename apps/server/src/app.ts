@@ -13,6 +13,7 @@ import {
   inspectRepoInput,
   invitationTokenInput,
   type Me,
+  needsTwoStep,
   updateAppInput,
   updateMemberInput,
   updateSystemInput,
@@ -20,19 +21,31 @@ import {
 import { sql } from "drizzle-orm";
 import { Hono, type Context as HonoContext } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import { type Auth, createAccount } from "./auth.ts";
-import { handleAuth } from "./auth-routes.ts";
+import { CONFIRM, handleAuth } from "./auth-routes.ts";
 import type { config as Config } from "./config.ts";
 import { openState, sealState } from "./github-state.ts";
 import { oneAtATime, perMinute } from "./limits.ts";
 import { logError } from "./log.ts";
-import { invitationEmail, invitationUrl, sendMail } from "./mail.ts";
+import { invitationEmail, invitationUrl, sendMail, twoStepOffEmail } from "./mail.ts";
 
 type User = core.Context["user"];
-type Env = { Variables: { user: User; ctx: core.Context } };
+type SignedIn = { user: User; sessionId: string; twoStep: boolean };
+type Env = { Variables: { user: User; signedIn: SignedIn; ctx: core.Context } };
+
+/** The person has to do something about their sign-in first. The web app reads the code and helps them do it. */
+class SignInStep extends Error {
+  readonly body: { error: string; code: string };
+  constructor(body: { error: string; code: string }) {
+    super(body.error);
+    this.body = body;
+  }
+}
+const TWO_STEP = { error: "Set up two-step sign-in first. Admins and reviewers need it.", code: "two_step" };
 
 const fail = (status: 400 | 401 | 403 | 404 | 409 | 415, message: string) => new HTTPException(status, { message });
 
@@ -88,7 +101,7 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
     await next();
     c.header("cache-control", "no-store");
   });
-  app.all("/api/auth/*", (c) => handleAuth(c.req.raw, clientIp(c), { db, auth }));
+  app.all("/api/auth/*", (c) => handleAuth(c.req.raw, clientIp(c), { db, auth, config }));
 
   const api = new Hono<Env>();
   const allowed = perMinute(300);
@@ -103,10 +116,24 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
     await next();
   });
 
-  const signedIn = async (c: HonoContext): Promise<User | null> => {
-    const session = await auth.api.getSession({ headers: c.req.raw.headers });
-    return session && { id: session.user.id, name: session.user.name, email: session.user.email };
+  const signedIn = async (c: HonoContext): Promise<SignedIn | null> => {
+    const found = await auth.api.getSession({ headers: c.req.raw.headers });
+    return (
+      found && {
+        user: { id: found.user.id, name: found.user.name, email: found.user.email },
+        sessionId: found.session.id,
+        twoStep: !!found.user.twoFactorEnabled,
+      }
+    );
   };
+  /** For changes to who has access. An open laptop shouldn't be enough to make them. */
+  const confirmed = createMiddleware<Env>(async (c, next) => {
+    // Others are refused by the role check, which says why.
+    if (c.get("ctx").role === "admin" && !(await core.confirmedRecently(db, c.get("signedIn").sessionId))) {
+      throw new SignInStep(CONFIRM);
+    }
+    await next();
+  });
 
   // Routes for people who only have an invitation link.
   api.post("/invitations/preview", async (c) => {
@@ -115,7 +142,7 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
   });
   api.post("/invitations/accept", async (c) => {
     const input = await body(c, acceptInvitationInput);
-    let user = await signedIn(c);
+    let user = (await signedIn(c))?.user;
     if (!user) {
       const invitation = await core.previewInvitation(db, input.token);
       if (invitation.hasAccount) throw fail(401, `Sign in as ${invitation.email} to accept`);
@@ -126,17 +153,21 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
   });
 
   api.use(async (c, next) => {
-    const user = await signedIn(c);
-    if (!user) throw fail(401, "Sign in first");
-    c.set("user", user);
-    if (!allowed(user.id))
+    const found = await signedIn(c);
+    if (!found) throw fail(401, "Sign in first");
+    c.set("signedIn", found);
+    c.set("user", found.user);
+    if (!allowed(found.user.id))
       throw new core.AppError(429, "That's a lot of requests at once. Wait a minute, then try again.");
     await next();
   });
 
   api.get("/me", async (c) => {
-    const user = c.get("user");
-    return c.json({ user, organizations: await core.listOrganizations(db, user.id) } satisfies Me);
+    const { user, twoStep } = c.get("signedIn");
+    return c.json({
+      user: { ...user, twoStep },
+      organizations: await core.listOrganizations(db, user.id),
+    } satisfies Me);
   });
 
   // GitHub sends the admin back here. The state says which organization they started from.
@@ -146,7 +177,7 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
     const state = openState(c.req.query("state"), config.authSecret);
     if (!state || state.userId !== user.id) return back("expired");
     const org = (await core.listOrganizations(db, user.id)).find((o) => o.id === state.organizationId);
-    if (org?.role !== "admin") return back("not-allowed");
+    if (org?.role !== "admin" || !c.get("signedIn").twoStep) return back("not-allowed");
     const code = c.req.query("code");
     // An organization member who isn't a GitHub admin can only ask for the install.
     if (c.req.query("setup_action") === "request") return back("requested");
@@ -172,6 +203,7 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
     const wanted = c.req.header("palouse-organization");
     const org = wanted ? mine.find((o) => o.id === wanted) : mine[0];
     if (!org) throw fail(403, "You aren't a member of this organization");
+    if (needsTwoStep(org.role) && !c.get("signedIn").twoStep) throw new SignInStep(TWO_STEP);
     c.set("ctx", { db, organizationId: org.id, user, role: org.role });
     await next();
   });
@@ -218,7 +250,7 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
       connections: await core.listConnections(c.get("ctx"), github),
     } satisfies Connections),
   );
-  api.post("/connections/github", async (c) => {
+  api.post("/connections/github", confirmed, async (c) => {
     const { organizationId, user, role } = c.get("ctx");
     if (role !== "admin") throw fail(403, "Only admins can do this");
     const { installed } = await body(c, z.strictObject({ installed: z.boolean() }));
@@ -228,7 +260,7 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
   api.get("/connections/:id/repositories", async (c) =>
     c.json(await github.listRepositories((await core.installationFor(c.get("ctx"), { id: idParam(c) })) ?? "")),
   );
-  api.delete("/connections/:id", async (c) => {
+  api.delete("/connections/:id", confirmed, async (c) => {
     await core.disconnect(c.get("ctx"), idParam(c));
     return c.body(null, 204);
   });
@@ -241,18 +273,25 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
   api.post("/teams", async (c) => c.json(await core.createTeam(c.get("ctx"), await body(c, createTeamInput)), 201));
 
   api.get("/members", async (c) => c.json(await core.listMembers(c.get("ctx"))));
-  api.patch("/members/:id", async (c) => {
+  api.patch("/members/:id", confirmed, async (c) => {
     const { role } = await body(c, updateMemberInput);
     await core.changeRole(c.get("ctx"), idParam(c), role);
     return c.body(null, 204);
   });
-  api.delete("/members/:id", async (c) => {
+  api.delete("/members/:id", confirmed, async (c) => {
     await core.removeMember(c.get("ctx"), idParam(c));
     return c.body(null, 204);
   });
 
+  api.delete("/members/:id/two-step", confirmed, async (c) => {
+    const who = await core.resetTwoStep(c.get("ctx"), idParam(c));
+    const mail = twoStepOffEmail({ to: who.email, by: c.get("user").name, baseUrl: config.baseUrl });
+    await sendMail(mail, config).catch((error) => logError("mail", error));
+    return c.body(null, 204);
+  });
+
   api.get("/invitations", async (c) => c.json(await core.listInvitations(c.get("ctx"))));
-  api.post("/invitations", async (c) => {
+  api.post("/invitations", confirmed, async (c) => {
     const ctx = c.get("ctx");
     const input = await body(c, createInvitationInput);
     // Only an admin's count, so nobody else can use up the limit.
@@ -285,7 +324,7 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
     // proves that whoever uses it owns the address.
     return c.json({ invitation, sent, link: sent ? null : url }, 201);
   });
-  api.delete("/invitations/:id", async (c) => {
+  api.delete("/invitations/:id", confirmed, async (c) => {
     await core.revokeInvitation(c.get("ctx"), idParam(c));
     return c.body(null, 204);
   });
@@ -317,6 +356,7 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
 
   app.notFound((c) => c.json({ error: "Not found" }, 404));
   app.onError((error, c) => {
+    if (error instanceof SignInStep) return c.json(error.body, 403);
     if (error instanceof core.AppError) {
       if (error.status === 403) {
         const refused = {

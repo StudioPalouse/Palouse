@@ -226,6 +226,26 @@
     overflow-wrap: anywhere;
   }
 
+  .dialog {
+    width: min(420px, calc(100vw - 32px));
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .dialog::backdrop {
+    background: color-mix(in srgb, black 45%, transparent);
+  }
+  .qr {
+    width: 200px;
+    align-self: center;
+    border-radius: var(--radius-control);
+    background: white;
+    fill: black;
+  }
+
   .horizon {
     position: fixed;
     inset: 0 0 auto;

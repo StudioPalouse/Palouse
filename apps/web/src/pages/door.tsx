@@ -6,6 +6,7 @@ import { type FormEvent, useState } from "react";
 import { ApiError, api, currentOrg, queries, queryClient } from "../api.ts";
 import { ROLE_LABEL } from "../format.ts";
 import { Door } from "../layout.tsx";
+import { CodeForm } from "./two-step.tsx";
 
 const values = (event: FormEvent<HTMLFormElement>) => {
   event.preventDefault();
@@ -23,11 +24,22 @@ export function SignIn() {
   const navigate = useNavigate();
   const signIn = useMutation({
     mutationFn: (v: Record<string, string>) => api.signIn(v.email ?? "", v.password ?? ""),
-    onSuccess: async () => {
-      queryClient.clear();
-      await navigate({ to: sessionStorage.getItem(INVITE_KEY) ? "/invite" : "/" });
-    },
+    onSuccess: ({ twoStep }) => (twoStep ? undefined : finish()),
   });
+  const finish = async () => {
+    queryClient.clear();
+    await navigate({ to: sessionStorage.getItem(INVITE_KEY) ? "/invite" : "/" });
+  };
+  if (signIn.data?.twoStep) {
+    return (
+      <Door title="Enter your code">
+        <CodeForm onDone={finish} action="Sign in" />
+        <button type="button" className="btn" onClick={() => signIn.reset()}>
+          Start over
+        </button>
+      </Door>
+    );
+  }
   const status = signIn.error instanceof ApiError ? signIn.error.status : 0;
   return (
     <Door title="Sign in">

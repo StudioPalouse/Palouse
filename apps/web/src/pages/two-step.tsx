@@ -1,0 +1,332 @@
+import { needsTwoStep } from "@palouse/schemas";
+import { Alert, TextField } from "@palouse/ui";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { encode } from "uqr";
+import { ApiError, api, onCodeNeeded, queries, queryClient } from "../api.ts";
+import { Door, useMe } from "../layout.tsx";
+
+/** One field for a code from the app, with a way to use a backup code. */
+export function CodeForm({ onDone, action }: { onDone: () => unknown; action: string }) {
+  const [backup, setBackup] = useState(false);
+  const send = useMutation({
+    mutationFn: (code: string) => (backup ? api.sendBackupCode(code) : api.sendCode(code)),
+    onSuccess: onDone,
+  });
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        send.mutate(String(new FormData(e.currentTarget).get("code")));
+      }}
+    >
+      {backup ? (
+        <TextField key="backup" label="Backup code" name="code" autoComplete="off" spellCheck={false} required />
+      ) : (
+        <TextField
+          key="code"
+          label="6-digit code"
+          name="code"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="\s*\d{3}\s?\d{3}\s*"
+          title="The 6 digits in your authenticator app"
+          hint="From your authenticator app"
+          required
+        />
+      )}
+      {send.error && <Alert>{send.error.message}</Alert>}
+      <button type="submit" className="btn btn-primary" disabled={send.isPending}>
+        {action}
+      </button>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => {
+          send.reset();
+          setBackup(!backup);
+        }}
+      >
+        {backup ? "Use my authenticator app" : "Use a backup code"}
+      </button>
+    </form>
+  );
+}
+
+/** Appears when a change needs a fresh code, then lets the change go ahead. */
+export function ConfirmCode() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const answer = useRef<((done: boolean) => void) | null>(null);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    onCodeNeeded(
+      () =>
+        new Promise((resolve) => {
+          answer.current?.(false);
+          answer.current = resolve;
+          setAsking(true);
+          dialog.current?.showModal();
+        }),
+    );
+    return () => onCodeNeeded(undefined);
+  }, []);
+  const finish = (done: boolean) => {
+    answer.current?.(done);
+    answer.current = null;
+    setAsking(false);
+    dialog.current?.close();
+  };
+  return (
+    <dialog ref={dialog} className="dialog" aria-labelledby="confirm-code" onClose={() => finish(false)}>
+      {asking && (
+        <div className="flex flex-col gap-4 p-6">
+          <h2 id="confirm-code">Confirm it's you</h2>
+          <p>This changes who can get in, so we need a fresh code.</p>
+          <CodeForm onDone={() => finish(true)} action="Confirm" />
+          <button type="button" className="btn" onClick={() => finish(false)}>
+            Cancel
+          </button>
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+function PasswordForm({
+  action,
+  hint,
+  run,
+  children,
+}: {
+  action: string;
+  hint: string;
+  run: (password: string) => Promise<unknown>;
+  children?: ReactNode;
+}) {
+  const send = useMutation({ mutationFn: run });
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        send.mutate(String(new FormData(e.currentTarget).get("password")));
+      }}
+    >
+      <TextField
+        label="Your password"
+        name="password"
+        type="password"
+        autoComplete="current-password"
+        hint={hint}
+        required
+      />
+      {send.error && <Alert>{send.error.message}</Alert>}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" className="btn btn-primary" disabled={send.isPending}>
+          {action}
+        </button>
+        {children}
+      </div>
+    </form>
+  );
+}
+
+function QrCode({ value }: { value: string }) {
+  const { data, size } = encode(value, { border: 3 });
+  const path = data.flatMap((row, y) => row.flatMap((on, x) => (on ? [`M${x} ${y}h1v1h-1z`] : []))).join("");
+  // Always dark on light, because many phone cameras can't read the reverse.
+  return (
+    <svg
+      role="img"
+      aria-label="QR code for your authenticator app"
+      viewBox={`0 0 ${size} ${size}`}
+      shapeRendering="crispEdges"
+      className="qr"
+    >
+      <path d={path} />
+    </svg>
+  );
+}
+
+function BackupCodes({ codes }: { codes: string[] }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <>
+      <p>
+        Each of these signs you in once if you lose your phone. Keep them somewhere safe, like a password manager. We
+        won't show them again.
+      </p>
+      <ul className="grid grid-cols-2 gap-x-4 gap-y-1 font-(family-name:--font-mono)" aria-label="Backup codes">
+        {codes.map((code) => (
+          <li key={code}>{code}</li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => navigator.clipboard.writeText(codes.join("\n")).then(() => setCopied(true))}
+      >
+        {copied ? "Copied" : "Copy codes"}
+      </button>
+    </>
+  );
+}
+
+export function SetUpTwoStep() {
+  const navigate = useNavigate();
+  const me = useQuery({ ...queries.me, retry: false });
+  const [setup, setSetup] = useState<{ uri: string; backupCodes: string[] }>();
+  const [on, setOn] = useState(false);
+  if (me.error instanceof ApiError && me.error.status === 401) {
+    return (
+      <Door title="Two-step sign-in">
+        <Link to="/sign-in">Sign in first</Link>
+      </Door>
+    );
+  }
+  if (on && setup) {
+    return (
+      <Door title="Save your backup codes">
+        <BackupCodes codes={setup.backupCodes} />
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={async () => {
+            queryClient.clear();
+            await navigate({ to: "/" });
+          }}
+        >
+          I saved them
+        </button>
+      </Door>
+    );
+  }
+  if (setup) {
+    const key = new URL(setup.uri).searchParams.get("secret") ?? "";
+    return (
+      <Door title="Add Palouse to your app">
+        <p>
+          Scan this with your authenticator app, then enter the code it shows. On your phone, use the button instead.
+        </p>
+        <QrCode value={setup.uri} />
+        <a href={setup.uri} className="btn">
+          Open your authenticator app
+        </a>
+        <p>If neither works, type this key into the app:</p>
+        <p className="font-(family-name:--font-mono) [overflow-wrap:anywhere]">{key.match(/.{1,4}/g)?.join(" ")}</p>
+        <SetupCode onDone={() => setOn(true)} />
+      </Door>
+    );
+  }
+  if (me.data?.user.twoStep) {
+    return (
+      <Door title="Two-step sign-in is on">
+        <Link to="/">Go to apps</Link>
+      </Door>
+    );
+  }
+  return (
+    <Door title="Set up two-step sign-in">
+      <p>
+        You'll enter a code from your phone when you sign in, so a stolen password isn't enough to get in. Admins and
+        reviewers need it.
+      </p>
+      <p>Any authenticator app works, such as 1Password, Google Authenticator or Microsoft Authenticator.</p>
+      <PasswordForm
+        action="Continue"
+        hint="To check it's you"
+        run={async (password) => setSetup(await api.startTwoStep(password))}
+      />
+    </Door>
+  );
+}
+
+function SetupCode({ onDone }: { onDone: () => void }) {
+  const send = useMutation({ mutationFn: api.sendCode, onSuccess: onDone });
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        send.mutate(String(new FormData(e.currentTarget).get("code")));
+      }}
+    >
+      <TextField label="6-digit code" name="code" inputMode="numeric" autoComplete="one-time-code" required />
+      {send.error && <Alert>{send.error.message}</Alert>}
+      <button type="submit" className="btn btn-primary" disabled={send.isPending}>
+        Turn on
+      </button>
+    </form>
+  );
+}
+
+/** On the account page. */
+export function TwoStep() {
+  const { user, organizations } = useMe();
+  const navigate = useNavigate();
+  const required = organizations.some((o) => needsTwoStep(o.role));
+  const [doing, setDoing] = useState<"codes" | "off" | null>(null);
+  const [codes, setCodes] = useState<string[]>();
+  const cancel = (
+    <button type="button" className="btn" onClick={() => setDoing(null)}>
+      Cancel
+    </button>
+  );
+  return (
+    <section className="card flex max-w-[560px] flex-col gap-4 p-5">
+      <h2>Two-step sign-in</h2>
+      {!user.twoStep ? (
+        <>
+          <p>Ask for a code from your phone when you sign in, so a stolen password isn't enough to get in.</p>
+          <Link to="/two-step" className="btn self-start">
+            Set it up
+          </Link>
+        </>
+      ) : codes ? (
+        <BackupCodes codes={codes} />
+      ) : doing === "codes" ? (
+        <PasswordForm
+          action="Make new codes"
+          hint="Your old backup codes stop working"
+          run={async (password) => {
+            setCodes((await api.newBackupCodes(password)).backupCodes);
+            setDoing(null);
+          }}
+        >
+          {cancel}
+        </PasswordForm>
+      ) : doing === "off" ? (
+        <PasswordForm
+          action={required ? "Change phone" : "Turn off"}
+          hint={
+            required
+              ? "This removes your current phone. You'll set up the new one next."
+              : "A password will be enough to sign in"
+          }
+          run={async (password) => {
+            await api.stopTwoStep(password);
+            await queryClient.invalidateQueries({ queryKey: ["me"] });
+            setDoing(null);
+            if (required) await navigate({ to: "/two-step" });
+          }}
+        >
+          {cancel}
+        </PasswordForm>
+      ) : (
+        <>
+          <p>It's on. You enter a code from your authenticator app when you sign in.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn" onClick={() => setDoing("codes")}>
+              New backup codes
+            </button>
+            <button type="button" className="btn" onClick={() => setDoing("off")}>
+              {required ? "Use a different phone" : "Turn off"}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

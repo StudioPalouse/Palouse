@@ -3,6 +3,7 @@ import { type Db, schema } from "@palouse/db";
 import { PASSWORD_MIN } from "@palouse/schemas";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { twoFactor } from "better-auth/plugins";
 import type { config as Config } from "./config.ts";
 import { describeError, logError } from "./log.ts";
 import { actionEmail, sendMail } from "./mail.ts";
@@ -53,8 +54,11 @@ export function createAuth(db: Db, config: typeof Config) {
       customRules: {
         "/sign-in/email": { window: 60, max: 20 },
         "/request-password-reset": { window: 60, max: 5 },
+        "/two-factor/*": { window: 60, max: 20 },
       },
     },
+    // Codes from an authenticator app, and one-time backup codes. After 10 wrong ones the account waits 15 minutes.
+    plugins: [twoFactor({ issuer: "Palouse" })],
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
     telemetry: { enabled: false },
     logger: {
