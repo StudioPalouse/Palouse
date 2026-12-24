@@ -6,6 +6,7 @@
   "license": "AGPL-3.0-only",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@palouse/schemas": "workspace:*",
     "zod": "^4.6.7"
   }
 }

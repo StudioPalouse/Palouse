@@ -1,4 +1,4 @@
-import type { Detected, ScanCounts } from "@palouse/schemas";
+import type { Detected, Package, ScanCounts } from "@palouse/schemas";
 import { sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
@@ -425,7 +425,7 @@ export const finding = pgTable(
     line: integer("line"),
     /** A few lines around it. Secrets are taken out in the scanner, before anything is stored. */
     snippet: jsonb("snippet").$type<{ startLine: number; text: string }>(),
-    package: jsonb("package").$type<{ name: string; version: string; fixedIn: string | null; ids: string[] }>(),
+    package: jsonb("package").$type<Omit<Package, "via"> & Partial<Pick<Package, "via">>>(),
     link: text("link"),
     tools: jsonb("tools").$type<string[]>().notNull(),
     state: text("state", { enum: ["open", "resolved"] }).notNull(),

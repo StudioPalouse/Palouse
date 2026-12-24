@@ -13,6 +13,7 @@ import {
   secretsIn,
 } from "./excerpts.ts";
 import { extract } from "./extract.ts";
+import { originsOf, reportedIn } from "./origins.ts";
 
 /**
  * One scan, run inside the isolation: node job.ts <archive> <result file> <folder>
@@ -230,6 +231,15 @@ try {
     await addExcerpts(t.sarif, src, secrets);
     Object.assign(t, compact(t.sarif, names));
   }
+  const reported = tools.flatMap((t) =>
+    (t.sarif?.runs ?? []).flatMap((r) =>
+      (r.results ?? []).flatMap((hit) => {
+        const name = reportedIn(hit.message?.text ?? "");
+        const path = hit.locations?.[0]?.physicalLocation?.artifactLocation?.uri;
+        return name && path ? [{ name, path }] : [];
+      }),
+    ),
+  );
   const opengrep = tools.find((t) => t.name === "opengrep");
   const partly = opengrep?.ok ? [...new Set(await halfRead())].sort() : [];
   const dataAt = await readFile(join(DATA, "updated.json"), "utf8").then(
@@ -243,6 +253,7 @@ try {
       files: { ...files, skipped: [...files.skipped, ...partly] },
       notes: await notes(files.skipped, partly),
       vulnerabilityDataAt: dataAt,
+      origins: await originsOf(src, reported),
       tools,
     },
     secrets,

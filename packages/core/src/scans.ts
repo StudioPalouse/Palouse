@@ -459,7 +459,8 @@ const findingOf = (row: FindingRow, name: string): Finding => ({
   title: row.title,
   path: row.path,
   line: row.line,
-  package: row.package,
+  // Scans before this was recorded don't have it.
+  package: row.package && { ...row.package, via: row.package.via ?? null },
   state: row.state,
   firstSeenAt: row.firstSeenAt.toISOString(),
   lastSeenAt: row.lastSeenAt.toISOString(),

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { compareVersions, type Package, packageAdvice } from "@palouse/schemas";
 import { z } from "zod";
 
 /**
@@ -9,7 +10,7 @@ export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 export type Severity = (typeof SEVERITIES)[number];
 export type Category = "secrets" | "dependencies" | "code" | "config";
 export type Confidence = "high" | "medium" | "low";
-export type Package = { name: string; version: string; fixedIn: string | null; ids: string[] };
+export type { Package };
 export type ScanFinding = {
   /** Stays the same when code above it moves, so a finding can be followed from scan to scan. */
   fingerprint: string;
@@ -124,6 +125,10 @@ const output = z.object({
     .default({ files: 0, seen: 0, skipped: [] }),
   notes: z.array(z.string()).max(50).default([]),
   vulnerabilityDataAt: z.iso.datetime().nullable().optional(),
+  origins: z
+    .array(z.object({ path: z.string(), name: z.string(), version: z.string(), via: z.array(z.string()).max(100) }))
+    .max(5_000)
+    .default([]),
   tools: z
     .array(
       z.object({
@@ -242,7 +247,7 @@ function fromPackage(tool: string, r: Result, about: Rule | undefined): Draft | 
     path,
     line: r.locations[0]?.physicalLocation?.region?.startLine ?? null,
     snippet: null,
-    package: { name, version, fixedIn: clean(field("Fixed Version") ?? "", 100) || null, ids },
+    package: { name, version, fixedIn: clean(field("Fixed Version") ?? "", 100) || null, ids, via: null },
     link: null,
   };
 }
@@ -250,14 +255,22 @@ function fromPackage(tool: string, r: Result, about: Rule | undefined): Draft | 
 const worst = (a: Severity, b: Severity) => (SEVERITIES.indexOf(a) <= SEVERITIES.indexOf(b) ? a : b);
 const rank = (id: string) => (id.startsWith("CVE-") ? 0 : id.startsWith("GHSA-") ? 1 : 2);
 
-/** Two tools check packages and name the same flaw differently, so match them by any id they share. */
-function mergePackages(drafts: Draft[]): Draft[] {
+const originKey = (...parts: [path: string, name: string, version: string]) => JSON.stringify(parts);
+const plainVersion = (version: string) => version.replace(/^v(?=\d)/, "");
+/** Small updates that don't fix a flaw keep its finding, so its history carries on. */
+const major = (version: string) => /^v?(\d+)/.exec(version)?.[1] ?? version;
+
+/**
+ * Two tools check packages and name the same flaw differently, so match them by any id they share.
+ * An app can have several versions of one package. Each needs its own fix, so each is its own finding.
+ */
+function mergePackages(drafts: Draft[], origins: Map<string, string[]>): Draft[] {
   const merged: Draft[] = [];
   const known = new Map<string, Draft>();
   for (const d of drafts) {
     if (!d.package) continue;
     const pack = d.package;
-    const base = JSON.stringify([d.path, packageKey(pack.name, d.path)]);
+    const base = JSON.stringify([d.path, packageKey(pack.name, d.path), plainVersion(pack.version)]);
     const match = pack.ids.map((id) => known.get(base + id)).find(Boolean);
     if (match?.package) {
       match.severity = worst(match.severity, d.severity);
@@ -271,22 +284,20 @@ function mergePackages(drafts: Draft[]): Draft[] {
     for (const id of pack.ids) known.set(base + id, match ?? d);
   }
   // Old Node Security ids repeat flaws that also have a CVE, without saying which.
-  const named = new Set(
-    merged.filter((d) => !d.ruleId.startsWith("NSWG-")).map((d) => `${d.path}\n${d.package?.name}`),
-  );
+  const copy = (d: Draft) => `${d.path}\n${d.package?.name}\n${d.package?.version}`;
+  const named = new Set(merged.filter((d) => !d.ruleId.startsWith("NSWG-")).map(copy));
   return merged
-    .filter((d) => !d.ruleId.startsWith("NSWG-") || !named.has(`${d.path}\n${d.package?.name}`))
+    .filter((d) => !d.ruleId.startsWith("NSWG-") || !named.has(copy(d)))
     .map((d) => {
       const pack = d.package as Package;
       pack.ids.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
+      pack.via = origins.get(originKey(d.path, pack.name, pack.version)) ?? null;
       const id = pack.ids[0] ?? "";
       return {
         ...d,
         ruleId: id,
-        key: [id, d.path, packageKey(pack.name, d.path)],
-        message: pack.fixedIn
-          ? `Update ${pack.name} to ${pack.fixedIn.replace(/^>=\s*/, "")} or later.`
-          : `There's no fixed version of ${pack.name} yet. Check whether you use the affected part, or replace it.`,
+        key: [id, d.path, packageKey(pack.name, d.path), major(pack.version)],
+        message: packageAdvice(pack, [pack.fixedIn]),
         link: /^(CVE|GHSA|PYSEC)-[\w-]+$/.test(id) ? `https://osv.dev/vulnerability/${id}` : null,
       };
     });
@@ -329,6 +340,12 @@ export function readScan(raw: unknown): ScanReport {
     return { ...run, ok: true, error: null };
   });
 
+  const origins = new Map(
+    data.origins.map((o) => [
+      originKey(clean(o.path, 1_000), clean(o.name, 200), clean(o.version, 100)),
+      o.via.map((name) => clean(name, 200)).filter(Boolean),
+    ]),
+  );
   const notes = data.notes.map((n) => clean(n, 1_000));
   // Gitleaks finds the secrets that are taken out of everyone's results. Without it, what the others say about
   // the code could hold one, and wouldn't match what's stored from other scans. So only packages are kept.
@@ -337,11 +354,12 @@ export function readScan(raw: unknown): ScanReport {
   if (!safe && drafts.some((d) => !d.package)) {
     notes.push("Gitleaks didn't finish, so new problems in the code aren't shown. They could contain secrets.");
   }
-  const all = [...(safe ? drafts.filter((d) => !d.package) : []), ...mergePackages(drafts)]
+  const all = [...(safe ? drafts.filter((d) => !d.package) : []), ...mergePackages(drafts, origins)]
     .sort(
       (a, b) =>
         SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) ||
         a.path.localeCompare(b.path) ||
+        compareVersions(a.package?.version ?? "", b.package?.version ?? "") ||
         (a.line ?? 0) - (b.line ?? 0),
     )
     .map(({ tool, key, ...d }): ScanFinding => {

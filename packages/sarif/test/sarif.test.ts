@@ -92,7 +92,7 @@ describe("two tools that check packages", () => {
       severity: "critical",
       tools: ["trivy", "osv-scanner"],
       package: { version: "2.10", fixedIn: "2.11" },
-      message: "Update Jinja2 to 2.11 or later.",
+      message: "Update to Jinja2 2.11 or later.",
       link: "https://osv.dev/vulnerability/CVE-2020-1",
     });
   });
@@ -104,6 +104,48 @@ describe("two tools that check packages", () => {
       text: trivy("CVE-1", "x", "1"),
     }));
     expect(readScan(scan({ trivy: run(hits) })).findings).toHaveLength(2);
+  });
+});
+
+describe("several copies of one package", () => {
+  const hits = (...versions: string[]) =>
+    versions.map((v, i) => ({
+      ruleId: "CVE-1",
+      path: "package-lock.json",
+      line: 10 * (i + 1),
+      text: trivy("CVE-1", "vite", v, "8.1.7, 6.4.6"),
+    }));
+  const osv = (...versions: string[]) =>
+    versions.map((v) => ({
+      ruleId: "CVE-1",
+      path: "package-lock.json",
+      text: `Package 'vite@${v}' is vulnerable to 'CVE-1'.`,
+    }));
+  const found = (...versions: string[]) =>
+    readScan(scan({ trivy: run(hits(...versions)), "osv-scanner": run(osv(...versions)) })).findings;
+
+  it("are each shown, with the update that fits", () => {
+    const both = found("8.1.1", "6.4.3");
+    expect(both.map((f) => [f.package?.version, f.tools.length, f.message])).toEqual([
+      ["6.4.3", 2, "Update to vite 6.4.6 or later."],
+      ["8.1.1", 2, "Update to vite 8.1.7 or later."],
+    ]);
+    expect(new Set(both.map((f) => f.fingerprint)).size).toBe(2);
+    // Even when they're close enough to share a history.
+    expect(new Set(found("6.4.3", "6.2.0", "6.4.1").map((f) => f.fingerprint)).size).toBe(3);
+  });
+
+  it("are followed separately, through updates that don't fix them", () => {
+    const [six, eight] = found("6.4.3", "8.1.1").map((f) => f.fingerprint);
+    expect(found("8.1.2").map((f) => f.fingerprint)).toEqual([eight]);
+    expect(found("6.4.4").map((f) => f.fingerprint)).toEqual([six]);
+  });
+
+  it("say which of the app's packages brings them in", () => {
+    const origins = [{ path: "package-lock.json", name: "vite", version: "6.4.3", via: ["astro"] }];
+    const { findings } = readScan({ ...scan({ trivy: run(hits("6.4.3", "8.1.1")) }), origins });
+    expect(findings.map((f) => f.package?.via)).toEqual([["astro"], null]);
+    expect(findings[0]?.message).toBe("It comes in through astro, so update that. You need vite 6.4.6 or later.");
   });
 });
 

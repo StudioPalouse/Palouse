@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export { compareVersions, packageAdvice, updateFor } from "./versions.ts";
+
 export const ROLES = ["admin", "reviewer", "member"] as const;
 export type Role = (typeof ROLES)[number];
 
@@ -198,6 +200,15 @@ export type Scan = ScanSummary & {
   vulnerabilityDataAt: string | null;
   runs: { tool: string; version: string; ok: boolean; ms: number; error: string | null }[];
 };
+export type Package = {
+  name: string;
+  version: string;
+  /** What the advisory says, such as "8.1.7, 7.3.8". packageAdvice picks the one that fits. */
+  fixedIn: string | null;
+  ids: string[];
+  /** The app's own packages that bring it in. Empty when the app asks for it directly, null when that isn't known. */
+  via: string[] | null;
+};
 export type Finding = {
   id: string;
   app: PersonRef;
@@ -207,7 +218,7 @@ export type Finding = {
   title: string;
   path: string;
   line: number | null;
-  package: { name: string; version: string; fixedIn: string | null; ids: string[] } | null;
+  package: Package | null;
   state: "open" | "resolved";
   firstSeenAt: string;
   lastSeenAt: string;
