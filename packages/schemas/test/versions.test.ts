@@ -34,6 +34,14 @@ describe("choosing which version to update to", () => {
   });
 });
 
+describe("versions made to be slow", () => {
+  it("are compared quickly", () => {
+    const start = performance.now();
+    for (const v of [`9${".9".repeat(50_000)}\n`, `1${"+".repeat(100_000)}\n`]) compareVersions(v, "1.0.0");
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+});
+
 describe("what to do about a package", () => {
   const pack = { name: "semver", version: "7.8.5" };
   it("names the package the person can update", () => {
