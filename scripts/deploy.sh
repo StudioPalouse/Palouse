@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploys the hosted Palouse: scripts/deploy.sh test|prod
-# The database is updated by a short-lived machine in its own app, the only place that holds the
-# owner's login. If that fails, nothing else happens and the old version keeps running.
+# Backs up the database, then updates it from a short-lived machine in its own app, the only place
+# that holds the owner's login. If either fails, nothing is deployed and the old version keeps running.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:-}" in test | prod) ;; *) echo "usage: scripts/deploy.sh test|prod" >&2; exit 2 ;; esac
@@ -20,6 +20,14 @@ label="$(git rev-parse --short HEAD)-$(date +%s)"
 image="registry.fly.io/$app:$label"
 fly deploy . -c "$config" --build-only --push --image-label "$label"
 
+# Kept on this computer, outside the repo, because it holds customer data.
+backup="$HOME/palouse-backups/$app-$(date +%Y%m%d-%H%M%S).sql"
+(umask 077 && mkdir -p "$HOME/palouse-backups" &&
+  fly ssh console -q -a "$app-db" -C "pg_dump -U palouse palouse" >"$backup")
+tail -c 200 "$backup" | grep -q "database dump complete" ||
+  { echo "The backup in $backup isn't complete, so nothing was deployed." >&2; exit 1; }
+echo "Backed up to $backup"
+
 name="release-$label"
 fly machine run "$image" node apps/server/src/migrate.ts -a "$release" --name "$name" --region sjc \
   --restart no --vm-memory 256 --detach \
@@ -28,7 +36,9 @@ fly machine run "$image" node apps/server/src/migrate.ts -a "$release" --name "$
 machine() { fly machine list -a "$release" --json | node -e '
   const m = JSON.parse(require("fs").readFileSync(0, "utf8")).find((m) => m.name === process.argv[1]);
   const exit = m?.events?.find((e) => e.type === "exit")?.request?.exit_event;
-  console.log(m?.id ?? "", exit ? (exit.exit_code ?? 1) : "")' "$name"; }
+  // Fly leaves exit_code out when it is 0, so check that nothing killed it either. -1 means no signal.
+  const killed = exit && (exit.oom_killed || exit.signal !== -1 || exit.guest_signal !== -1);
+  console.log(m?.id ?? "", exit ? (killed ? "killed" : (exit.exit_code ?? 0)) : "")' "$name"; }
 code=""
 for _ in $(seq 60); do
   read -r id code <<<"$(machine)" || true

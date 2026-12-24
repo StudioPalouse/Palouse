@@ -60,7 +60,7 @@ You need to be an owner of the GitHub organization. The app can read contents, m
 scripts/deploy.sh test
 ```
 
-This builds one image, runs it once in the release app to update the database, then deploys the same image. If the update fails, the old version keeps running.
+This builds one image, backs up the database to `~/palouse-backups` on your computer, runs the image once in the release app to update the database, then deploys it. If the backup or the update fails, the old version keeps running.
 
 ## Backups
 
