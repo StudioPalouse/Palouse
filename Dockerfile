@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+# One image for the hosted version and self-hosted installs.
+FROM node:24-slim AS base
+RUN npm install -g pnpm@12.25.1
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY packages/core/package.json packages/core/
+COPY packages/db/package.json packages/db/
+COPY packages/schemas/package.json packages/schemas/
+COPY packages/ui/package.json packages/ui/
+
+FROM base AS build
+RUN pnpm install --frozen-lockfile
+COPY . .
+RUN pnpm build
+
+FROM base AS deps
+RUN pnpm install --frozen-lockfile --prod --filter "@palouse/server..."
+
+FROM node:24-slim
+WORKDIR /app
+ENV NODE_ENV=production PORT=8080
+COPY --from=deps /app ./
+COPY apps/server/src apps/server/src
+COPY packages/core/src packages/core/src
+COPY packages/db/src packages/db/src
+COPY packages/db/drizzle packages/db/drizzle
+COPY packages/schemas/src packages/schemas/src
+COPY design/tokens.json design/tokens.json
+COPY --from=build /app/apps/web/dist apps/web/dist
+USER node
+EXPOSE 8080
+# Node runs the TypeScript directly, so there's no compile step.
+CMD ["node", "apps/server/src/index.ts"]

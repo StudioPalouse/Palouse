@@ -1,0 +1,77 @@
+/* Made from design/tokens.json by `pnpm tokens`. Don't edit by hand. */
+:root {
+  color-scheme: light dark;
+  --ground: #f4f8f6;
+  --surface: #ffffff;
+  --sunken: #ebf1ee;
+  --ink: #13211b;
+  --muted: #51625a;
+  --line: #d5dfda;
+  --control: #7d8f86;
+  --primary: #0b6148;
+  --onPrimary: #ffffff;
+  --link: #00704f;
+  --critical: #a3152c;
+  --criticalSoft: #fbe6e8;
+  --high: #a3440b;
+  --highSoft: #fdeadd;
+  --medium: #7a5800;
+  --mediumSoft: #f9efcf;
+  --low: #2f629c;
+  --lowSoft: #e5eef8;
+  --ok: #0b6b4a;
+  --okSoft: #dff2e9;
+  --harvest: #a97500;
+  --glass: rgb(255 255 255 / 0.58);
+  --glassEdge: rgb(255 255 255 / 0.85);
+  --hill1: #cfe3d8;
+  --hill2: #b4d3c3;
+  --hill3: #e6d9ae;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --radius-control: 9px;
+  --radius-card: 14px;
+  --radius-glass: 20px;
+  --radius-pill: 999px;
+  --blur-glass: 22px;
+  --duration-quick: 120ms;
+  --duration-settle: 220ms;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #07110d;
+    --surface: #0f1d17;
+    --sunken: #0a1611;
+    --ink: #e9f3ee;
+    --muted: #9db1a7;
+    --line: #22352c;
+    --control: #6b8277;
+    --primary: #5cc39a;
+    --onPrimary: #04150e;
+    --link: #6fd0a9;
+    --critical: #ff8f9b;
+    --criticalSoft: #43141c;
+    --high: #f7a470;
+    --highSoft: #3d2110;
+    --medium: #e4bd5b;
+    --mediumSoft: #33280c;
+    --low: #8fbcec;
+    --lowSoft: #142a42;
+    --ok: #6fd0a9;
+    --okSoft: #0f3325;
+    --harvest: #d5a546;
+    --glass: rgb(18 36 28 / 0.58);
+    --glassEdge: rgb(255 255 255 / 0.14);
+    --hill1: #123527;
+    --hill2: #1b4a37;
+    --hill3: #4a3d17;
+  }
+}

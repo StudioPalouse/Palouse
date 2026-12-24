@@ -1,0 +1,155 @@
+import { schema, withScope } from "@palouse/db";
+import { eq, sql } from "drizzle-orm";
+import { beforeAll, describe, expect, it } from "vitest";
+import { type Client, db, join, newOrganization, ownerDb, server, uniqueEmail } from "./helpers.ts";
+
+let a: { id: string; call: Client };
+let b: { id: string; call: Client };
+const ids: Record<string, string> = {};
+
+beforeAll(async () => {
+  const orgA = await newOrganization("A");
+  const orgB = await newOrganization("B");
+  a = { id: orgA.id, call: (await join(orgA.id, "admin")).call };
+  b = { id: orgB.id, call: (await join(orgB.id, "admin")).call };
+  ids.app = (await b.call("POST", "/apps", { name: "Secret B app", riskTier: "team" })).body.id;
+  ids.person = (await b.call("POST", "/people", { name: "Secret B person" })).body.id;
+  ids.team = (await b.call("POST", "/teams", { name: "Secret B team" })).body.id;
+  ids.member = (await b.call("GET", "/members")).body[0].id;
+  ids.invitation = (await b.call("POST", "/invitations", { email: uniqueEmail(), role: "member" })).body.invitation.id;
+});
+
+/** One entry per route: what organization A gets when it reaches for B's data. */
+const cases: Record<string, () => Promise<void>> = {
+  "GET /apps": () => seesNothing("/apps"),
+  "GET /people": () => seesNothing("/people"),
+  "GET /teams": () => seesNothing("/teams"),
+  "GET /members": async () => {
+    const { body } = await a.call("GET", "/members");
+    expect(body.map((m: { id: string }) => m.id)).not.toContain(ids.member);
+  },
+  "GET /invitations": async () => expect((await a.call("GET", "/invitations")).body).toEqual([]),
+  "GET /audit": () => seesNothing("/audit"),
+  "GET /audit/verify": async () => {
+    const mine = await a.call("GET", "/audit");
+    expect((await a.call("GET", "/audit/verify")).body).toEqual({ ok: true, count: mine.body[0].seq });
+  },
+  "GET /apps/:id": async () => expect((await a.call("GET", `/apps/${ids.app}`)).status).toBe(404),
+  "PATCH /apps/:id": async () => {
+    expect((await a.call("PATCH", `/apps/${ids.app}`, { name: "Taken" })).status).toBe(404);
+    expect((await b.call("GET", `/apps/${ids.app}`)).body.name).toBe("Secret B app");
+  },
+  "POST /apps": async () => {
+    for (const ref of [{ ownerId: ids.person }, { teamId: ids.team }]) {
+      expect((await a.call("POST", "/apps", { name: "X", riskTier: "team", ...ref })).status).toBe(400);
+    }
+  },
+  "POST /people": () => staysHome("/people", { name: "A person" }),
+  "POST /teams": () => staysHome("/teams", { name: "A team" }),
+  "POST /invitations": () => staysHome("/invitations", { email: uniqueEmail(), role: "member" }),
+  "PATCH /members/:id": async () =>
+    expect((await a.call("PATCH", `/members/${ids.member}`, { role: "member" })).status).toBe(404),
+  "DELETE /members/:id": async () => expect((await a.call("DELETE", `/members/${ids.member}`)).status).toBe(404),
+  "DELETE /invitations/:id": async () =>
+    expect((await a.call("DELETE", `/invitations/${ids.invitation}`)).status).toBe(404),
+};
+/** Routes that aren't inside one organization. sign-in.test.ts covers them. */
+const outside = ["GET /me", "POST /invitations/preview", "POST /invitations/accept"];
+
+async function seesNothing(path: string) {
+  const res = await a.call("GET", path);
+  expect(res.status).toBe(200);
+  expect(JSON.stringify(res.body)).not.toContain("Secret B");
+}
+async function staysHome(path: string, json: unknown) {
+  const count = async () => (await b.call("GET", path)).body.length;
+  const before = await count();
+  expect((await a.call("POST", path, json)).status).toBe(201);
+  expect(await count()).toBe(before);
+}
+
+describe("one organization can't reach another's data", () => {
+  it.each(Object.entries(cases))("%s", (_, run) => run());
+
+  it("has a case for every route", () => {
+    const routes = server.routes
+      .filter((r) => r.path.startsWith("/api/v1/") && r.method !== "ALL")
+      .map((r) => `${r.method} ${r.path.replace("/api/v1", "")}`);
+    expect([...new Set(routes)].sort()).toEqual([...Object.keys(cases), ...outside].sort());
+  });
+
+  it("refuses an organization the person isn't in", async () => {
+    const res = await a.call("GET", "/apps", undefined, { "palouse-organization": b.id });
+    expect(res.status).toBe(403);
+  });
+});
+
+describe("the database enforces it without the app's help", () => {
+  it("protects every table that has an organization", async () => {
+    const tables = await ownerDb.execute<{ name: string; forced: boolean; policies: number }>(sql`
+      select c.relname as name, c.relrowsecurity and c.relforcerowsecurity as forced,
+        (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind in ('r', 'p') and (c.relname = 'organization' or exists (
+        select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'organization_id' and not a.attisdropped))`);
+    expect(tables.length).toBeGreaterThanOrEqual(8);
+    expect(tables.filter((t) => !t.forced || t.policies === 0)).toEqual([]);
+  });
+
+  it("lists the tables that have no organization, so a new one is a deliberate choice", async () => {
+    const tables = await ownerDb.execute<{ name: string }>(sql`
+      select t.table_name as name from information_schema.tables t
+      where t.table_schema = 'public' and t.table_type = 'BASE TABLE' and not exists (
+        select 1 from information_schema.columns c
+        where c.table_schema = 'public' and c.table_name = t.table_name and c.column_name = 'organization_id')`);
+    expect(tables.map((t) => t.name).sort()).toEqual(["account", "organization", "session", "user", "verification"]);
+  });
+
+  it("returns only the current tenant for a query with no filter, and nothing with no tenant", async () => {
+    const rows = await withScope(db, { organizationId: a.id }, (tx) => tx.select().from(schema.person));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(new Set(rows.map((r) => r.organizationId))).toEqual(new Set([a.id]));
+    expect(await db.select().from(schema.person)).toEqual([]);
+  });
+
+  it("doesn't carry a tenant over to the next user of a connection", async () => {
+    await Promise.all(
+      Array.from({ length: 20 }, () => withScope(db, { organizationId: a.id }, (tx) => tx.select().from(schema.app))),
+    );
+    const counts = await Promise.all(Array.from({ length: 20 }, () => db.select().from(schema.app)));
+    expect(counts.flat()).toEqual([]);
+  });
+
+  it("refuses writes into another tenant", async () => {
+    await expect(
+      withScope(db, { organizationId: a.id }, (tx) =>
+        tx.insert(schema.team).values({ organizationId: b.id, name: "Planted" }),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      withScope(db, { organizationId: a.id }, (tx) => tx.update(schema.person).set({ organizationId: b.id })),
+    ).rejects.toThrow();
+  });
+
+  it("refuses a reference to another tenant's row, even from the owner", async () => {
+    await expect(
+      ownerDb
+        .insert(schema.app)
+        .values({ organizationId: a.id, name: "x", slug: "x", sourceKind: "url", riskTier: "team", teamId: ids.team }),
+    ).rejects.toThrow();
+  });
+
+  it("won't let the app change or delete audit events, or skip row-level security", async () => {
+    const tamper = [
+      (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) =>
+        tx.update(schema.auditEvent).set({ actorName: "Nobody" }).where(eq(schema.auditEvent.organizationId, a.id)),
+      (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => tx.delete(schema.auditEvent),
+      (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => tx.execute(sql`truncate audit_event`),
+      (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) =>
+        tx.execute(sql`alter table app disable row level security`),
+    ];
+    for (const attempt of tamper) {
+      await expect(withScope(db, { organizationId: a.id }, async (tx) => void (await attempt(tx)))).rejects.toThrow();
+    }
+  });
+});

@@ -1,0 +1,93 @@
+import type {
+  App,
+  AuditCheck,
+  AuditEvent,
+  CreateAppInput,
+  Invitation,
+  Me,
+  Member,
+  Person,
+  Role,
+  Team,
+  UpdateAppInput,
+} from "@palouse/schemas";
+import { QueryClient, queryOptions } from "@tanstack/react-query";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly field: string | undefined;
+  constructor(status: number, message: string, field?: string) {
+    super(message);
+    this.status = status;
+    this.field = field;
+  }
+}
+
+const ORG_KEY = "palouse.organization";
+export const currentOrg = {
+  get: () => localStorage.getItem(ORG_KEY),
+  set: (id: string) => localStorage.setItem(ORG_KEY, id),
+  clear: () => localStorage.removeItem(ORG_KEY),
+};
+
+export async function call<T>(method: string, path: string, json?: unknown): Promise<T> {
+  const org = currentOrg.get();
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: {
+      ...(json === undefined ? {} : { "content-type": "application/json" }),
+      ...(org && path.startsWith("/v1") ? { "palouse-organization": org } : {}),
+    },
+    ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+  }).catch(() => {
+    throw new ApiError(0, "Can't reach Palouse. Check your connection and try again.");
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new ApiError(res.status, data?.error ?? data?.message ?? "Something went wrong. Try again.", data?.field);
+  }
+  return data as T;
+}
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { staleTime: 15_000, retry: (n, error) => n < 2 && !(error instanceof ApiError && error.status >= 400) },
+  },
+});
+
+const get = <T>(key: string[], path: string) => queryOptions({ queryKey: key, queryFn: () => call<T>("GET", path) });
+export const queries = {
+  me: get<Me>(["me"], "/v1/me"),
+  apps: get<App[]>(["apps"], "/v1/apps"),
+  app: (id: string) => get<App>(["apps", id], `/v1/apps/${encodeURIComponent(id)}`),
+  people: get<Person[]>(["people"], "/v1/people"),
+  teams: get<Team[]>(["teams"], "/v1/teams"),
+  members: get<Member[]>(["members"], "/v1/members"),
+  invitations: get<Invitation[]>(["invitations"], "/v1/invitations"),
+  auditCheck: get<AuditCheck>(["audit", "check"], "/v1/audit/verify"),
+};
+
+export const api = {
+  signIn: (email: string, password: string) => call("POST", "/auth/sign-in/email", { email, password }),
+  signOut: () => call("POST", "/auth/sign-out", {}),
+  requestReset: (email: string) => call("POST", "/auth/request-password-reset", { email }),
+  resetPassword: (token: string, newPassword: string) => call("POST", "/auth/reset-password", { token, newPassword }),
+  previewInvitation: (token: string) =>
+    call<{ email: string; role: Role; organizationName: string; hasAccount: boolean }>(
+      "POST",
+      "/v1/invitations/preview",
+      { token },
+    ),
+  acceptInvitation: (input: { token: string; name?: string; password?: string }) =>
+    call<{ organizationId: string }>("POST", "/v1/invitations/accept", input),
+  createApp: (input: CreateAppInput) => call<App>("POST", "/v1/apps", input),
+  updateApp: (id: string, input: UpdateAppInput) => call<App>("PATCH", `/v1/apps/${id}`, input),
+  createPerson: (name: string) => call<Person>("POST", "/v1/people", { name }),
+  createTeam: (name: string) => call<Team>("POST", "/v1/teams", { name }),
+  invite: (email: string, role: Role) =>
+    call<{ invitation: Invitation; sent: boolean; link: string | null }>("POST", "/v1/invitations", { email, role }),
+  revokeInvitation: (id: string) => call("DELETE", `/v1/invitations/${id}`),
+  changeRole: (id: string, role: Role) => call("PATCH", `/v1/members/${id}`, { role }),
+  removeMember: (id: string) => call("DELETE", `/v1/members/${id}`),
+  audit: (before?: number) => call<AuditEvent[]>("GET", `/v1/audit${before ? `?before=${before}` : ""}`),
+};

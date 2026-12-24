@@ -1,0 +1,272 @@
+@import "@fontsource/ibm-plex-sans/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-500.css";
+@import "@fontsource/ibm-plex-sans/latin-600.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "./tokens.css";
+
+@layer base {
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font: 400 14px / 21px var(--font-sans);
+  }
+  a {
+    color: var(--link);
+  }
+  a:hover {
+    color: var(--ink);
+  }
+  h1 {
+    font-size: 26px;
+    line-height: 32px;
+    font-weight: 600;
+    letter-spacing: -0.3px;
+  }
+  h2 {
+    font-size: 17px;
+    line-height: 24px;
+    font-weight: 600;
+  }
+  :focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .glass {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.7);
+    backdrop-filter: blur(var(--blur-glass)) saturate(1.7);
+    border: 1px solid var(--glassEdge);
+    border-radius: var(--radius-glass);
+    box-shadow:
+      inset 0 1px 0 var(--glassEdge),
+      0 14px 36px color-mix(in srgb, var(--shade) 12%, transparent);
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .small {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .danger {
+    color: var(--critical);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--control);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background var(--duration-quick);
+  }
+  .btn:hover {
+    background: var(--sunken);
+    color: var(--ink);
+  }
+  .btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .btn-primary,
+  .btn-primary:hover {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--onPrimary);
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-weight: 500;
+  }
+  .input {
+    width: 100%;
+    min-width: 0;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid var(--control);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 400;
+  }
+  .input::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+
+  .nav {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 10px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .nav,
+  .nav:hover {
+    color: var(--ink);
+  }
+  .nav[aria-current="page"] {
+    background: var(--primary);
+    color: var(--onPrimary);
+  }
+  .tab {
+    flex: 1;
+    min-height: 52px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border-radius: 14px;
+    font-size: 12px;
+    line-height: 14px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .tab,
+  .tab:hover {
+    color: var(--ink);
+  }
+  .tab[aria-current="page"] {
+    background: var(--primary);
+    color: var(--onPrimary);
+  }
+
+  .table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: left;
+  }
+  .table :is(th, td) {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+    font-weight: 400;
+  }
+  .table thead th {
+    padding-block: 8px;
+    background: var(--sunken);
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .table tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+  .row-link {
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px 3px 8px;
+    border-radius: var(--radius-pill);
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .pill-critical {
+    color: var(--critical);
+    background: var(--criticalSoft);
+  }
+  .pill-medium {
+    color: var(--medium);
+    background: var(--mediumSoft);
+  }
+  .pill-ok {
+    color: var(--ok);
+    background: var(--okSoft);
+  }
+  .pill-muted {
+    color: var(--muted);
+    background: var(--sunken);
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    gap: 10px 12px;
+  }
+  .facts dt {
+    color: var(--muted);
+  }
+  .facts dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .horizon {
+    position: fixed;
+    inset: 0 0 auto;
+    width: 100%;
+    height: 460px;
+    mask-image: linear-gradient(black 25%, transparent);
+    pointer-events: none;
+  }
+}
+
+:root {
+  --shade: var(--primary);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --shade: black;
+  }
+}
+/* Fingers need bigger targets, and iOS zooms the page for inputs under 16px. */
+@media (max-width: 899px), (pointer: coarse) {
+  .btn,
+  .input {
+    min-height: 44px;
+  }
+  .input {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .glass {
+    background: var(--surface);
+    border-color: var(--control);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* biome-ignore-start lint/complexity/noImportantStyles: this has to win over every other rule */
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+  /* biome-ignore-end lint/complexity/noImportantStyles: see above */
+}

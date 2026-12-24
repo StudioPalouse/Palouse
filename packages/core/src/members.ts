@@ -1,0 +1,234 @@
+import { createHash, randomBytes } from "node:crypto";
+import { type Db, schema, setScope, type Tx, withScope } from "@palouse/db";
+import type { CreateInvitationInput, Invitation, Member, Organization, Role } from "@palouse/schemas";
+import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { audit } from "./audit.ts";
+import { type Context, inTenant, requireRole } from "./context.ts";
+import { AppError, notFound } from "./errors.ts";
+
+const { invitation, member, organization, person, user } = schema;
+const INVITE_DAYS = 7;
+
+export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+export function newInvitationToken() {
+  const token = randomBytes(32).toString("base64url");
+  return { token, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000) };
+}
+
+export function listOrganizations(db: Db, userId: string): Promise<Organization[]> {
+  return withScope(db, { userId }, (tx) =>
+    tx
+      .select({ id: organization.id, name: organization.name, slug: organization.slug, role: member.role })
+      .from(member)
+      .innerJoin(organization, eq(organization.id, member.organizationId))
+      .where(eq(member.userId, userId))
+      .orderBy(asc(member.createdAt)),
+  );
+}
+
+export async function listMembers(ctx: Context): Promise<Member[]> {
+  const rows = await inTenant(ctx, (tx) =>
+    tx
+      .select({ member, name: user.name, email: user.email })
+      .from(member)
+      .innerJoin(user, eq(user.id, member.userId))
+      .where(eq(member.organizationId, ctx.organizationId))
+      .orderBy(asc(user.name)),
+  );
+  return rows.map((r) => ({
+    id: r.member.id,
+    name: r.name,
+    email: r.email,
+    role: r.member.role,
+    joinedAt: r.member.createdAt.toISOString(),
+    isYou: r.member.userId === ctx.user.id,
+  }));
+}
+
+/** Locks the member list, so two admins can't remove each other at the same moment and leave none. */
+async function memberForChange(tx: Tx, ctx: Context, id: string, losesAdmin: boolean) {
+  const rows = await tx.select().from(member).where(eq(member.organizationId, ctx.organizationId)).for("update");
+  const found = rows.find((m) => m.id === id);
+  if (!found) throw notFound("Member");
+  // Check again now that the list is locked: the person asking may have just lost the role.
+  if (rows.find((m) => m.userId === ctx.user.id)?.role !== "admin") throw new AppError(403, "Only admins can do this");
+  if (losesAdmin && found.role === "admin" && rows.filter((m) => m.role === "admin").length === 1) {
+    throw new AppError(409, "Make someone else an admin first. An organization needs at least one.");
+  }
+  const [who] = await tx.select({ name: user.name }).from(user).where(eq(user.id, found.userId));
+  return { ...found, name: who?.name ?? "" };
+}
+
+export function changeRole(ctx: Context, id: string, role: Role) {
+  requireRole(ctx, "admin");
+  return inTenant(ctx, async (tx) => {
+    const target = await memberForChange(tx, ctx, id, role !== "admin");
+    if (target.role === role) return;
+    await tx
+      .update(member)
+      .set({ role })
+      .where(and(eq(member.organizationId, ctx.organizationId), eq(member.id, id)));
+    await audit(tx, ctx, {
+      action: "member.role_changed",
+      entity: { type: "member", id, name: target.name },
+      before: { role: target.role },
+      after: { role },
+    });
+  });
+}
+
+export function removeMember(ctx: Context, id: string) {
+  requireRole(ctx, "admin");
+  return inTenant(ctx, async (tx) => {
+    const target = await memberForChange(tx, ctx, id, true);
+    await tx.delete(member).where(and(eq(member.organizationId, ctx.organizationId), eq(member.id, id)));
+    // They stay in the directory as an owner, without a login.
+    await tx
+      .update(person)
+      .set({ userId: null })
+      .where(and(eq(person.organizationId, ctx.organizationId), eq(person.userId, target.userId)));
+    await audit(tx, ctx, {
+      action: "member.removed",
+      entity: { type: "member", id, name: target.name },
+      before: { role: target.role },
+    });
+  });
+}
+
+export async function listInvitations(ctx: Context): Promise<Invitation[]> {
+  requireRole(ctx, "admin");
+  const rows = await inTenant(ctx, (tx) =>
+    tx
+      .select()
+      .from(invitation)
+      .where(
+        and(
+          eq(invitation.organizationId, ctx.organizationId),
+          eq(invitation.status, "pending"),
+          gt(invitation.expiresAt, new Date()),
+        ),
+      )
+      .orderBy(asc(invitation.email)),
+  );
+  return rows.map((i) => ({ id: i.id, email: i.email, role: i.role, expiresAt: i.expiresAt.toISOString() }));
+}
+
+/** Returns the token once. Only its hash is stored. A new invitation replaces an earlier one. */
+export function createInvitation(ctx: Context, input: CreateInvitationInput) {
+  requireRole(ctx, "admin");
+  return inTenant(ctx, async (tx) => {
+    const [existing] = await tx
+      .select({ id: member.id })
+      .from(member)
+      .innerJoin(user, eq(user.id, member.userId))
+      .where(and(eq(member.organizationId, ctx.organizationId), eq(user.email, input.email)));
+    if (existing) throw new AppError(409, "That person is already a member");
+    await tx
+      .update(invitation)
+      .set({ status: "revoked" })
+      .where(
+        and(
+          eq(invitation.organizationId, ctx.organizationId),
+          eq(invitation.email, input.email),
+          eq(invitation.status, "pending"),
+        ),
+      );
+    const { token, tokenHash, expiresAt } = newInvitationToken();
+    const [row] = await tx
+      .insert(invitation)
+      .values({ organizationId: ctx.organizationId, email: input.email, role: input.role, tokenHash, expiresAt })
+      .returning();
+    const [org] = await tx.select().from(organization).where(eq(organization.id, ctx.organizationId));
+    if (!row || !org) throw new Error("Invitation was not created");
+    await audit(tx, ctx, {
+      action: "member.invited",
+      entity: { type: "invitation", id: row.id, name: row.email },
+      after: { role: row.role },
+    });
+    return {
+      token,
+      organizationName: org.name,
+      invitation: { id: row.id, email: row.email, role: row.role, expiresAt: expiresAt.toISOString() },
+    };
+  });
+}
+
+export function revokeInvitation(ctx: Context, id: string) {
+  requireRole(ctx, "admin");
+  return inTenant(ctx, async (tx) => {
+    const [row] = await tx
+      .update(invitation)
+      .set({ status: "revoked" })
+      .where(
+        and(eq(invitation.organizationId, ctx.organizationId), eq(invitation.id, id), eq(invitation.status, "pending")),
+      )
+      .returning();
+    if (!row) throw notFound("Invitation");
+    await audit(tx, ctx, {
+      action: "invitation.revoked",
+      entity: { type: "invitation", id, name: row.email },
+    });
+  });
+}
+
+const INVALID = "This invitation has expired or was already used. Ask for a new one.";
+
+/** Reads an invitation using only the link, then moves the transaction into its organization. */
+async function openInvitation(tx: Tx, token: string) {
+  const tokenHash = hashToken(token);
+  await setScope(tx, { invitationHash: tokenHash });
+  const [row] = await tx.select().from(invitation).where(eq(invitation.tokenHash, tokenHash));
+  if (row?.status !== "pending" || row.expiresAt < new Date()) throw new AppError(404, INVALID);
+  await setScope(tx, { organizationId: row.organizationId });
+  const [org] = await tx.select().from(organization).where(eq(organization.id, row.organizationId));
+  if (!org) throw new AppError(404, INVALID);
+  return { row, org };
+}
+
+export function previewInvitation(db: Db, token: string) {
+  return db.transaction(async (tx) => {
+    const { row, org } = await openInvitation(tx, token);
+    const [existing] = await tx.select({ id: user.id }).from(user).where(eq(user.email, row.email));
+    return { email: row.email, role: row.role, organizationName: org.name, hasAccount: !!existing };
+  });
+}
+
+export function acceptInvitation(db: Db, token: string, who: Context["user"]) {
+  return db.transaction(async (tx) => {
+    const { row, org } = await openInvitation(tx, token);
+    if (row.email !== who.email.toLowerCase()) {
+      throw new AppError(403, `This invitation is for ${row.email}. Sign in with that address to accept it.`);
+    }
+    // Claim it first: the link works once, even if it's opened twice at the same moment.
+    const claimed = await tx
+      .update(invitation)
+      .set({ status: "accepted" })
+      .where(
+        and(
+          eq(invitation.organizationId, org.id),
+          eq(invitation.id, row.id),
+          eq(invitation.status, "pending"),
+          gt(invitation.expiresAt, new Date()),
+        ),
+      )
+      .returning({ id: invitation.id });
+    if (!claimed.length) throw new AppError(404, INVALID);
+    const [joined] = await tx
+      .insert(member)
+      .values({ organizationId: org.id, userId: who.id, role: row.role })
+      .onConflictDoNothing()
+      .returning();
+    if (!joined) return { organizationId: org.id };
+    // Link them to anything already registered under their email.
+    await tx
+      .insert(person)
+      .values({ organizationId: org.id, name: who.name, email: row.email, userId: who.id })
+      .onConflictDoUpdate({ target: [person.organizationId, person.email], set: { userId: sql`excluded.user_id` } });
+    await audit(
+      tx,
+      { organizationId: org.id, user: who },
+      { action: "member.joined", entity: { type: "member", id: joined.id, name: who.name }, after: { role: row.role } },
+    );
+    return { organizationId: org.id };
+  });
+}

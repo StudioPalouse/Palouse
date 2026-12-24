@@ -1,0 +1,55 @@
+# Self-hosted Palouse: `docker compose up`, then open the invitation link it prints.
+# Before other people can reach it, set real passwords and BETTER_AUTH_SECRET in .env (see .env.example).
+name: palouse
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: palouse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-palouse}
+      POSTGRES_DB: palouse
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5434}:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U palouse"]
+      interval: 2s
+      retries: 30
+
+  # Runs once and exits. The only container that holds the database owner's password.
+  migrate:
+    build: .
+    image: palouse
+    command: ["node", "apps/server/src/migrate.ts"]
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      MIGRATION_DATABASE_URL: postgres://palouse:${POSTGRES_PASSWORD:-palouse}@db:5432/palouse
+      DATABASE_URL: &database postgres://palouse_app:${APP_DB_PASSWORD:-palouse_app}@db:5432/palouse
+      PALOUSE_BASE_URL: &url ${PALOUSE_BASE_URL:-http://localhost:3100}
+      PALOUSE_ORG_NAME: ${PALOUSE_ORG_NAME:-My company}
+      PALOUSE_ADMIN_EMAIL: ${PALOUSE_ADMIN_EMAIL:-admin@example.com}
+      RESEND_API_KEY: &resend ${RESEND_API_KEY:-}
+      MAIL_FROM: &from ${MAIL_FROM:-Palouse <palouse@example.com>}
+
+  server:
+    image: palouse
+    pull_policy: never
+    restart: unless-stopped
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    ports: ["127.0.0.1:${PALOUSE_PORT:-3100}:8080"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DATABASE_URL: *database
+      PALOUSE_BASE_URL: *url
+      # Only good for trying Palouse on your own machine.
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-local-only-secret-change-me-before-sharing}
+      # If a reverse proxy sits in front, the header it puts the visitor's address in.
+      PALOUSE_CLIENT_IP_HEADER: ${PALOUSE_CLIENT_IP_HEADER:-}
+      RESEND_API_KEY: *resend
+      MAIL_FROM: *from
+
+volumes:
+  pgdata:

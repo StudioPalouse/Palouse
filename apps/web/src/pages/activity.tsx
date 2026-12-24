@@ -1,0 +1,97 @@
+import type { AuditEvent } from "@palouse/schemas";
+import { Alert, Icon } from "@palouse/ui";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { api, queries } from "../api.ts";
+import { formatMoment, plural } from "../format.ts";
+import { PageHeader } from "../layout.tsx";
+
+const ACTIONS: Record<string, string> = {
+  "app.registered": "added",
+  "app.updated": "changed",
+  "app.retired": "retired",
+  "app.restored": "brought back",
+  "person.created": "listed",
+  "team.created": "created the team",
+  "member.invited": "invited",
+  "member.joined": "joined as",
+  "member.role_changed": "changed the role of",
+  "member.removed": "removed",
+  "invitation.revoked": "canceled the invitation for",
+};
+const FIELDS: Record<string, string> = {
+  builderTool: "Built with",
+  deployedUrl: "Web address",
+  deployedAt: "Deployed on",
+  riskTier: "Risk tier",
+  dataSources: "Data",
+};
+const label = (field: string) => FIELDS[field] ?? field.charAt(0).toUpperCase() + field.slice(1);
+
+function show(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "nothing";
+  if (value === true) return "yes";
+  if (value === false) return "no";
+  if (Array.isArray(value)) return value.map((v) => v?.name ?? String(v)).join(", ") || "nothing";
+  return String(value);
+}
+
+export function Activity() {
+  const check = useQuery(queries.auditCheck);
+  const log = useInfiniteQuery({
+    queryKey: ["audit", "events"],
+    queryFn: ({ pageParam }) => api.audit(pageParam),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (page) => (page.length === 50 ? page.at(-1)?.seq : undefined),
+  });
+  const error = log.error ?? check.error;
+  return (
+    <>
+      <PageHeader title="Activity" sub="Who changed what, and when. Nobody can edit this from Palouse." />
+      {check.data?.ok === false && (
+        <Alert>
+          Entry {check.data.brokenAt} was changed or removed outside Palouse. Treat this log as unreliable from there
+          on, and compare it with a backup.
+        </Alert>
+      )}
+      {check.data?.ok && (
+        <p className="flex items-center gap-2 px-1 text-(--ok)">
+          <Icon name="ok" />
+          {plural(check.data.count, "entry", "entries")} checked, none altered.
+        </p>
+      )}
+      {error && <Alert>{error.message}</Alert>}
+      <ol className="card" aria-label="Activity">
+        {log.data?.pages.flat().map((e) => (
+          <Entry key={e.id} event={e} />
+        ))}
+      </ol>
+      {log.hasNextPage && (
+        <button type="button" className="btn self-center" disabled={log.isFetching} onClick={() => log.fetchNextPage()}>
+          Show older
+        </button>
+      )}
+    </>
+  );
+}
+
+function Entry({ event }: { event: AuditEvent }) {
+  const changes = event.before && event.after ? Object.keys(event.after).filter((field) => field !== "retired") : [];
+  return (
+    <li className="flex flex-col gap-0.5 border-b border-(--line) px-4 py-3 last:border-0">
+      <p className="[overflow-wrap:anywhere]">
+        <strong className="font-semibold">{event.actorName}</strong> {ACTIONS[event.action] ?? event.action}{" "}
+        <strong className="font-semibold">
+          {event.action === "member.joined" ? show(event.after?.role) : event.entityName}
+        </strong>
+      </p>
+      {changes.map((field) => (
+        <p key={field} className="small [overflow-wrap:anywhere]">
+          {label(field)}: {show(event.before?.[field])} to {show(event.after?.[field])}
+        </p>
+      ))}
+      <time className="small muted" dateTime={event.at}>
+        {formatMoment(event.at)}
+      </time>
+    </li>
+  );
+}
