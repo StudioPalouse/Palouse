@@ -4,7 +4,7 @@ Palouse is an open-core control plane for the apps a company builds with AI app 
 
 Palouse does not generate or host apps.
 
-Status: draft for review. The build order is in [docs/milestones.md](docs/milestones.md), and the visual language is in [docs/design-system.md](docs/design-system.md).
+Status: approved. The build order is in [docs/milestones.md](docs/milestones.md), and the visual language is in [docs/design-system.md](docs/design-system.md).
 
 ## 1. Users
 
@@ -41,7 +41,7 @@ TypeScript end to end, with Postgres as the only stateful service. The one excep
 | HTTP | Hono with Zod-validated routes, OpenAPI generated from the schemas | One schema for API, CLI, MCP and docs |
 | Database | Postgres, Drizzle, SQL migrations | Same as Patch |
 | Jobs | pg-boss | Queue in Postgres, so no Redis |
-| Auth | Better Auth: email and password, organizations, API tokens, OAuth for MCP clients | Same as Patch. SSO/SCIM added in `/ee` |
+| Auth | Better Auth: email and password, API tokens, OAuth for MCP clients | Same as Patch. SSO/SCIM added in `/ee` |
 | Web | React, Vite, TanStack Router and Query, Tailwind | Same as Patch |
 | Scanners | Opengrep, Gitleaks, Trivy, OSV-Scanner | Orchestrated, never reimplemented |
 
@@ -113,7 +113,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 
 | Entity | Key fields |
 |---|---|
-| `organization`, `member`, `invitation` | Managed by Better Auth. Roles: admin, reviewer, member |
+| `organization`, `member`, `invitation` | Managed by `packages/core`, so every change is checked and audited in the same transaction. Better Auth handles sign-in only. Roles: admin, reviewer, member |
 | `team` | name, external_refs |
 | `person` | name, email, linked user (optional). Owners need not have a login |
 | `app` | name, slug, owner, team, builder_tool, source_kind, deployed_url, deployed_at, risk_tier, status, last_scan_id, external_refs |
@@ -294,7 +294,7 @@ IT teams already run their work in Zendesk, ServiceNow and similar tools, so Pal
 - One finding has at most one open ticket per provider, and retries don't create duplicates.
 - Tickets carry the title, severity, app, owner and a link. They never contain secrets or code.
 
-All providers use one interface: create, update, read status, receive webhook. Zendesk comes first, then ServiceNow, then Jira Service Management. Core includes ticket links, rules and webhooks, so a team can connect any tool itself. The managed two-way connectors are proposed for `/ee`.
+All providers use one interface: create, update, read status, receive webhook. Zendesk comes first, then ServiceNow, then Jira Service Management. These connectors are part of core, so a new customer can connect the tools they already use on the first day. Webhooks cover everything else.
 
 ## 13. API
 
@@ -368,7 +368,7 @@ There are deliberately no tools to approve, waive or change policy, standards or
 The same image runs in both places, and only configuration differs.
 
 - **Self-hosted:** `docker compose up` starts `postgres`, `server`, `worker`, `scanner` and `scanner-db`.
-- **Hosted:** Fly.io organization `palouse`, region `sjc`, following Patch. One app machine that stops when idle, one small self-managed Postgres machine, nightly backups that are test-restored, and scan machines that exist only while scanning. Production at `app.palouse.ai`, by invitation only.
+- **Hosted:** Fly.io organization `palouse`, region `sjc`, following Patch. One app machine that stops when idle, one small self-managed Postgres machine, nightly backups that are test-restored, and scan machines that exist only while scanning. Test at `test.palouse.ai` and production at `app.palouse.ai`, by invitation only. See [docs/operations.md](docs/operations.md).
 
 The worker runs inside the app machine at first, to save cost. The machine must not stop while jobs are active, and scheduled work needs something to wake it. Both are Milestone 6 acceptance criteria.
 
@@ -376,9 +376,9 @@ The worker runs inside the app machine at first, to save cost. The machine must 
 
 - Everything outside `/ee` is AGPL-3.0. `/ee` is source-available under a commercial license, drafted in [ee/LICENSE](ee/LICENSE) and not in force until counsel approves it. Copyright Studio Palouse.
 - Outside contributors sign a contributor license agreement, as in Patch.
-- `/ee` in v1: SSO/SCIM, fine-grained RBAC, compliance report export, the Patch adapter. Managed ticket connectors are proposed.
+- `/ee` in v1: SSO/SCIM, fine-grained RBAC, compliance report export, the Patch adapter.
 - License tiers are checked offline with a signed license file. An expired license turns `/ee` features off and never blocks core or hides data.
-- Core is useful alone: registry, scans, policy, approvals, audit log, design systems, building standards, comments, MCP and webhooks.
+- Core is useful alone: registry, scans, policy, approvals, audit log, design systems, building standards, comments, IT tool connectors, MCP and webhooks.
 
 ## 17. Assumptions
 
@@ -400,6 +400,5 @@ Change any of these by commenting on this file.
 | Question | Needed by |
 |---|---|
 | Legal review of the draft `/ee` license | Before `/ee` has any code |
-| Should the managed Zendesk and ServiceNow connectors be in core or `/ee`? | Milestone 7 |
 | Should Palouse apps appear in Patch automatically, or only when approved? | Milestone 6 |
 | Shared sign-in between Palouse and Patch | After v1 |
