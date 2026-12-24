@@ -4,6 +4,7 @@ export type { Context } from "./context.ts";
 export * from "./directory.ts";
 export { AppError } from "./errors.ts";
 export * from "./members.ts";
+export * from "./security.ts";
 export { slugify } from "./slug.ts";
 export {
   connectGitHub,

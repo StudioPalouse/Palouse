@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # One image for the hosted version and self-hosted installs.
-FROM node:24-slim AS base
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS base
 RUN npm install -g pnpm@12.25.1
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -20,7 +20,7 @@ RUN pnpm build
 FROM base AS deps
 RUN pnpm install --frozen-lockfile --prod --filter "@palouse/server..."
 
-FROM node:24-slim
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 WORKDIR /app
 ENV NODE_ENV=production PORT=8080
 COPY --from=deps /app ./

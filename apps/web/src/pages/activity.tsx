@@ -99,6 +99,7 @@ function Entry({ event }: { event: AuditEvent }) {
       <time className="small muted" dateTime={event.at}>
         {formatMoment(event.at)}
       </time>
+      {event.actorEmail && <span className="small muted [overflow-wrap:anywhere]">{event.actorEmail}</span>}
     </li>
   );
 }

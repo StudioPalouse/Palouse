@@ -1,13 +1,10 @@
-# https://test.palouse.ai. Secrets and setup are in docs/operations.md.
+# https://test.palouse.ai. Deploy with scripts/deploy.sh, which updates the database first.
+# Secrets and setup are in docs/operations.md.
 app = "palouse-test"
 primary_region = "sjc"
 
 [build]
   dockerfile = "../../Dockerfile"
-
-[deploy]
-  # Updates the database before any new code runs. If it fails, the old version keeps running.
-  release_command = "node apps/server/src/migrate.ts"
 
 [env]
   PALOUSE_BASE_URL = "https://test.palouse.ai"

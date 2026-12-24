@@ -1,7 +1,27 @@
 import tokens from "../../../design/tokens.json" with { type: "json" };
 
 export type Mail = { to: string; subject: string; text: string; html: string };
-export type MailConfig = { resendApiKey?: string | undefined; mailFrom: string };
+export type MailConfig = {
+  resendApiKey?: string | undefined;
+  mailFrom: string;
+  /** Writes emails to the log when there's no key. Anyone who reads the log can use their links. */
+  printEmails: boolean;
+};
+
+/** Mail settings from the environment. In production, printing has to be asked for. */
+export function mailConfig(env: NodeJS.ProcessEnv): MailConfig {
+  const printEmails = env.PALOUSE_PRINT_EMAILS ? env.PALOUSE_PRINT_EMAILS === "true" : env.NODE_ENV !== "production";
+  if (!env.RESEND_API_KEY && !printEmails) {
+    throw new Error(
+      "Set RESEND_API_KEY so Palouse can send email. To write emails and their links to the log instead, set PALOUSE_PRINT_EMAILS=true.",
+    );
+  }
+  return {
+    resendApiKey: env.RESEND_API_KEY || undefined,
+    mailFrom: env.MAIL_FROM || "Palouse <palouse@example.com>",
+    printEmails,
+  };
+}
 
 const color = tokens.color.light;
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -35,10 +55,11 @@ export const invitationEmail = (opts: { to: string; organization: string; invite
 /** The token goes after #, so browsers never send it to a server or put it in a log. */
 export const invitationUrl = (baseUrl: string, token: string) => `${baseUrl}/invite#${token}`;
 
-/** Sends through Resend. Without a key, writes the email to the log so its link can still be used. */
+/** Sends through Resend. Errors never include the message, its links or what Resend answered. */
 export async function sendMail(mail: Mail, config: MailConfig): Promise<{ sent: boolean }> {
   if (!config.resendApiKey) {
-    console.log(`[mail] Not sent, because RESEND_API_KEY isn't set. To: ${mail.to}\n${mail.subject}\n${mail.text}`);
+    const reason = "[mail] Not sent, because RESEND_API_KEY isn't set.";
+    console.log(config.printEmails ? `${reason} To: ${mail.to}\n${mail.subject}\n${mail.text}` : reason);
     return { sent: false };
   }
   const res = await fetch("https://api.resend.com/emails", {
@@ -53,6 +74,6 @@ export async function sendMail(mail: Mail, config: MailConfig): Promise<{ sent: 
     }),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!res.ok) throw new Error(`Resend refused an email: ${res.status} ${(await res.text()).slice(0, 300)}`);
+  if (!res.ok) throw new Error(`Resend refused an email with status ${res.status}`);
   return { sent: true };
 }

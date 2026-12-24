@@ -208,3 +208,20 @@ it("suggests the person behind most commits, not a bot", () => {
   });
   expect(mainAuthor([bot])).toBeNull();
 });
+
+describe("names that aren't what they look like", () => {
+  it("ignores packages with hidden characters, and refuses . and .. as a branch", () => {
+    const text = JSON.stringify({ dependencies: { "@replit/\u202eevil": "1", "@replit/\u0000x": "1" } });
+    const facts = {
+      repoName: "x",
+      repoDescription: null,
+      homepage: null,
+      folder: "",
+      files: [{ path: "package.json", size: 10 }],
+      contents: new Map([["package.json", text]]),
+      commits: [],
+    };
+    expect(detect(facts).builder.value).toBe("unknown");
+    expect(parseRepo("a/b/tree/..")).toBeNull();
+  });
+});
