@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import { type Db, schema, setScope, type Tx, withScope } from "@palouse/db";
 import type { CreateInvitationInput, Invitation, Member, Organization, Role } from "@palouse/schemas";
-import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { endTwoStepSkip } from "./security.ts";
 
 const { invitation, member, organization, person, session, twoFactor, user } = schema;
 const INVITE_DAYS = 7;
@@ -21,7 +22,7 @@ export function listOrganizations(db: Db, userId: string): Promise<Organization[
       .select({ id: organization.id, name: organization.name, slug: organization.slug, role: member.role })
       .from(member)
       .innerJoin(organization, eq(organization.id, member.organizationId))
-      .where(eq(member.userId, userId))
+      .where(and(eq(member.userId, userId), isNull(organization.deletedAt)))
       .orderBy(asc(member.createdAt)),
   );
 }
@@ -125,6 +126,7 @@ export function resetTwoStep(ctx: Context, id: string) {
     }
     await tx.delete(twoFactor).where(eq(twoFactor.userId, target.userId));
     await tx.update(user).set({ twoFactorEnabled: false }).where(eq(user.id, target.userId));
+    await endTwoStepSkip(tx, target.userId);
     await tx.delete(session).where(eq(session.userId, target.userId));
     await audit(tx, ctx, { action: "member.two_step_reset", entity: { type: "member", id, name: target.name } });
     return { name: target.name, email: target.email };
@@ -224,7 +226,7 @@ async function openInvitation(tx: Tx, token: string) {
   if (row?.status !== "pending" || row.expiresAt < new Date()) throw new AppError(404, INVALID);
   await setScope(tx, { organizationId: row.organizationId });
   const [org] = await tx.select().from(organization).where(eq(organization.id, row.organizationId));
-  if (!org) throw new AppError(404, INVALID);
+  if (!org || org.deletedAt) throw new AppError(404, INVALID);
   return { row, org };
 }
 

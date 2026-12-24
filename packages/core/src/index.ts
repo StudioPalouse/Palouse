@@ -4,6 +4,7 @@ export type { Context } from "./context.ts";
 export * from "./directory.ts";
 export { AppError } from "./errors.ts";
 export * from "./members.ts";
+export { deleteOrganization, renameOrganization } from "./organizations.ts";
 export {
   claimScan,
   failScan,

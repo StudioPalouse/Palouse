@@ -117,7 +117,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 
 | Entity | Key fields |
 |---|---|
-| `organization`, `member`, `invitation` | Managed by `packages/core`, so every change is checked and audited in the same transaction. Better Auth handles sign-in only, with two-step sign-in required for admins and reviewers. Roles: admin, reviewer, member |
+| `organization`, `member`, `invitation` | Managed by `packages/core`, so every change is checked and audited in the same transaction. Better Auth handles sign-in only, with two-step sign-in required for admins and reviewers, who can put it off once for 7 days. Deleting an organization closes it to everyone at once, and it is erased six months later. Roles: admin, reviewer, member |
 | `team` | name, external_refs |
 | `person` | name, email, linked user (optional). Owners need not have a login |
 | `app` | name, slug, owner, team, builder_tool, source_kind, deployed_url, deployed_at, risk_tier, status, last_scan_id, external_refs |
@@ -339,6 +339,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Repositories | `POST /repo-inspections`. Pass its id to `POST /apps` or `PATCH /apps/:id` to link the repository |
 | Connections | `GET /connections`, `POST /connections/github`, `GET /connections/:id/repositories`, `DELETE /connections/:id`, `POST /hooks/github`, `POST /hooks/gitlab` |
 | Events | `GET /events`, `GET, POST, DELETE /webhooks`, `POST /webhooks/:id/test` |
+| Organization | `PATCH, DELETE /organization` |
 | Audit | `GET /audit`, `GET /audit/verify` |
 
 ### Events

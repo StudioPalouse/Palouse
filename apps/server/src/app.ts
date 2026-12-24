@@ -10,13 +10,16 @@ import {
   createInvitationInput,
   createPersonInput,
   createTeamInput,
+  deleteOrganizationInput,
   findingsQuery,
   inspectRepoInput,
   invitationTokenInput,
   type Me,
+  mustSetUpTwoStep,
   needsTwoStep,
   updateAppInput,
   updateMemberInput,
+  updateOrganizationInput,
   updateSystemInput,
 } from "@palouse/schemas";
 import { sql } from "drizzle-orm";
@@ -32,7 +35,7 @@ import type { config as Config } from "./config.ts";
 import { openState, sealState } from "./github-state.ts";
 import { oneAtATime, perMinute } from "./limits.ts";
 import { logError } from "./log.ts";
-import { invitationEmail, invitationUrl, sendMail, twoStepOffEmail } from "./mail.ts";
+import { invitationEmail, invitationUrl, organizationDeletedEmail, sendMail, twoStepOffEmail } from "./mail.ts";
 
 type User = core.Context["user"];
 type SignedIn = { user: User; sessionId: string; twoStep: boolean };
@@ -47,6 +50,7 @@ class SignInStep extends Error {
   }
 }
 const TWO_STEP = { error: "Set up two-step sign-in first. Admins and reviewers need it.", code: "two_step" };
+const TWO_STEP_FOR_THIS = { error: "Set up two-step sign-in before you change who can get in", code: "two_step" };
 
 const fail = (status: 400 | 401 | 403 | 404 | 409 | 415, message: string) => new HTTPException(status, { message });
 
@@ -135,11 +139,18 @@ export function createServer(deps: {
       }
     );
   };
+  const twoStepOf = async ({ user, twoStep }: SignedIn) => ({
+    twoStep,
+    twoStepSkipUntil: (await core.twoStepSkipUntil(db, user.id))?.toISOString() ?? null,
+  });
   /** For changes to who has access. An open laptop shouldn't be enough to make them. */
   const confirmed = createMiddleware<Env>(async (c, next) => {
     // Others are refused by the role check, which says why.
-    if (c.get("ctx").role === "admin" && !(await core.confirmedRecently(db, c.get("signedIn").sessionId))) {
-      throw new SignInStep(CONFIRM);
+    if (c.get("ctx").role === "admin") {
+      const { sessionId, twoStep } = c.get("signedIn");
+      // Someone who put it off can work, but not hand out access with only a password.
+      if (!twoStep) throw new SignInStep(TWO_STEP_FOR_THIS);
+      if (!(await core.confirmedRecently(db, sessionId))) throw new SignInStep(CONFIRM);
     }
     await next();
   });
@@ -172,11 +183,23 @@ export function createServer(deps: {
   });
 
   api.get("/me", async (c) => {
-    const { user, twoStep } = c.get("signedIn");
+    const { user } = c.get("signedIn");
     return c.json({
-      user: { ...user, twoStep },
+      user: { ...user, ...(await twoStepOf(c.get("signedIn"))) },
       organizations: await core.listOrganizations(db, user.id),
     } satisfies Me);
+  });
+  api.post("/me/two-step-skip", async (c) => {
+    const { user } = c.get("signedIn");
+    const until = await core.skipTwoStep(db, user.id);
+    await core.recordSecurityEvent(db, {
+      type: "two_step_skipped",
+      ok: true,
+      userId: user.id,
+      ip: clientIp(c),
+      userAgent: c.req.header("user-agent"),
+    });
+    return c.json({ until });
   });
 
   // GitHub sends the admin back here. The state says which organization they started from.
@@ -212,7 +235,11 @@ export function createServer(deps: {
     const wanted = c.req.header("palouse-organization");
     const org = wanted ? mine.find((o) => o.id === wanted) : mine[0];
     if (!org) throw fail(403, "You aren't a member of this organization");
-    if (needsTwoStep(org.role) && !c.get("signedIn").twoStep) throw new SignInStep(TWO_STEP);
+    if (needsTwoStep(org.role) && !c.get("signedIn").twoStep) {
+      if (mustSetUpTwoStep(org.role, { ...user, ...(await twoStepOf(c.get("signedIn"))) })) {
+        throw new SignInStep(TWO_STEP);
+      }
+    }
     c.set("ctx", { db, organizationId: org.id, user, role: org.role });
     await next();
   });
@@ -301,6 +328,21 @@ export function createServer(deps: {
   );
   api.delete("/connections/:id", confirmed, async (c) => {
     await core.disconnect(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+
+  api.patch("/organization", confirmed, async (c) => {
+    await core.renameOrganization(c.get("ctx"), (await body(c, updateOrganizationInput)).name);
+    return c.body(null, 204);
+  });
+  api.delete("/organization", confirmed, async (c) => {
+    const { name } = await body(c, deleteOrganizationInput);
+    const { admins, ...deleted } = await core.deleteOrganization(c.get("ctx"), name);
+    // Every admin hears about it, so one person can't do this unnoticed.
+    for (const to of admins) {
+      const mail = organizationDeletedEmail({ to, by: c.get("user").name, ...deleted });
+      await sendMail(mail, config).catch((error) => logError("mail", error));
+    }
     return c.body(null, 204);
   });
 

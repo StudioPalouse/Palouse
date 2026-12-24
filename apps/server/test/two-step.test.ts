@@ -57,7 +57,7 @@ describe("two-step sign-in", () => {
       const { call } = await newPerson(role);
       const res = await call("GET", "/apps");
       expect([res.status, res.body.code]).toEqual([403, "two_step"]);
-      expect((await call("GET", "/me")).body.user.twoStep).toBe(false);
+      expect((await call("GET", "/me")).body.user).toMatchObject({ twoStep: false, twoStepSkipUntil: null });
     }
     expect((await (await newPerson("member")).call("GET", "/apps")).status).toBe(200);
   });
@@ -154,6 +154,56 @@ describe("two-step sign-in", () => {
   });
 });
 
+describe("putting it off", () => {
+  it("lets someone work for a week, once", async () => {
+    const { email, call } = await newPerson("admin");
+    const { status, body } = await call("POST", "/me/two-step-skip");
+    expect(status).toBe(200);
+    expect(new Date(body.until).getTime() - Date.now()).toBeGreaterThan(6.9 * 86_400_000);
+    expect(new Date(body.until).getTime() - Date.now()).toBeLessThan(7.1 * 86_400_000);
+    expect((await call("GET", "/apps")).status).toBe(200);
+    expect((await call("GET", "/me")).body.user.twoStepSkipUntil).toBe(body.until);
+    expect((await call("POST", "/me/two-step-skip")).status).toBe(409);
+
+    await ownerDb
+      .update(schema.user)
+      .set({ twoStepSkipUntil: new Date(Date.now() - 1_000) })
+      .where(eq(schema.user.email, email));
+    expect((await call("GET", "/apps")).body.code).toBe("two_step");
+    expect((await call("POST", "/me/two-step-skip")).status).toBe(409);
+  });
+
+  it("doesn't let them change who has access, even right after signing in", async () => {
+    const { call } = await newPerson("admin");
+    await call("POST", "/me/two-step-skip");
+    const id = crypto.randomUUID();
+    for (const [method, path, body] of [
+      ["POST", "/invitations", { email: uniqueEmail(), role: "admin" }],
+      ["DELETE", `/invitations/${id}`],
+      ["PATCH", `/members/${id}`, { role: "admin" }],
+      ["DELETE", `/members/${id}`],
+      ["DELETE", `/members/${id}/two-step`],
+      ["POST", "/connections/github", { installed: true }],
+      ["DELETE", `/connections/${id}`],
+      ["PATCH", "/organization", { name: "Mine" }],
+      ["DELETE", "/organization", { name: "Two step" }],
+    ] as const) {
+      const res = await call(method, path, body);
+      expect([path, res.status, res.body?.code]).toEqual([path, 403, "two_step"]);
+    }
+  });
+
+  it("isn't offered again after it was on, or to someone who isn't signed in", async () => {
+    const { call } = await withTwoStep("admin");
+    expect((await call("POST", "/me/two-step-skip")).status).toBe(409);
+    const off = await call("POST", `${TF}/disable`, { password: PASSWORD });
+    const after = client(cookiesOf(off.headers), org.id);
+    expect((await after("POST", "/me/two-step-skip")).status).toBe(409);
+    expect((await after("GET", "/apps")).body.code).toBe("two_step");
+    expect((await client()("POST", "/me/two-step-skip")).status).toBe(401);
+  });
+});
+
 describe("a session left open", () => {
   it("needs a fresh code before changing who has access", async () => {
     const admin = await withTwoStep("admin");
@@ -167,6 +217,8 @@ describe("a session left open", () => {
       ["DELETE", `/members/${id}/two-step`],
       ["POST", "/connections/github", { installed: true }],
       ["DELETE", `/connections/${id}`],
+      ["PATCH", "/organization", { name: "Mine" }],
+      ["DELETE", "/organization", { name: "Two step" }],
       ["POST", `${TF}/disable`, { password: PASSWORD }],
       ["POST", `${TF}/generate-backup-codes`, { password: PASSWORD }],
     ] as const) {

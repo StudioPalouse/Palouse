@@ -64,6 +64,13 @@
       "when": 1798140262257,
       "tag": "0008_finding_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798140447016,
+      "tag": "0009_delete_organizations",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { totp } from "../../server/test/totp.ts";
@@ -28,6 +28,13 @@ test("the first admin joins from the link that setup prints", async ({ page }) =
   const codes = await list.allTextContents();
   await page.screenshot({ path: "test-results/shots/two-step-codes.png", fullPage: true });
   writeFileSync("test-results/admin-codes.json", JSON.stringify({ uri, codes }));
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download codes" }).click(),
+  ]);
+  expect(file.suggestedFilename()).toBe("palouse-backup-codes.txt");
+  const saved = readFileSync(await file.path(), "utf8");
+  for (const code of codes) expect(saved).toContain(code);
   await page.getByRole("button", { name: "I saved them" }).click();
   await expect(page.getByRole("heading", { name: "Add your first app" })).toBeVisible();
   await page.context().storageState({ path: "test-results/admin.json" });

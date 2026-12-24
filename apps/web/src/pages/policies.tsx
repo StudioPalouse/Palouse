@@ -1,0 +1,124 @@
+import { KEEP_DELETED_MONTHS, TWO_STEP_SKIP_DAYS } from "@palouse/schemas";
+import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { Back, PageHeader } from "../layout.tsx";
+
+/**
+ * What Studio Palouse tells customers. Every sentence has to be true of the running product, so change these
+ * pages in the same pull request as the thing they describe.
+ */
+const UPDATED = "December 24, 2026";
+
+function Policy({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
+  return (
+    <>
+      <PageHeader back={<Back to="/organization">Organization</Back>} title={title} sub={sub} />
+      <article className="card policy p-5 sm:p-6">
+        <p className="small muted">Last updated {UPDATED}</p>
+        {children}
+        <p className="small muted">
+          This describes the Palouse that Studio Palouse hosts. If your company runs its own copy, ask whoever runs it.
+        </p>
+      </article>
+    </>
+  );
+}
+
+export function SecurityPolicy() {
+  return (
+    <Policy title="Security and your data" sub="What we keep, where it is, and who can see it.">
+      <h2>Your code</h2>
+      <ul>
+        <li>We read your code to scan it, and never run it, install it or build it.</li>
+        <li>Each scan gets its own machine with no internet access. The machine is destroyed when the scan ends.</li>
+        <li>We don't keep your code. A finding keeps a few lines around the problem, so you can see it.</li>
+        <li>
+          When we find a password or key, we remove it before anything is saved. We store where it is, not what it is.
+        </li>
+        <li>Palouse can only read the GitHub repos you choose. It can't change them.</li>
+      </ul>
+      <h2>Who can see it</h2>
+      <ul>
+        <li>
+          Only people in your organization. The database enforces this as well as the app, and we test it on every
+          change.
+        </li>
+        <li>Admins and reviewers see all findings. Members see findings only for apps they added or own.</li>
+        <li>
+          Admins and reviewers need two-step sign-in. They can put it off once, for up to {TWO_STEP_SKIP_DAYS} days, and
+          can't change who has access until it's on.
+        </li>
+        <li>
+          The people at Studio Palouse who run the service can reach the database, to keep it working and to help when
+          you ask.
+        </li>
+        <li>Changes are recorded in an activity log that nobody can edit from Palouse.</li>
+      </ul>
+      <h2>Where it is</h2>
+      <ul>
+        <li>In California, on Fly.io. It's encrypted on disk and on its way to and from your browser.</li>
+        <li>Resend delivers our emails. They contain names and links, never findings or code.</li>
+        <li>We back up the database before each update.</li>
+      </ul>
+      <h2>How long we keep it</h2>
+      <ul>
+        <li>
+          For as long as you're a customer, plus {KEEP_DELETED_MONTHS} months. When an admin deletes the organization,
+          everyone loses access right away. We erase it {KEEP_DELETED_MONTHS} months later. Older backups can hold a
+          copy for a while after that.
+        </li>
+        <li>Records of sign-ins are kept for a year.</li>
+      </ul>
+      <h2>If something goes wrong</h2>
+      <ul>
+        <li>The Palouse Support Team responds to security incidents within 24 hours.</li>
+        <li>
+          Found a weakness?{" "}
+          <a href="https://github.com/StudioPalouse/palouse/security/advisories/new" target="_blank" rel="noreferrer">
+            Report it privately
+          </a>
+          .
+        </li>
+      </ul>
+      <h2>What we don't have yet</h2>
+      <p>Palouse hasn't been certified against a standard like SOC 2 or ISO 27001.</p>
+      <p>
+        Palouse is open source, so your team can{" "}
+        <a href="https://github.com/StudioPalouse/palouse" target="_blank" rel="noreferrer">
+          read the code
+        </a>{" "}
+        behind all of this. See also our <Link to="/ai-policy">AI policy</Link>.
+      </p>
+    </Policy>
+  );
+}
+
+export function AiPolicy() {
+  return (
+    <Policy title="AI policy" sub="How Studio Palouse uses AI, in the product and to build it.">
+      <h2>Inside Palouse</h2>
+      <ul>
+        <li>
+          Palouse doesn't use AI models. Findings come from scanners with fixed rules and from public lists of known
+          flaws.
+        </li>
+        <li>Palouse doesn't send your code, findings or account details to an AI company.</li>
+        <li>We don't use them to train AI.</li>
+        <li>Nothing in Palouse is approved by AI. A person makes that decision.</li>
+      </ul>
+      <h2>How we build Palouse</h2>
+      <ul>
+        <li>We use AI coding agents to help write and review Palouse.</li>
+        <li>Every change has to pass our automated tests, and a person decides whether it goes in.</li>
+      </ul>
+      <h2>If this changes</h2>
+      <p>
+        Before Palouse gets a feature that uses an AI model, this page will say what it sends and to which company. The
+        feature will be off until an admin in your organization turns it on.
+      </p>
+      <p>
+        See also <Link to="/security">Security and your data</Link>.
+      </p>
+    </Policy>
+  );
+}

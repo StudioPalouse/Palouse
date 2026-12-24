@@ -212,9 +212,18 @@ test("invite someone and pass the link on", async ({ page, browser }, info) => {
   await other.getByLabel("Password").fill("another long password");
   await check(other);
   await other.getByRole("button", { name: "Create account" }).click();
-  await other.getByLabel("Your password").fill("another long password");
+  await expect(other.getByRole("heading", { name: "Set up two-step sign-in" })).toBeVisible();
   await check(other);
   await other.screenshot({ path: `test-results/shots/${info.project.name}-two-step.png`, fullPage: true });
+  // Putting it off works for looking around, with a reminder on every page.
+  await other.getByRole("button", { name: "Skip for 7 days" }).click();
+  await expect(other.getByRole("heading", { name: "Apps", level: 1 })).toBeVisible();
+  await check(other);
+  await other.screenshot({ path: `test-results/shots/${info.project.name}-skipped.png` });
+  await other.getByRole("complementary", { name: "Two-step sign-in" }).getByRole("link", { name: "Set it up" }).click();
+  await expect(other.getByRole("button", { name: /^Skip/ })).toBeHidden();
+  await other.getByLabel("Your password").fill("another long password");
+  await check(other);
   await other.getByRole("button", { name: "Continue" }).click();
   const uri = (await other.getByRole("link", { name: "Open your authenticator app" }).getAttribute("href")) ?? "";
   await check(other);
@@ -227,6 +236,60 @@ test("invite someone and pass the link on", async ({ page, browser }, info) => {
   await expect(other.getByText(email)).toBeVisible();
   await expect(other.getByText("Invite someone")).toBeHidden();
   await theirs.close();
+});
+
+test("change the organization, and read how data is looked after", async ({ page }, info) => {
+  const shot = (name: string) =>
+    page.screenshot({ path: `test-results/shots/${info.project.name}-${name}.png`, fullPage: true });
+  await page.goto("/account");
+  await page.getByRole("link", { name: "Organization settings" }).filter({ visible: true }).last().click();
+  await expect(page.getByRole("heading", { name: "Ridgeline Freight", level: 1 })).toBeVisible();
+  await expect(page.locator("nav a[aria-current=page]").filter({ visible: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Delete organization" }).click();
+  const remove = page.getByRole("button", { name: "Delete for everyone" });
+  await page.getByLabel("Type Ridgeline Freight to confirm").fill("Ridgeline");
+  await expect(remove).toBeDisabled();
+  await page.getByLabel("Type Ridgeline Freight to confirm").fill("Ridgeline Freight");
+  await expect(remove).toBeEnabled();
+  await check(page);
+  await shot("organization");
+  await page.getByRole("button", { name: "Keep it" }).click();
+
+  for (const [link, title] of [
+    ["Security and your data", "security"],
+    ["AI policy", "ai-policy"],
+  ] as const) {
+    await page.goto("/organization");
+    await page.getByRole("link", { name: link }).click();
+    await expect(page.getByRole("heading", { name: link, level: 1 })).toBeVisible();
+    await check(page);
+    await shot(title);
+  }
+});
+
+test("move between organizations", async ({ page }, info) => {
+  // Stands in for a second organization, because first-run setup makes one.
+  const second = { id: "00000000-0000-4000-8000-000000000002", name: "Ridgeline Labs", slug: "labs", role: "member" };
+  await page.route("**/api/v1/me", async (route) => {
+    const res = await route.fetch();
+    const me = await res.json();
+    await route.fulfill({ response: res, json: { ...me, organizations: [...me.organizations, second] } });
+  });
+  const asked: (string | null)[] = [];
+  await page.route("**/api/v1/apps", async (route) => {
+    asked.push(await route.request().headerValue("palouse-organization"));
+    await route.fulfill({ json: [] });
+  });
+  await page.goto("/organization");
+  const pick = page.getByRole("main").getByLabel("Switch organization");
+  await check(page);
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-switch.png` });
+  await pick.selectOption("Ridgeline Labs");
+  await expect(page.getByRole("heading", { name: "Add your first app" })).toBeVisible();
+  expect(asked.at(-1)).toBe(second.id);
 });
 
 test("the activity log shows the changes and that they're intact", async ({ page }, info) => {

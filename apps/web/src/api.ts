@@ -126,6 +126,7 @@ export const api = {
   stopTwoStep: (password: string) => call("POST", "/auth/two-factor/disable", { password }),
   newBackupCodes: (password: string) =>
     call<{ backupCodes: string[] }>("POST", "/auth/two-factor/generate-backup-codes", { password }),
+  skipTwoStep: () => call<{ until: string }>("POST", "/v1/me/two-step-skip"),
   signOut: () => call("POST", "/auth/sign-out", {}),
   requestReset: (email: string) => call("POST", "/auth/request-password-reset", { email }),
   resetPassword: (token: string, newPassword: string) => call("POST", "/auth/reset-password", { token, newPassword }),
@@ -146,6 +147,8 @@ export const api = {
   updateSystem: (id: string, input: UpdateSystemInput) => call<{ id: string }>("PATCH", `/v1/systems/${id}`, input),
   connectGitHub: (installed: boolean) => call<{ url: string }>("POST", "/v1/connections/github", { installed }),
   disconnect: (id: string) => call("DELETE", `/v1/connections/${id}`),
+  renameOrganization: (name: string) => call("PATCH", "/v1/organization", { name }),
+  deleteOrganization: (name: string) => call("DELETE", "/v1/organization", { name }),
   createPerson: (name: string) => call<Person>("POST", "/v1/people", { name }),
   createTeam: (name: string) => call<Team>("POST", "/v1/teams", { name }),
   invite: (email: string, role: Role) =>

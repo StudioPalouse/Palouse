@@ -10,7 +10,7 @@ import {
   type RiskTier,
   systemKey,
 } from "@palouse/schemas";
-import { Alert, SelectField, TextField } from "@palouse/ui";
+import { Alert, RequiredNote, SelectField, TextField } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
@@ -122,12 +122,13 @@ export function AppForm({ app, inspection }: { app?: App; inspection?: Inspectio
 
   return (
     <form
-      className="card flex max-w-[760px] flex-col gap-5 p-5"
+      className="card marks-required flex max-w-[760px] flex-col gap-5 p-5"
       onSubmit={(e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         save.mutate(new FormData(e.currentTarget));
       }}
     >
+      <RequiredNote />
       <TextField
         label="Name"
         name="name"
@@ -220,7 +221,7 @@ export function AppForm({ app, inspection }: { app?: App; inspection?: Inspectio
         <label className="flex min-h-11 items-start gap-3">
           <input type="checkbox" name="urlAuthorized" required className="mt-0.5 size-5 shrink-0 accent-(--primary)" />
           <span>
-            I'm allowed to have this address checked.
+            <span data-required="">I'm allowed to have this address checked.</span>
             <span className="small muted block">Palouse will only make ordinary page requests to it.</span>
           </span>
         </label>
@@ -256,7 +257,7 @@ export function AppForm({ app, inspection }: { app?: App; inspection?: Inspectio
               onChange={(e) => edit(s.key, { classification: e.target.value as Classification })}
             >
               <option value="" disabled>
-                How sensitive?
+                {s.name.trim() ? "How sensitive? *" : "How sensitive?"}
               </option>
               {CLASSIFICATIONS.map((c) => (
                 <option key={c} value={c}>

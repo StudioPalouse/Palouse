@@ -69,6 +69,22 @@ export const twoStepOffEmail = (opts: { to: string; by?: string; baseUrl: string
     outro: "If you didn't expect this, reset your password now and tell your admin.",
   });
 
+/** To every admin, with no button: there's nothing left to open. */
+export function organizationDeletedEmail(opts: { to: string; by: string; name: string; erasedOn: Date }): Mail {
+  const day = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(opts.erasedOn);
+  const lines = [
+    `${opts.by} deleted ${opts.name} on Palouse. Nobody can open it anymore.`,
+    `We'll erase its data after ${day}. If this was a mistake, tell Palouse support before then and we can bring it back.`,
+  ];
+  return {
+    to: opts.to,
+    subject: `${opts.name} was deleted from Palouse`.replace(/[\r\n]+/g, " "),
+    text: `${lines.join("\n\n")}\n`,
+    html: `<!doctype html><html lang="en"><body style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:24px">
+${lines.map((l) => `<p style="font-size:15px;line-height:22px;color:${color.ink.$value.hex}">${escapeHtml(l)}</p>`).join("\n")}</body></html>`,
+  };
+}
+
 /** The token goes after #, so browsers never send it to a server or put it in a log. */
 export const invitationUrl = (baseUrl: string, token: string) => `${baseUrl}/invite#${token}`;
 

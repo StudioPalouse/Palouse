@@ -115,6 +115,19 @@ const cases: Record<string, () => Promise<void>> = {
     expect((await b.call("GET", `/findings/${ids.finding}`)).status).toBe(200);
     expect((await a.call("GET", `/findings/${ids.finding}`)).status).toBe(404);
   },
+  "PATCH /organization": async () => {
+    expect((await a.call("PATCH", "/organization", { name: "Renamed A" })).status).toBe(204);
+    const theirs = await a.call("PATCH", "/organization", { name: "Taken" }, { "palouse-organization": b.id });
+    expect(theirs.status).toBe(403);
+    expect((await b.call("GET", "/me")).body.organizations[0].name).toBe("B");
+  },
+  "DELETE /organization": async () => {
+    // B's name gets A nowhere, in its own organization or in B's.
+    expect((await a.call("DELETE", "/organization", { name: "B" })).status).toBe(400);
+    const theirs = await a.call("DELETE", "/organization", { name: "B" }, { "palouse-organization": b.id });
+    expect(theirs.status).toBe(403);
+    expect((await b.call("GET", "/apps")).status).toBe(200);
+  },
   "GET /systems": () => seesNothing("/systems"),
   "PATCH /systems/:id": async () =>
     expect((await a.call("PATCH", `/systems/${ids.system}`, { name: "Taken" })).status).toBe(404),
@@ -155,6 +168,7 @@ const cases: Record<string, () => Promise<void>> = {
 const outside = [
   "GET /connections/github/callback",
   "GET /me",
+  "POST /me/two-step-skip",
   "POST /invitations/preview",
   "POST /invitations/accept",
 ];

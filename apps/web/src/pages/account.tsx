@@ -1,14 +1,15 @@
 import { PASSWORD_MIN } from "@palouse/schemas";
-import { Alert, SelectField, TextField } from "@palouse/ui";
+import { Alert, TextField } from "@palouse/ui";
 import { useMutation } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { api, currentOrg, queryClient } from "../api.ts";
 import { ROLE_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
+import { Policies, SwitchOrganization } from "./organization.tsx";
 import { TwoStep } from "./two-step.tsx";
 
 export function Account() {
-  const { user, org, organizations } = useMe();
+  const { user, org } = useMe();
   const navigate = useNavigate();
   return (
     <>
@@ -35,26 +36,14 @@ export function Account() {
           <dt>Role</dt>
           <dd>{ROLE_LABEL[org.role]}</dd>
         </dl>
-        {organizations.length > 1 && (
-          <SelectField
-            label="Switch organization"
-            value={org.id}
-            onChange={(e) => {
-              currentOrg.set(e.target.value);
-              // Start clean, so nothing from the other organization stays on screen.
-              location.assign("/");
-            }}
-          >
-            {organizations.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </SelectField>
-        )}
+        <SwitchOrganization />
+        <Link to="/organization" className="btn self-start">
+          Organization settings
+        </Link>
       </section>
       <TwoStep />
       <ChangePassword />
+      <Policies />
     </>
   );
 }

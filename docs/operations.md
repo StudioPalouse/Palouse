@@ -107,6 +107,29 @@ After `PALOUSE_ADMIN_EMAIL` and `RESEND_API_KEY` are set on the release app, a d
 scripts/deploy.sh test
 ```
 
+## Deleted organizations
+
+An admin can delete their organization from its settings page. It closes to everyone at once, its GitHub connections are removed, and its admins get an email. The data stays for six months. After that, the server's daily clean-up erases it, along with accounts that belonged to nothing else.
+
+To bring one back before then, check who's asking some other way than email, then use the owner login. An admin has to connect GitHub again afterwards.
+
+```sql
+update organization set deleted_at = null where slug = 'ridgeline-freight';
+```
+
+Backups in `~/palouse-backups` still hold erased data. Delete the ones made before the erase, unless you need them.
+
+## Security incidents
+
+The Palouse Support Team responds within 24 hours of hearing about one. Customers read this on the Security page in Palouse, so change both together.
+
+1. Write down when it was reported, by whom and what they saw.
+2. Stop it from getting worse. `fly scale count 0 -a palouse-test` takes the site offline without losing data.
+3. Take a backup before changing anything, so the evidence is kept.
+4. Work out who was affected, using `security_event`, the activity log and `fly logs`.
+5. Tell the customers it affects what happened, what we did and what they should do.
+6. Fix the cause, and add a test that would have caught it.
+
 ## Looking into a stolen account
 
 `security_event` records sign-ins, password changes and refused requests, with the address they came from. Records are deleted after a year. The app can add to it but can't read or change it, so use the owner login:
@@ -121,7 +144,7 @@ To end all of one person's sessions, run `delete from session where user_id = '.
 
 ## Two-step sign-in
 
-Admins and reviewers can't use an organization until they set it up. Members can choose to. Changing members, invitations, GitHub connections or two-step sign-in itself needs a sign-in or a code from the last 15 minutes.
+Admins and reviewers need it. They can put it off once, for 7 days, and until it's on they can't change members, invitations, GitHub connections or the organization. Members can choose to. Changing members, invitations, GitHub connections or two-step sign-in itself needs a sign-in or a code from the last 15 minutes.
 
 Someone who loses their phone can sign in with a backup code, then choose **Use a different phone** on their account page. If they lost the codes too, another admin can reset them from the members page. When there's no other admin, or the person belongs to several organizations, check who's asking some other way than email, then use the owner login:
 

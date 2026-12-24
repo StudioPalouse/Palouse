@@ -3,7 +3,8 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, Outlet, useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { currentOrg, queries } from "./api.ts";
-import { ConfirmCode } from "./pages/two-step.tsx";
+import { SwitchOrganization } from "./pages/organization.tsx";
+import { ConfirmCode, TwoStepReminder } from "./pages/two-step.tsx";
 
 export function useMe() {
   const { data } = useSuspenseQuery(queries.me);
@@ -12,11 +13,15 @@ export function useMe() {
   return { ...data, org };
 }
 
+const here = { "aria-current": "page" as const };
+
 export function Shell() {
-  const { user, org } = useMe();
-  const inApps = useLocation({ select: (l) => /^\/(apps|scans)\//.test(l.pathname) });
+  const { user, org, organizations } = useMe();
+  const path = useLocation({ select: (l) => l.pathname });
+  const inApps = /^\/(apps|scans)\//.test(path);
+  const inOrganization = /^\/(organization|security|ai-policy)$/.test(path);
   /** App and scan pages belong to Apps, though their address doesn't start with its "/". */
-  const current = (to: string) => (to === "/" && inApps ? { "aria-current": "page" as const } : {});
+  const current = (to: string) => ((to === "/" && inApps) || (to === "/account" && inOrganization) ? here : {});
   const items: {
     to: "/" | "/findings" | "/systems" | "/members" | "/activity" | "/account";
     icon: IconName;
@@ -45,19 +50,32 @@ export function Shell() {
             Palouse
           </div>
           {items.map((item) => (
-            <Link key={item.to} to={item.to} className="nav" {...current(item.to)}>
+            <Link key={item.to} to={item.to} className="nav" {...(item.to === "/account" ? {} : current(item.to))}>
               <Icon name={item.icon} />
               {item.label}
             </Link>
           ))}
-          <div className="mt-auto px-3 pt-4 pb-1">
-            <div className="font-medium">{org.name}</div>
-            <div className="small">
+          <div className="mt-auto flex flex-col gap-2 pt-4">
+            {organizations.length > 1 && (
+              <div className="px-1">
+                <SwitchOrganization />
+              </div>
+            )}
+            <Link
+              to="/organization"
+              className="nav flex-col items-start! gap-0! py-2"
+              {...(inOrganization ? here : {})}
+            >
+              <span className="[overflow-wrap:anywhere]">{org.name}</span>
+              <span className="small font-normal">Organization settings</span>
+            </Link>
+            <div className="small px-3 pb-1">
               {user.name}, {org.role}
             </div>
           </div>
         </nav>
         <main id="main" className="flex min-w-0 flex-1 flex-col gap-4">
+          <TwoStepReminder />
           <Outlet />
         </main>
         <ConfirmCode />
