@@ -13,3 +13,14 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly }
+  # The apps in fixtures use vulnerable packages on purpose, to test the scanner. "ignore" covers security updates too.
+  - package-ecosystem: npm
+    directories: [/fixtures/nextjs, /fixtures/react-supabase]
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 0
+    ignore: [{ dependency-name: "*" }]
+  - package-ecosystem: pip
+    directory: /fixtures/python-api
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 0
+    ignore: [{ dependency-name: "*" }]

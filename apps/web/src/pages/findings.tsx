@@ -12,7 +12,7 @@ import {
 import { Alert, Icon, type IconName, Severity, Status } from "@palouse/ui";
 import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
 import { formatMoment, plural } from "../format.ts";
 import { Back, PageHeader } from "../layout.tsx";
@@ -317,7 +317,20 @@ export function useScan(id: string) {
 }
 
 /** Copies what to fix, written for a coding agent. Where it goes from there is up to the person. */
-function CopyPrompt({ appId, findingId }: { appId: string; findingId?: string }) {
+function CopyPrompt({
+  appId,
+  findingId,
+  what = "For a coding agent, like Claude Code, Codex or Cursor.",
+  end,
+  children,
+}: {
+  appId: string;
+  findingId?: string;
+  what?: string;
+  end?: boolean;
+  /** Another button to go beside it. */
+  children?: ReactNode;
+}) {
   const copy = useMutation({
     mutationFn: async () => {
       const prompt = api.fixPrompt(appId, findingId);
@@ -333,14 +346,17 @@ function CopyPrompt({ appId, findingId }: { appId: string; findingId?: string })
     },
   });
   return (
-    <div className={`flex flex-col items-start gap-2 ${findingId ? "" : "sm:items-end sm:text-right"}`}>
-      <button type="button" className="btn" disabled={copy.isPending} onClick={() => copy.mutate()}>
-        Copy fix prompt
-      </button>
+    <div className={`flex flex-col items-start gap-2 ${end ? "sm:items-end sm:text-right" : ""}`}>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn" disabled={copy.isPending} onClick={() => copy.mutate()}>
+          Copy fix prompt
+        </button>
+        {children}
+      </div>
       <p className="small muted" role="status">
         {copy.data
           ? `Copied ${plural(copy.data.findings, "finding")}${copy.data.more ? ", starting with the most serious" : ""}. Paste it into your coding agent, then check its work.`
-          : "For a coding agent, like Claude Code, Codex or Cursor."}
+          : what}
       </p>
       {copy.error && <Alert>{copy.error.message}</Alert>}
     </div>
@@ -415,7 +431,7 @@ export function AppFindings({ app }: { app: App }) {
         <section className="card overflow-hidden" aria-labelledby="open-findings">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-(--line) px-4 py-3">
             <h2 id="open-findings">Open findings</h2>
-            {app.source && <CopyPrompt appId={app.id} />}
+            {app.source && <CopyPrompt appId={app.id} end />}
           </div>
           {findings.data.more && <p className="px-4 pt-3">Showing the 1,000 most serious.</p>}
           <FindingList findings={findings.data.findings} />
@@ -481,6 +497,13 @@ export function ScanDetail() {
                 : "This usually takes a minute or two.")}
           </p>
           <Notes notes={s.notes} />
+          {s.counts && SEVERITIES.some((level) => s.counts?.[level]) && (
+            <CopyPrompt appId={s.app.id} what="Covers everything open in the app now, for a coding agent.">
+              <Link to="/apps/$id" params={{ id: s.app.id }} hash="open-findings" className="btn">
+                See open findings
+              </Link>
+            </CopyPrompt>
+          )}
           {s.runs.length > 0 && (
             <ul>
               {s.runs.map((r) => (
