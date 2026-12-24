@@ -352,6 +352,39 @@
     list-style: disc;
   }
 
+  .bell {
+    position: relative;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+  .bell-count {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    min-width: 20px;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: var(--primary);
+    color: var(--onPrimary);
+    font-size: 12px;
+    line-height: 20px;
+  }
+  .news {
+    position: fixed;
+    inset: 16px 16px auto auto;
+    width: min(400px, calc(100vw - 32px));
+    max-height: min(640px, calc(100dvh - 32px));
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .news::backdrop {
+    background: color-mix(in srgb, black 25%, transparent);
+  }
+
   .dialog {
     width: min(420px, calc(100vw - 32px));
     margin: auto;

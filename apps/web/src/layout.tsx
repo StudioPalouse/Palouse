@@ -3,6 +3,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, Outlet, useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { currentOrg, queries } from "./api.ts";
+import { Bell } from "./pages/notifications.tsx";
 import { SwitchOrganization } from "./pages/organization.tsx";
 import { ConfirmCode, TwoStepReminder } from "./pages/two-step.tsx";
 
@@ -117,13 +118,16 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="glass flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4">
-      <div className="min-w-0 flex-[1_1_240px]">
+    <header className="glass flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
+      <div className="min-w-0 flex-[1_1_180px]">
         {back}
         <h1 className="[overflow-wrap:anywhere]">{title}</h1>
         <p>{sub}</p>
       </div>
-      <div className="flex flex-wrap gap-2">{children}</div>
+      <div className="self-start lg:order-last lg:self-center">
+        <Bell />
+      </div>
+      {children && <div className="flex flex-wrap gap-2 max-lg:basis-full">{children}</div>}
     </header>
   );
 }

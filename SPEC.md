@@ -139,7 +139,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `conformance_result` | app, scan, design system version, counts, violations |
 | `standard`, `standard_version` | topic, title, guidance, approved and avoided choices, applies-to, checks, owner. Published versions are immutable |
 | `comment` | app, finding or approval, author, body, mentions, resolved_at |
-| `notification`, `push_subscription` | person, event, channel, read_at |
+| `notification`, `push_subscription` | person, event, channel, read_at. A notification keeps ids and a type, and its words are put together when shown |
 | `ticket_link` | finding, app or approval, provider, external id, URL, external status, synced_at |
 | `audit_event` | actor, action, entity, before and after, previous hash, hash |
 | `webhook_endpoint`, `event`, `webhook_delivery` | outbox and delivery log |
@@ -302,7 +302,7 @@ Reviewers and builders work together in Palouse, often from a phone.
 - On a phone the sidebar becomes a glass bar at the bottom. Touch targets are at least 44px and text inputs are 16px.
 - Policy, standards and design system editing is built for larger screens. Phones can read them and approve changes.
 - Comments on findings, apps and approvals, with mentions. Builders can ask a question or say a fix is ready without leaving the page.
-- Notifications by email first, then web push. Palouse is an installable web app, and there is no native app in v1. Messages say what needs attention and link in, but leave out secrets and code.
+- Notifications inside Palouse first, then by email, then web push. They're kept for 90 days. Palouse is an installable web app, and there is no native app in v1. Messages say what needs attention and link in, but leave out secrets and code.
 - Approving a business-critical release needs a recent sign-in, on any device.
 - Every milestone demo includes the phone layout, and CI runs the main flows at phone size.
 
@@ -328,6 +328,8 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 |---|---|
 | Apps | `GET, POST /apps`, `GET, PATCH, DELETE /apps/:id`, `POST /apps/:id/source` (upload) |
 | Scans | `POST /apps/:id/scans`, `GET /scans/:id`, `GET /scans/:id/sarif` |
+| Notifications | `GET /notifications`, `POST /notifications/read` |
+| Fix prompt | `GET /apps/:id/fix-prompt`: open findings, or one of them, as text for a coding agent. Holds no secret values and no code |
 | Findings | `GET /findings`, `GET /findings/:id`, `POST /findings/:id/waivers`, `POST /findings/:id/state` |
 | Policies | `GET, POST /policies`, `POST /policies/:id/preview`, `POST /policies/:id/publish` |
 | Approvals | `GET, POST /approvals`, `POST /approvals/:id/decisions` |

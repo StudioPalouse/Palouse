@@ -143,6 +143,10 @@ export const findingsQuery = z.strictObject({
   state: z.enum(["open", "resolved"]).default("open"),
 });
 
+export const fixPromptQuery = z.strictObject({ findingId: z.uuid().optional() });
+/** Without ids, all of them. */
+export const readNotificationsInput = z.strictObject({ ids: z.array(z.uuid()).max(100).optional() });
+
 // What the API returns. Dates are ISO strings.
 export type PersonRef = { id: string; name: string };
 export type App = {
@@ -235,6 +239,26 @@ export type FindingDetail = Finding & {
   /** Opens the line on GitHub, at the commit that was scanned. */
   sourceUrl: string | null;
   events: { type: "opened" | "resolved" | "reopened"; at: string; scanId: string; commit: string | null }[];
+};
+/** Text to paste into a coding agent. */
+export type FixPrompt = { text: string; findings: number; more: boolean };
+export type Notification = {
+  id: string;
+  type: "scan_done" | "scan_failed" | "app_assigned" | "member_joined" | "role_changed";
+  app: PersonRef | null;
+  scanId: string | null;
+  /** For a finished scan. */
+  counts: ScanCounts | null;
+  /** Who joined, or the new role. */
+  detail: string | null;
+  read: boolean;
+  createdAt: string;
+};
+export type Notifications = {
+  notifications: Notification[];
+  unread: number;
+  /** One of their scans is running, so there will be news soon. */
+  waiting: boolean;
 };
 export type Found<T> = { value: T; evidence: string[] };
 /** What a repository's files say about the app. Suggestions until a person confirms them. */

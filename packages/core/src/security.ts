@@ -105,4 +105,5 @@ export async function deleteExpired(db: Db) {
   await db.delete(attempt).where(lt(attempt.startedAt, new Date(now.getTime() - 2 * 86_400_000)));
   await db.execute(sql`select delete_old_security_events()`);
   await db.execute(sql`select erase_deleted_organizations()`);
+  await db.execute(sql`select delete_old_notifications()`);
 }
