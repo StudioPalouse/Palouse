@@ -175,7 +175,10 @@ const BOILERPLATE =
 function readmeSummary(readme: string) {
   const paragraphs = readme
     .slice(0, 8_000)
-    .replace(/<!--[\s\S]*?-->/g, "")
+    // Comments, including one that never ends.
+    .split("<!--")
+    .map((part, i) => (i === 0 ? part : (part.split("-->", 2)[1] ?? "")))
+    .join("")
     .replace(/^(```|~~~)[\s\S]*?^\1/gm, "")
     .split(/\n\s*\n/);
   for (const raw of paragraphs) {
