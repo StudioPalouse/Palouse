@@ -1,0 +1,58 @@
+import tokens from "../../../design/tokens.json" with { type: "json" };
+
+export type Mail = { to: string; subject: string; text: string; html: string };
+export type MailConfig = { resendApiKey?: string | undefined; mailFrom: string };
+
+const color = tokens.color.light;
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** A short message with one button. */
+export function actionEmail(opts: { to: string; subject: string; intro: string; action: string; url: string }): Mail {
+  const outro = "If you weren't expecting this, you can ignore it.";
+  const p = `font-size:15px;line-height:22px;color:${color.ink.$value.hex}`;
+  return {
+    to: opts.to,
+    // Names come from people, so keep them from adding header lines.
+    subject: opts.subject.replace(/[\r\n]+/g, " "),
+    text: `${opts.intro}\n\n${opts.action}: ${opts.url}\n\n${outro}\n`,
+    html: `<!doctype html><html lang="en"><body style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:24px">
+<p style="${p}">${escapeHtml(opts.intro)}</p>
+<p style="margin:24px 0"><a href="${escapeHtml(opts.url)}" style="display:inline-block;background:${color.primary.$value.hex};color:${color.onPrimary.$value.hex};padding:12px 18px;border-radius:9px;text-decoration:none;font-weight:600">${escapeHtml(opts.action)}</a></p>
+<p style="${p};font-size:13px">Or paste this into your browser:<br>${escapeHtml(opts.url)}</p>
+<p style="${p};font-size:13px">${outro}</p></body></html>`,
+  };
+}
+
+export const invitationEmail = (opts: { to: string; organization: string; invitedBy?: string; url: string }) =>
+  actionEmail({
+    to: opts.to,
+    subject: `Join ${opts.organization} on Palouse`,
+    intro: `${opts.invitedBy ? `${opts.invitedBy} invited you` : "You're invited"} to join ${opts.organization} on Palouse. The link works for 7 days.`,
+    action: "Accept invitation",
+    url: opts.url,
+  });
+
+/** The token goes after #, so browsers never send it to a server or put it in a log. */
+export const invitationUrl = (baseUrl: string, token: string) => `${baseUrl}/invite#${token}`;
+
+/** Sends through Resend. Without a key, writes the email to the log so its link can still be used. */
+export async function sendMail(mail: Mail, config: MailConfig): Promise<{ sent: boolean }> {
+  if (!config.resendApiKey) {
+    console.log(`[mail] Not sent, because RESEND_API_KEY isn't set. To: ${mail.to}\n${mail.subject}\n${mail.text}`);
+    return { sent: false };
+  }
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { authorization: `Bearer ${config.resendApiKey}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      from: config.mailFrom,
+      to: [mail.to],
+      subject: mail.subject,
+      text: mail.text,
+      html: mail.html,
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Resend refused an email: ${res.status} ${(await res.text()).slice(0, 300)}`);
+  return { sent: true };
+}

@@ -1,0 +1,67 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { newInvitationToken } from "@palouse/core";
+import { createDb, schema } from "@palouse/db";
+import type { Role } from "@palouse/schemas";
+import { createServer } from "../src/app.ts";
+import { createAuth } from "../src/auth.ts";
+import { config } from "../src/config.ts";
+
+export const db = createDb(config.databaseUrl);
+/** Connects as the database owner. Only for setting up tests and simulating tampering. */
+export const ownerDb = createDb(process.env.TEST_OWNER_URL ?? "", 2);
+export const auth = createAuth(db, config);
+export const server = createServer({ db, auth, config });
+
+export const PASSWORD = "correct horse battery";
+export const uniqueEmail = () => `p${randomBytes(5).toString("hex")}@example.com`;
+
+export type Client = ReturnType<typeof client>;
+export function client(cookie = "", organizationId?: string) {
+  return async (method: string, path: string, json?: unknown, headers: Record<string, string> = {}) => {
+    const res = await server.request(path.startsWith("/api") ? path : `/api/v1${path}`, {
+      method,
+      headers: {
+        cookie,
+        origin: config.baseUrl,
+        ...(organizationId ? { "palouse-organization": organizationId } : {}),
+        ...(json === undefined ? {} : { "content-type": "application/json" }),
+        ...headers,
+      },
+      ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+    });
+    const text = await res.text();
+    // biome-ignore lint/suspicious/noExplicitAny: response shapes are what the tests check
+    return { status: res.status, headers: res.headers, body: (text ? JSON.parse(text) : null) as any };
+  };
+}
+
+export async function invite(organizationId: string, email: string, role: Role) {
+  const { token, tokenHash, expiresAt } = newInvitationToken();
+  await ownerDb.insert(schema.invitation).values({ organizationId, email, role, tokenHash, expiresAt });
+  return token;
+}
+
+export async function signIn(email: string, password = PASSWORD) {
+  const res = await client()("POST", "/api/auth/sign-in/email", { email, password });
+  return {
+    status: res.status,
+    cookie: res.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; "),
+  };
+}
+
+export async function join(organizationId: string, role: Role, name = "Test Person") {
+  const email = uniqueEmail();
+  const token = await invite(organizationId, email, role);
+  const accepted = await client()("POST", "/invitations/accept", { token, name, password: PASSWORD });
+  if (accepted.status !== 200) throw new Error(`Could not join: ${JSON.stringify(accepted.body)}`);
+  return { email, call: client((await signIn(email)).cookie, organizationId) };
+}
+
+export async function newOrganization(name = "Test Org") {
+  const id = randomUUID();
+  await ownerDb.insert(schema.organization).values({ id, name, slug: `org-${id}` });
+  return { id, name };
+}

@@ -1,0 +1,34 @@
+# https://app.palouse.ai. Secrets and setup are in docs/operations.md.
+app = "palouse-prod"
+primary_region = "sjc"
+
+[build]
+  dockerfile = "../../Dockerfile"
+
+[deploy]
+  # Updates the database before any new code runs. If it fails, the old version keeps running.
+  release_command = "node apps/server/src/migrate.ts"
+
+[env]
+  PALOUSE_BASE_URL = "https://app.palouse.ai"
+  PALOUSE_CLIENT_IP_HEADER = "fly-client-ip"
+  MAIL_FROM = "Palouse <notifications@palouse.ai>"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Stops when nobody is using it, to keep costs near nothing. The next visit starts it.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

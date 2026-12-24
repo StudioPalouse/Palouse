@@ -1,0 +1,31 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { serve } from "@hono/node-server";
+import { assertRestrictedRole, createDb } from "@palouse/db";
+import { createServer } from "./app.ts";
+import { createAuth } from "./auth.ts";
+import { config } from "./config.ts";
+
+const db = createDb(config.databaseUrl);
+await assertRestrictedRole(db);
+
+const webRoot = fileURLToPath(new URL("../../web/dist", import.meta.url));
+const app = createServer({
+  db,
+  auth: createAuth(db, config),
+  config,
+  ...(existsSync(webRoot) ? { webRoot } : {}),
+});
+const server = serve({ fetch: app.fetch, port: config.port }, () =>
+  console.log(`Palouse is running at ${config.baseUrl}`),
+);
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    server.close(async () => {
+      await db.close();
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 5_000).unref();
+  });
+}

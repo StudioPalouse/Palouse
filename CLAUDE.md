@@ -4,7 +4,7 @@ Control plane for apps built with AI builders and low-code tools. Read [SPEC.md]
 
 ## Status
 
-Milestone 0. No product code until the spec and design pull request is merged. No code in `/ee` until its license is approved.
+Milestone 1. The spec and designs are approved. No code in `/ee` until its license is approved.
 
 ## Rules that must not break
 
@@ -19,9 +19,21 @@ Milestone 0. No product code until the spec and design pull request is merged. N
 - Do not bundle `semgrep-rules` or `opengrep-rules`. Their license restricts commercial hosting. Write our own rules.
 - Fixture credentials are fake. Fixtures are never deployed.
 
+## Commands
+
+- `pnpm dev`: database, server and web app at http://localhost:3101
+- `pnpm lint`, `pnpm typecheck`, `pnpm test` (needs `docker compose up -d db`)
+- `pnpm e2e`: builds the real container and tests it on desktop and phone sizes
+- `pnpm db:generate`: new migration after changing `packages/db/src/schema.ts`. A new tenant table also needs row-level security and grants, as in `0001_row_level_security.sql`
+- `pnpm tokens`: rebuild CSS after changing `design/tokens.json`
+
+Hosting is in [docs/operations.md](docs/operations.md).
+
 ## Conventions
 
 - TypeScript strict, pnpm workspaces. Zod schemas in `packages/schemas` are the source for API, CLI and MCP types.
+- Node runs the server's TypeScript directly: use `.ts` in imports, and no enums or parameter properties.
+- Database queries run inside `inTenant(ctx, ...)`, and also filter on `organizationId`.
 - UI values come from `design/tokens.json`. No hardcoded colors or spacing. See [docs/design-system.md](docs/design-system.md).
 - Glass is for floating layers only. Tables, code and findings sit on solid surfaces.
 - Every review flow works on a phone from 360px wide. See the Phones section of the design system.

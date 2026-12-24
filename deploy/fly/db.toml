@@ -1,0 +1,24 @@
+# Self-managed Postgres, one app per environment. Has no public address: only
+# apps in our Fly organization can reach it. Pass the app name when deploying:
+#   fly deploy -c deploy/fly/db.toml -a palouse-test-db
+primary_region = "sjc"
+
+[build]
+  image = "postgres:17-alpine"
+
+[env]
+  POSTGRES_USER = "palouse"
+  POSTGRES_DB = "palouse"
+  PGDATA = "/var/lib/postgresql/data/pgdata"
+
+[processes]
+  # Sized for a 256MB machine.
+  app = "postgres -c shared_buffers=48MB -c effective_cache_size=128MB -c work_mem=2MB -c maintenance_work_mem=16MB -c max_connections=25"
+
+[mounts]
+  source = "pg_data"
+  destination = "/var/lib/postgresql/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

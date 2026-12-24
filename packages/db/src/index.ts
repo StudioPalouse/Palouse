@@ -1,0 +1,46 @@
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import * as schema from "./schema.ts";
+
+export { schema };
+
+export function createDb(url: string, max = 10) {
+  const client = postgres(url, { max, onnotice: () => {} });
+  return Object.assign(drizzle(client, { schema }), { close: () => client.end() });
+}
+export type Db = ReturnType<typeof createDb>;
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * What a transaction may see. Row-level security reads these settings, so a
+ * query that forgets its organization filter still can't cross tenants.
+ * userId and invitationHash only allow reading a person's own memberships and
+ * the one invitation they hold the link for.
+ */
+export type Scope = { organizationId?: string; userId?: string; invitationHash?: string };
+
+export async function setScope(tx: Tx, scope: Scope) {
+  await tx.execute(sql`select
+    set_config('app.organization_id', ${scope.organizationId ?? ""}, true),
+    set_config('app.user_id', ${scope.userId ?? ""}, true),
+    set_config('app.invitation_hash', ${scope.invitationHash ?? ""}, true)`);
+}
+
+export function withScope<T>(db: Db, scope: Scope, run: (tx: Tx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await setScope(tx, scope);
+    return run(tx);
+  });
+}
+
+/** Refuse to run as a login that row-level security doesn't apply to. */
+export async function assertRestrictedRole(db: Db) {
+  const [row] = await db.execute<{ unsafe: boolean }>(sql`
+    select r.rolsuper or r.rolbypassrls or exists (
+      select 1 from pg_tables t where t.schemaname = 'public' and pg_has_role(current_user, t.tableowner, 'member')
+    ) as unsafe from pg_roles r where r.rolname = current_user`);
+  if (row?.unsafe !== false) {
+    throw new Error("DATABASE_URL must use the restricted app login, not the database owner. See .env.example.");
+  }
+}

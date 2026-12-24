@@ -1,16 +1,41 @@
 # Palouse
 
-Palouse helps IT and security teams keep track of, check and approve the apps their company builds with AI app builders, coding agents and low-code tools. It also gives those builders and their agents one place to get the company's design system, building standards and security rules.
+A control plane for the apps your company builds with AI app builders, coding agents and low-code tools. IT and security teams use it to see what exists, scan it and decide what can be released. Builders and their agents use it to learn how your company builds before they start.
 
-**Status:** planning. There is nothing to install yet.
+**Status:** early development. Today you can register apps, invite people with roles, and see a tamper-evident activity log. Scanning comes next. See [the milestones](docs/milestones.md) and [the specification](SPEC.md).
 
-- [SPEC.md](SPEC.md): what we're building and how
-- [docs/milestones.md](docs/milestones.md): the order we're building it in
-- [docs/design-system.md](docs/design-system.md): how it looks
-- [Project board](https://github.com/orgs/StudioPalouse/projects/5)
+## Quickstart
+
+You need Docker.
+
+```bash
+git clone https://github.com/StudioPalouse/palouse.git
+cd palouse
+docker compose up
+```
+
+Find the invitation link in the output, open it, and create your account. Palouse runs at http://localhost:3100, on your machine only.
+
+Before other people can reach it, copy `.env.example` to `.env` and set:
+
+- `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` and `BETTER_AUTH_SECRET` to long random values from `openssl rand -hex 32`. Set the database passwords before the first start
+- `PALOUSE_BASE_URL` to the `https://` address people will use, and `PALOUSE_ADMIN_EMAIL` to yours
+- `PALOUSE_CLIENT_IP_HEADER` to the header your reverse proxy puts the visitor's address in
+- `RESEND_API_KEY` to send email. Without it, you pass invitation links on yourself
+
+## Development
+
+Node 24 or later, pnpm and Docker.
+
+```bash
+pnpm install
+pnpm dev         # starts the database, server and web app at http://localhost:3101
+pnpm test        # needs the database: docker compose up -d db
+pnpm e2e         # builds the container and tests it in a browser
+```
 
 ## License
 
-Copyright (C) 2026 Studio Palouse.
-
 Everything outside `/ee` is licensed under [AGPL-3.0](LICENSE). `/ee` will hold commercial features under a [separate license](ee/LICENSE), which is still a draft.
+
+Copyright Studio Palouse.

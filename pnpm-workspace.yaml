@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - packages/*
+# Wait a day before taking a new release, so a compromised one has time to be caught.
+minimumReleaseAge: 1440
+# esbuild ships its binary as a dependency, so its install script isn't needed.
+allowBuilds:
+  esbuild: false

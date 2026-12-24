@@ -1,0 +1,28 @@
+{
+  "name": "palouse",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.25.1",
+  "scripts": {
+    "dev": "docker compose up -d db && pnpm db:migrate && pnpm --parallel dev",
+    "db:migrate": "pnpm --filter @palouse/server db:migrate",
+    "db:generate": "pnpm --filter @palouse/db generate",
+    "tokens": "node packages/ui/src/build-tokens.ts",
+    "lint": "biome check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "scripts/e2e.sh",
+    "build": "pnpm --filter @palouse/web build"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "^24.0.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
