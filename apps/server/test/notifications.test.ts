@@ -1,6 +1,6 @@
 import { deleteExpired } from "@palouse/core";
 import { schema } from "@palouse/db";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { type Client, client, db, join, newOrganization, ownerDb, PASSWORD, uniqueEmail } from "./helpers.ts";
 
@@ -8,6 +8,7 @@ let admin: Client;
 let member: Client;
 let memberId: string;
 let personId: string;
+let userId: string;
 beforeAll(async () => {
   const { id } = await newOrganization("News");
   admin = (await join(id, "admin")).call;
@@ -15,6 +16,7 @@ beforeAll(async () => {
   const me = (await member("GET", "/me")).body.user;
   const [m] = await ownerDb.select().from(schema.member).where(eq(schema.member.userId, me.id));
   const [p] = await ownerDb.select().from(schema.person).where(eq(schema.person.userId, me.id));
+  userId = me.id;
   memberId = m?.id ?? "";
   personId = p?.id ?? "";
 });
@@ -34,7 +36,10 @@ describe("notifications", () => {
 
   it("tell someone their role changed, and an admin that their invitation was accepted", async () => {
     expect((await admin("PATCH", `/members/${memberId}`, { role: "reviewer" })).status).toBe(204);
-    const [news] = await ownerDb.select().from(schema.notification).where(eq(schema.notification.type, "role_changed"));
+    const [news] = await ownerDb
+      .select()
+      .from(schema.notification)
+      .where(and(eq(schema.notification.userId, userId), eq(schema.notification.type, "role_changed")));
     expect(news?.detail).toBe("reviewer");
     await admin("PATCH", `/members/${memberId}`, { role: "member" });
 
