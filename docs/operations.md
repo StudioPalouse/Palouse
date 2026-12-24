@@ -31,7 +31,7 @@ Check with `fly certs check test.palouse.ai -a palouse-test`.
 | Database | `POSTGRES_PASSWORD`                       | The database owner                                                                                            |
 | Release | `MIGRATION_DATABASE_URL` | Owner login. Only this app holds it, and it has no machine except during a deploy |
 | App, release | `DATABASE_URL` | Restricted login `palouse_app`. The release step creates it with this password |
-| App      | `BETTER_AUTH_SECRET`                      | Changing it signs everyone out                                                                                |
+| App      | `BETTER_AUTH_SECRET`                      | Changing it signs everyone out and breaks everyone's two-step sign-in. See [Two-step sign-in](#two-step-sign-in) |
 | App, release | `RESEND_API_KEY` | A key for this environment only, limited to sending from `palouse.ai`. The server won't start without it |
 | App      | `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | Reads private repos. See [GitHub](#github). Without them, only public repos work |
 | Release | `PALOUSE_ORG_NAME`, `PALOUSE_ADMIN_EMAIL` | Used once, to create the organization and invite its first admin |
@@ -80,7 +80,23 @@ fly ssh console -a palouse-test-db -C "psql -U palouse palouse -c 'select at, ty
 
 After 10 wrong passwords in 15 minutes, an account can't sign in until the 15 minutes are up. To let someone in sooner, run `truncate attempt`, which starts every count again.
 
-To end all of one person's sessions, run `delete from session where user_id = '...'`. Changing `BETTER_AUTH_SECRET` signs everyone out.
+To end all of one person's sessions, run `delete from session where user_id = '...'`. Changing `BETTER_AUTH_SECRET` signs everyone out, but see the next section first.
+
+## Two-step sign-in
+
+Admins and reviewers can't use an organization until they set it up. Members can choose to. Changing members, invitations, GitHub connections or two-step sign-in itself needs a sign-in or a code from the last 15 minutes.
+
+Someone who loses their phone can sign in with a backup code, then choose **Use a different phone** on their account page. If they lost the codes too, another admin can reset them from the members page. When there's no other admin, or the person belongs to several organizations, check who's asking some other way than email, then use the owner login:
+
+```sql
+begin;
+delete from two_factor where user_id = (select id from "user" where email = 'person@example.com');
+delete from session where user_id = (select id from "user" where email = 'person@example.com');
+update "user" set two_factor_enabled = false where email = 'person@example.com';
+commit;
+```
+
+`BETTER_AUTH_SECRET` encrypts the authenticator secrets, so after changing it nobody's codes work. Run the same three statements without the `where` parts so that everyone sets it up again.
 
 ## Useful commands
 

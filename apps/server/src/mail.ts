@@ -27,8 +27,15 @@ const color = tokens.color.light;
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** A short message with one button. */
-export function actionEmail(opts: { to: string; subject: string; intro: string; action: string; url: string }): Mail {
-  const outro = "If you weren't expecting this, you can ignore it.";
+export function actionEmail(opts: {
+  to: string;
+  subject: string;
+  intro: string;
+  action: string;
+  url: string;
+  outro?: string;
+}): Mail {
+  const outro = opts.outro ?? "If you weren't expecting this, you can ignore it.";
   const p = `font-size:15px;line-height:22px;color:${color.ink.$value.hex}`;
   return {
     to: opts.to,
@@ -50,6 +57,16 @@ export const invitationEmail = (opts: { to: string; organization: string; invite
     intro: `${opts.invitedBy ? `${opts.invitedBy} invited you` : "You're invited"} to join ${opts.organization} on Palouse. The link works for 7 days.`,
     action: "Accept invitation",
     url: opts.url,
+  });
+
+export const twoStepOffEmail = (opts: { to: string; by?: string; baseUrl: string }) =>
+  actionEmail({
+    to: opts.to,
+    subject: "Two-step sign-in was turned off for your Palouse account",
+    intro: `${opts.by ? `${opts.by} turned` : "You turned"} off two-step sign-in for your account. You can set it up again with a new phone when you next sign in.`,
+    action: "Open Palouse",
+    url: opts.baseUrl,
+    outro: "If you didn't expect this, reset your password now and tell your admin.",
   });
 
 /** The token goes after #, so browsers never send it to a server or put it in a log. */

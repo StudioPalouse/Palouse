@@ -153,6 +153,10 @@ describe("sessions and passwords", () => {
     expect((await post("reset-password", reset)).status).toBe(200);
     expect((await post("reset-password", reset)).status).toBe(400);
     expect((await signIn(email, "a brand new password")).status).toBe(200);
+    // Reading someone's email isn't enough to get past the second step.
+    await ownerDb.update(schema.user).set({ twoFactorEnabled: true }).where(eq(schema.user.email, email));
+    const next = await anyone("POST", "/api/auth/sign-in/email", { email, password: "a brand new password" });
+    expect(next.body).toEqual({ ok: true, twoStep: true });
   });
 });
 
@@ -193,7 +197,7 @@ describe("invitations", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const own = await newOrganization("Mail");
     const admin = await join(own.id, "admin");
-    const { cookie } = await signIn(admin.email);
+    const { cookie } = admin;
     const failing = { ...config, resendApiKey: "k" };
     const server = createServer({ db, auth, config: failing, github: createGitHub(github.config) });
     vi.stubGlobal("fetch", async () => new Response("no", { status: 429 }));

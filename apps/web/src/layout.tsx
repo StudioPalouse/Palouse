@@ -3,6 +3,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { currentOrg, queries } from "./api.ts";
+import { ConfirmCode } from "./pages/two-step.tsx";
 
 export function useMe() {
   const { data } = useSuspenseQuery(queries.me);
@@ -54,6 +55,7 @@ export function Shell() {
         <main id="main" className="flex min-w-0 flex-1 flex-col gap-4">
           <Outlet />
         </main>
+        <ConfirmCode />
       </div>
       <nav
         aria-label="Main"

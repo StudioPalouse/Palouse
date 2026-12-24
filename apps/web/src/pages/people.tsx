@@ -34,6 +34,7 @@ export function Members() {
                 {m.isYou && <span className="muted font-normal"> (you)</span>}
               </div>
               <div className="small muted [overflow-wrap:anywhere]">{m.email}</div>
+              {isAdmin && !m.twoStep && <div className="small muted">Two-step sign-in is off</div>}
             </div>
             {isAdmin && !m.isYou ? (
               <MemberActions member={m} busy={change.isPending} run={change.mutate} />
@@ -56,8 +57,8 @@ function MemberActions({
   busy: boolean;
   run: (fn: () => Promise<unknown>) => void;
 }) {
-  const [confirming, setConfirming] = useState(false);
-  if (confirming) {
+  const [confirming, setConfirming] = useState<"remove" | "two-step" | null>(null);
+  if (confirming === "remove") {
     return (
       <div className="flex flex-wrap items-center gap-2">
         <span>Remove {member.name}?</span>
@@ -69,14 +70,38 @@ function MemberActions({
         >
           Remove
         </button>
-        <button type="button" className="btn" onClick={() => setConfirming(false)}>
+        <button type="button" className="btn" onClick={() => setConfirming(null)}>
           Keep
         </button>
       </div>
     );
   }
+  if (confirming === "two-step") {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="flex-[1_1_220px]">
+          Did {member.name} lose their phone? Check with them in person or by phone first. This signs them out, and they
+          set up two-step sign-in again.
+        </span>
+        <button
+          type="button"
+          className="btn danger"
+          disabled={busy}
+          onClick={() => {
+            setConfirming(null);
+            run(() => api.resetTwoStep(member.id));
+          }}
+        >
+          Reset
+        </button>
+        <button type="button" className="btn" onClick={() => setConfirming(null)}>
+          Cancel
+        </button>
+      </div>
+    );
+  }
   return (
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-2">
       <select
         className="input w-auto"
         aria-label={`Role for ${member.name}`}
@@ -89,9 +114,24 @@ function MemberActions({
       >
         {roleOptions}
       </select>
-      <button type="button" className="btn" aria-label={`Remove ${member.name}`} onClick={() => setConfirming(true)}>
+      <button
+        type="button"
+        className="btn"
+        aria-label={`Remove ${member.name}`}
+        onClick={() => setConfirming("remove")}
+      >
         Remove
       </button>
+      {member.twoStep && (
+        <button
+          type="button"
+          className="btn"
+          aria-label={`Reset two-step sign-in for ${member.name}`}
+          onClick={() => setConfirming("two-step")}
+        >
+          Reset two-step
+        </button>
+      )}
     </div>
   );
 }

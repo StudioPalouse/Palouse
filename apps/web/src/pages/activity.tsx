@@ -20,6 +20,7 @@ const ACTIONS: Record<string, string> = {
   "member.joined": "joined as",
   "member.role_changed": "changed the role of",
   "member.removed": "removed",
+  "member.two_step_reset": "turned off two-step sign-in for",
   "invitation.revoked": "canceled the invitation for",
 };
 const FIELDS: Record<string, string> = {

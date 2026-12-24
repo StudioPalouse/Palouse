@@ -2,7 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { newInvitationToken } from "@palouse/core";
 import { createDb, schema } from "@palouse/db";
 import { createGitHub } from "@palouse/ingest";
-import type { Role } from "@palouse/schemas";
+import { needsTwoStep, type Role } from "@palouse/schemas";
+import { eq } from "drizzle-orm";
 import { createServer } from "../src/app.ts";
 import { createAuth } from "../src/auth.ts";
 import { config } from "../src/config.ts";
@@ -60,7 +61,11 @@ export async function join(organizationId: string, role: Role, name = "Test Pers
   const token = await invite(organizationId, email, role);
   const accepted = await client()("POST", "/invitations/accept", { token, name, password: PASSWORD });
   if (accepted.status !== 200) throw new Error(`Could not join: ${JSON.stringify(accepted.body)}`);
-  return { email, call: client((await signIn(email)).cookie, organizationId) };
+  const { cookie } = await signIn(email);
+  // A shortcut to keep the tests quick. two-step.test.ts sets it up the real way.
+  if (needsTwoStep(role))
+    await ownerDb.update(schema.user).set({ twoFactorEnabled: true }).where(eq(schema.user.email, email));
+  return { email, cookie, call: client(cookie, organizationId) };
 }
 
 export async function newOrganization(name = "Test Org") {
