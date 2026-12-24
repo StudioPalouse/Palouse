@@ -23,6 +23,7 @@ export type Author = { name: string; email: string; commits: number; of: number 
 
 const MAX_FILE = 200_000;
 const MAX_FILES = 16;
+const MAX_NAMES = 3_000;
 const IGNORED = /(^|\/)(node_modules|vendor|dist|build|\.next|\.venv|venv|site-packages|fixtures|examples?|tests?)\//;
 const MANIFEST = /(^|\/)(package\.json|pyproject\.toml|requirements[\w.-]*\.txt)$/;
 /** Names only. A real .env is never read. */
@@ -247,12 +248,14 @@ export function detect(facts: RepoFacts): Detected {
     const shown = clean(path, 120);
     if (MANIFEST.test(path)) {
       for (const name of new Set(packagesIn(path, text))) {
-        if (name.length <= 100) e.packages.push({ name, path: shown });
+        if (e.packages.length >= MAX_NAMES) break;
+        // npm names can't hold hidden characters or spaces, so anything that does isn't a package.
+        if (name.length <= 100 && name === clean(name, 100)) e.packages.push({ name, path: shown });
       }
     } else if (ENV_EXAMPLE.test(path)) {
       for (const line of shortLines(text)) {
         const name = line.match(/^\s*(?:#\s*)?(?:export\s+)?([A-Z][A-Z0-9_]{1,79})\s*=/)?.[1];
-        if (name) e.settings.push({ name, path: shown });
+        if (name && e.settings.length < MAX_NAMES) e.settings.push({ name, path: shown });
       }
     }
   }

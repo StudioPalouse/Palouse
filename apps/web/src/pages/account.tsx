@@ -1,4 +1,6 @@
-import { SelectField } from "@palouse/ui";
+import { PASSWORD_MIN } from "@palouse/schemas";
+import { Alert, SelectField, TextField } from "@palouse/ui";
+import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { api, currentOrg, queryClient } from "../api.ts";
 import { ROLE_LABEL } from "../format.ts";
@@ -50,6 +52,42 @@ export function Account() {
           </SelectField>
         )}
       </section>
+      <ChangePassword />
     </>
+  );
+}
+
+function ChangePassword() {
+  const change = useMutation({
+    mutationFn: (form: FormData) => api.changePassword(String(form.get("current")), String(form.get("password"))),
+  });
+  return (
+    <section className="card flex max-w-[560px] flex-col gap-4 p-5">
+      <h2>Change your password</h2>
+      <form
+        className="flex flex-col items-start gap-4 *:w-full"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          change.mutate(new FormData(form), { onSuccess: () => form.reset() });
+        }}
+      >
+        <TextField label="Current password" name="current" type="password" autoComplete="current-password" required />
+        <TextField
+          label="New password"
+          name="password"
+          type="password"
+          autoComplete="new-password"
+          minLength={PASSWORD_MIN}
+          hint={`At least ${PASSWORD_MIN} characters. This signs you out everywhere else.`}
+          required
+        />
+        {change.error && <Alert>{change.error.message}</Alert>}
+        {change.isSuccess && <p role="status">Your password is changed, and you're signed out everywhere else.</p>}
+        <button type="submit" className="btn btn-primary" disabled={change.isPending}>
+          Change password
+        </button>
+      </form>
+    </section>
   );
 }

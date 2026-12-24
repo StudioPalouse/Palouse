@@ -10,7 +10,14 @@ function required(name: string): string {
 }
 
 const baseUrl = new URL(env.PALOUSE_BASE_URL || "http://localhost:3100").origin;
+/** Published in docker-compose.yml, so anyone could sign their own sessions with it. */
+const PUBLIC_SECRET = "local-only-secret-change-me-before-sharing";
 const authSecret = env.BETTER_AUTH_SECRET || (production ? "" : "dev-only-secret-dev-only-secret-dev-only");
+if (authSecret === PUBLIC_SECRET && !["localhost", "127.0.0.1"].includes(new URL(baseUrl).hostname)) {
+  throw new Error(
+    "Set BETTER_AUTH_SECRET before other people can reach Palouse. Make one with: openssl rand -base64 32",
+  );
+}
 if (authSecret.length < 32) throw new Error("Set BETTER_AUTH_SECRET to a random string of 32 characters or more");
 
 if (production && env.MIGRATION_DATABASE_URL) {

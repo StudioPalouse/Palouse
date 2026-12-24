@@ -70,6 +70,18 @@ After `PALOUSE_ADMIN_EMAIL` and `RESEND_API_KEY` are set on the release app, a d
 scripts/deploy.sh test
 ```
 
+## Looking into a stolen account
+
+`security_event` records sign-ins, password changes and refused requests, with the address they came from. Records are deleted after a year. The app can add to it but can't read or change it, so use the owner login:
+
+```bash
+fly ssh console -a palouse-test-db -C "psql -U palouse palouse -c 'select at, type, ok, email, user_id, ip, detail from security_event order by at desc limit 50'"
+```
+
+After 10 wrong passwords in 15 minutes, an account can't sign in until the 15 minutes are up. To let someone in sooner, run `truncate attempt`, which starts every count again.
+
+To end all of one person's sessions, run `delete from session where user_id = '...'`. Changing `BETTER_AUTH_SECRET` signs everyone out.
+
 ## Useful commands
 
 ```bash

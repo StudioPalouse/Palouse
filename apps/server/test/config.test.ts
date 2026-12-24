@@ -27,6 +27,13 @@ describe("account links", () => {
 });
 
 describe("the server", () => {
+  it("won't use the published secret at a real address", async () => {
+    vi.resetModules();
+    vi.stubEnv("BETTER_AUTH_SECRET", "local-only-secret-change-me-before-sharing");
+    vi.stubEnv("PALOUSE_BASE_URL", "https://palouse.example.com");
+    await expect(import("../src/config.ts")).rejects.toThrow(/BETTER_AUTH_SECRET/);
+  });
+
   it("won't start in production while it holds the owner's login", async () => {
     vi.resetModules();
     vi.stubEnv("NODE_ENV", "production");

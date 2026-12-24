@@ -6,6 +6,7 @@ import {
   date,
   foreignKey,
   index,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -80,6 +81,30 @@ export const verification = pgTable(
   (t) => [index().on(t.identifier)],
 );
 
+/** How many times something was tried lately, such as signing in as one person. The key is a hash. */
+export const attempt = pgTable("attempt", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  startedAt: at("started_at").notNull().defaultNow(),
+});
+
+/** Sign-ins and refusals, for looking into a stolen account. The app can only add to it. */
+export const securityEvent = pgTable(
+  "security_event",
+  {
+    id: id(),
+    at: at("at").notNull().defaultNow(),
+    type: text("type").notNull(),
+    ok: boolean("ok").notNull(),
+    userId: text("user_id"),
+    email: text("email"),
+    ip: text("ip"),
+    userAgent: text("user_agent"),
+    detail: text("detail"),
+  },
+  (t) => [index().on(t.at)],
+);
+
 export const organization = pgTable("organization", {
   id: id(),
   name: text("name").notNull(),
@@ -120,6 +145,8 @@ export const invitation = pgTable(
       .notNull()
       .default("pending"),
     tokenHash: text("token_hash").notNull().unique(),
+    /** Empty for the first admin's, which no person sent. */
+    invitedBy: text("invited_by"),
     expiresAt: at("expires_at").notNull(),
     createdAt: createdAt(),
   },

@@ -85,6 +85,8 @@ export const api = {
   signOut: () => call("POST", "/auth/sign-out", {}),
   requestReset: (email: string) => call("POST", "/auth/request-password-reset", { email }),
   resetPassword: (token: string, newPassword: string) => call("POST", "/auth/reset-password", { token, newPassword }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    call("POST", "/auth/change-password", { currentPassword, newPassword }),
   previewInvitation: (token: string) =>
     call<{ email: string; role: Role; organizationName: string; hasAccount: boolean }>(
       "POST",

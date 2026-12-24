@@ -4,7 +4,7 @@ import type { AuditCheck, AuditEvent } from "@palouse/schemas";
 import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { type Context, inTenant, requireRole } from "./context.ts";
 
-const { auditEvent } = schema;
+const { auditEvent, user } = schema;
 type Row = typeof auditEvent.$inferSelect;
 type Values = Record<string, unknown>;
 
@@ -71,8 +71,9 @@ export async function listAudit(ctx: Context, opts: { before?: number; limit?: n
   requireRole(ctx, "admin", "reviewer");
   const rows = await inTenant(ctx, (tx) =>
     tx
-      .select()
+      .select({ event: auditEvent, actorEmail: user.email })
       .from(auditEvent)
+      .leftJoin(user, eq(user.id, auditEvent.actorUserId))
       .where(
         and(
           eq(auditEvent.organizationId, ctx.organizationId),
@@ -82,7 +83,12 @@ export async function listAudit(ctx: Context, opts: { before?: number; limit?: n
       .orderBy(desc(auditEvent.seq))
       .limit(opts.limit ?? 50),
   );
-  return rows.map(({ organizationId, actorUserId, prevHash, hash, ...row }) => ({ ...row, at: row.at.toISOString() }));
+  // Two people can share a name, so the address says which one it was.
+  return rows.map(({ event: { organizationId, actorUserId, prevHash, hash, ...row }, actorEmail }) => ({
+    ...row,
+    actorEmail,
+    at: row.at.toISOString(),
+  }));
 }
 
 /**

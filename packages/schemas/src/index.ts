@@ -41,7 +41,14 @@ export const BUILDER_TOOLS = {
 export type BuilderTool = keyof typeof BUILDER_TOOLS;
 const builderTool = z.enum(Object.keys(BUILDER_TOOLS) as [BuilderTool, ...BuilderTool[]]);
 
-const name = z.string().trim().min(1, "Enter a name").max(120, "Use 120 characters or fewer");
+/** Control characters and marks that reorder text, which could make one name look like another. */
+const HIDDEN = /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/u;
+const name = z
+  .string()
+  .trim()
+  .min(1, "Enter a name")
+  .max(120, "Use 120 characters or fewer")
+  .refine((v) => !HIDDEN.test(v), "Remove the hidden characters from the name");
 const email = z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address"));
 
 /** Only http(s), and no embedded credentials: this value becomes a link. */
@@ -198,6 +205,8 @@ export type AuditEvent = {
   seq: number;
   at: string;
   actorName: string;
+  /** Missing when their account is gone. */
+  actorEmail: string | null;
   action: string;
   entityType: string;
   entityId: string;

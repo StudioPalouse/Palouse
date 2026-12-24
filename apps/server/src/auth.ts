@@ -1,8 +1,10 @@
+import { withinLimit } from "@palouse/core";
 import { type Db, schema } from "@palouse/db";
 import { PASSWORD_MIN } from "@palouse/schemas";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import type { config as Config } from "./config.ts";
+import { describeError, logError } from "./log.ts";
 import { actionEmail, sendMail } from "./mail.ts";
 
 /** Set by the server on every request, replacing anything the visitor sent. */
@@ -26,6 +28,8 @@ export function createAuth(db: Db, config: typeof Config) {
       minPasswordLength: PASSWORD_MIN,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, token }) => {
+        // Quietly, for the same reason: a refusal here would show that the account exists.
+        if (!(await withinLimit(db, `reset:${user.id}`, { max: 3, minutes: 60 }))) return;
         const mail = actionEmail({
           to: user.email,
           subject: "Reset your Palouse password",
@@ -34,9 +38,13 @@ export function createAuth(db: Db, config: typeof Config) {
           url: `${config.baseUrl}/reset-password#${token}`,
         });
         // Don't wait or report failure: either would show whether the account exists.
-        void sendMail(mail, config).catch((error) => console.error("[mail]", error));
+        void sendMail(mail, config).catch((error) => logError("mail", error));
       },
     },
+    // Signed in for a week at most, even if used every day.
+    session: { expiresIn: 7 * 86_400, disableSessionRefresh: true },
+    // So that reading the database isn't enough to use a reset link.
+    verification: { storeIdentifier: "hashed" },
     // Per address. An office often shares one, so leave room for several people at once.
     rateLimit: {
       enabled: config.rateLimit,
@@ -49,6 +57,18 @@ export function createAuth(db: Db, config: typeof Config) {
     },
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
     telemetry: { enabled: false },
+    logger: {
+      level: "error",
+      // Messages can hold a whole query and its values. The error itself is logged below.
+      log: (_level, message) =>
+        console.error(`[auth] ${message.split("\n")[0]?.replace(/^Failed query.*/, "Database error")}`),
+    },
+    onAPIError: {
+      onError: (error) => {
+        const status = (error as { statusCode?: number } | null)?.statusCode;
+        if (!status || status >= 500) console.error(`[auth] ${describeError(error)}`);
+      },
+    },
   });
 }
 export type Auth = ReturnType<typeof createAuth>;

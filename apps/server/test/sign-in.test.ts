@@ -20,7 +20,7 @@ describe("invite only", () => {
   it("has no open sign-up", async () => {
     const email = uniqueEmail();
     const res = await anyone("POST", "/api/auth/sign-up/email", { email, name: "X", password: PASSWORD });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(404);
     expect(await ownerDb.select().from(schema.user).where(eq(schema.user.email, email))).toEqual([]);
   });
 
@@ -103,7 +103,7 @@ describe("sign-in limits", () => {
           "x-forwarded-for": claimed,
           "x-palouse-client-ip": claimed,
         },
-        body: JSON.stringify({ email: "nobody@example.com", password: "guess guess guess" }),
+        body: JSON.stringify({ email: uniqueEmail(), password: "guess guess guess" }),
       });
       return res.status;
     };

@@ -39,7 +39,7 @@ export function SignIn() {
             {status === 401
               ? "That email and password don't match an account."
               : status === 429
-                ? "Too many tries. Wait a minute, then try again."
+                ? "Too many tries. Wait 15 minutes, then try again, or reset your password."
                 : signIn.error.message}
           </Alert>
         )}
