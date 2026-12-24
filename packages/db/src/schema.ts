@@ -31,6 +31,8 @@ export const user = pgTable("user", {
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
   twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
+  /** Set once, when the person puts two-step sign-in off or first turns it on. Nobody can put it off twice. */
+  twoStepSkipUntil: at("two_step_skip_until"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -127,6 +129,8 @@ export const organization = pgTable("organization", {
   id: id(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
+  /** Nobody can open it from then on. Everything in it is erased six months later. */
+  deletedAt: at("deleted_at"),
   createdAt: createdAt(),
 });
 

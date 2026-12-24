@@ -126,6 +126,9 @@ export type CreateTeamInput = z.infer<typeof createTeamInput>;
 
 export const createInvitationInput = z.strictObject({ email, role: z.enum(ROLES) });
 export type CreateInvitationInput = z.infer<typeof createInvitationInput>;
+export const updateOrganizationInput = z.strictObject({ name });
+/** Typing the name shows that they mean this organization. */
+export const deleteOrganizationInput = z.strictObject({ name: z.string().trim().max(200) });
 export const updateMemberInput = z.strictObject({ role: z.enum(ROLES) });
 
 export const invitationTokenInput = z.strictObject({ token: z.string().min(20).max(200) });
@@ -288,7 +291,24 @@ export type Invitation = { id: string; email: string; role: Role; expiresAt: str
 export type Organization = { id: string; name: string; slug: string; role: Role };
 /** Roles that can only be used with two-step sign-in. */
 export const needsTwoStep = (role: Role) => role !== "member";
-export type Me = { user: { id: string; name: string; email: string; twoStep: boolean }; organizations: Organization[] };
+/** How long someone who needs two-step sign-in can put it off, once. */
+export const TWO_STEP_SKIP_DAYS = 7;
+/** Deleted organizations are kept this long, in case it was a mistake. The erase function in the database uses it too. */
+export const KEEP_DELETED_MONTHS = 6;
+export type Me = {
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    twoStep: boolean;
+    /** When they can no longer go without it. Empty if they never put it off. */
+    twoStepSkipUntil: string | null;
+  };
+  organizations: Organization[];
+};
+/** Whether two-step sign-in has to be set up before this person can go on. */
+export const mustSetUpTwoStep = (role: Role, user: Me["user"]) =>
+  needsTwoStep(role) && !user.twoStep && !(user.twoStepSkipUntil && new Date(user.twoStepSkipUntil) > new Date());
 export type AuditEvent = {
   id: string;
   seq: number;

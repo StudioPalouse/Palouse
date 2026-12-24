@@ -129,7 +129,7 @@ function ChooseRepo({ onFound }: { onFound: (inspection: Inspection) => void }) 
   return (
     <>
       <form
-        className="card flex max-w-[760px] flex-col gap-5 p-5"
+        className="card marks-required flex max-w-[760px] flex-col gap-5 p-5"
         onSubmit={(e: FormEvent<HTMLFormElement>) => {
           e.preventDefault();
           const form = new FormData(e.currentTarget);

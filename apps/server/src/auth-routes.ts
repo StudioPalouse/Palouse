@@ -132,7 +132,10 @@ export async function handleAuth(
     if (now) {
       await core.confirmSession(db, now.session.id);
       // The others were opened with only a password.
-      if (turnedOn) await core.endOtherSessions(db, { id: now.session.id, userId: now.user.id });
+      if (turnedOn) {
+        await core.endOtherSessions(db, { id: now.session.id, userId: now.user.id });
+        await core.endTwoStepSkip(db, now.user.id);
+      }
     }
   }
   if (response.ok && current && type === "two_step_off") {

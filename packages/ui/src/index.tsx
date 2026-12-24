@@ -100,12 +100,13 @@ export function Horizon() {
   );
 }
 
-type FieldProps = { label: string; hint?: ReactNode; error?: string | undefined };
+type FieldProps = { label: string; required?: boolean | undefined; hint?: ReactNode; error?: string | undefined };
 /** A label, its control and what's wrong with it, tied together for screen readers. */
 function Field({
   label,
   hint,
   error,
+  required,
   children,
 }: FieldProps & {
   children: (props: { id: string; "aria-describedby": string | undefined; "aria-invalid": boolean }) => ReactNode;
@@ -114,7 +115,9 @@ function Field({
   const note = error ?? hint;
   return (
     <div className="field">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id} data-required={required || undefined}>
+        {label}
+      </label>
       {children({ id, "aria-describedby": note ? `${id}-note` : undefined, "aria-invalid": !!error })}
       {note && (
         <p id={`${id}-note`} className={`small font-normal ${error ? "danger" : "muted"}`}>
@@ -124,17 +127,36 @@ function Field({
     </div>
   );
 }
-export function TextField({ label, hint, error, ...rest }: FieldProps & InputHTMLAttributes<HTMLInputElement>) {
+/** Put this first in a form where only some fields are required, inside an element with the class "marks-required". */
+export const RequiredNote = () => (
+  <p className="small muted" data-required="">
+    You need to fill in the fields marked
+  </p>
+);
+
+export function TextField({
+  label,
+  hint,
+  error,
+  required,
+  ...rest
+}: FieldProps & InputHTMLAttributes<HTMLInputElement>) {
   return (
-    <Field label={label} hint={hint} error={error}>
-      {(props) => <input className="input" {...rest} {...props} />}
+    <Field label={label} hint={hint} error={error} required={required}>
+      {(props) => <input className="input" required={required} {...rest} {...props} />}
     </Field>
   );
 }
-export function SelectField({ label, hint, error, ...rest }: FieldProps & SelectHTMLAttributes<HTMLSelectElement>) {
+export function SelectField({
+  label,
+  hint,
+  error,
+  required,
+  ...rest
+}: FieldProps & SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <Field label={label} hint={hint} error={error}>
-      {(props) => <select className="input" {...rest} {...props} />}
+    <Field label={label} hint={hint} error={error} required={required}>
+      {(props) => <select className="input" required={required} {...rest} {...props} />}
     </Field>
   );
 }

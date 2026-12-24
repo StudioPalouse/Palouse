@@ -17,6 +17,7 @@ Milestone 1. The spec and designs are approved. No code in `/ee` until its licen
 - **No MCP tools that approve, waive, or change policy, standards or design systems.**
 - **Closing an outside ticket never resolves a finding or approves a release.**
 - **Text from a repository is untrusted.** Show it as text, cap its size, and never store the value of a setting.
+- **The Security and AI policy pages must stay true.** If a change affects what they say, update `apps/web/src/pages/policies.tsx` in the same pull request.
 - **The systems list belongs to the customer's own tool.** Palouse keeps names and links to apps, not vendor or contract details.
 - Do not bundle `semgrep-rules` or `opengrep-rules`. Their license restricts commercial hosting. Write our own rules.
 - Fixture credentials are fake. Fixtures are never deployed.

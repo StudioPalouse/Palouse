@@ -1,10 +1,11 @@
-import { needsTwoStep } from "@palouse/schemas";
-import { Alert, TextField } from "@palouse/ui";
+import { type Me, mustSetUpTwoStep, needsTwoStep, TWO_STEP_SKIP_DAYS } from "@palouse/schemas";
+import { Alert, Icon, TextField } from "@palouse/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { encode } from "uqr";
-import { ApiError, api, onCodeNeeded, queries, queryClient } from "../api.ts";
+import { ApiError, api, currentOrg, onCodeNeeded, queries, queryClient } from "../api.ts";
+import { formatDay, formatMoment } from "../format.ts";
 import { Door, useMe } from "../layout.tsx";
 
 /** One field for a code from the app, with a way to use a backup code. */
@@ -150,6 +151,22 @@ function QrCode({ value }: { value: string }) {
   );
 }
 
+/** Made in the browser, so the codes aren't sent anywhere again. */
+function download(codes: string[]) {
+  const text = [
+    "Palouse backup codes",
+    `For ${location.host}, made ${formatMoment(new Date().toISOString())}`,
+    "Each code signs you in once if you lose your phone. Keep this file private.",
+    "",
+    ...codes,
+    "",
+  ].join("\r\n");
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  const link = Object.assign(document.createElement("a"), { href: url, download: "palouse-backup-codes.txt" });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 function BackupCodes({ codes }: { codes: string[] }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -163,13 +180,18 @@ function BackupCodes({ codes }: { codes: string[] }) {
           <li key={code}>{code}</li>
         ))}
       </ul>
-      <button
-        type="button"
-        className="btn"
-        onClick={() => navigator.clipboard.writeText(codes.join("\n")).then(() => setCopied(true))}
-      >
-        {copied ? "Copied" : "Copy codes"}
-      </button>
+      <div className="flex flex-wrap gap-2 *:flex-1">
+        <button type="button" className="btn" onClick={() => download(codes)}>
+          Download codes
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => navigator.clipboard.writeText(codes.join("\n")).then(() => setCopied(true))}
+        >
+          {copied ? "Copied" : "Copy codes"}
+        </button>
+      </div>
     </>
   );
 }
@@ -239,7 +261,68 @@ export function SetUpTwoStep() {
         hint="To check it's you"
         run={async (password) => setSetup(await api.startTwoStep(password))}
       />
+      {me.data && <NotNow me={me.data} />}
     </Door>
+  );
+}
+
+/** A way past for now: once, for a few days. */
+function NotNow({ me }: { me: Me }) {
+  const navigate = useNavigate();
+  const skip = useMutation({
+    mutationFn: api.skipTwoStep,
+    onSuccess: async () => {
+      queryClient.clear();
+      await navigate({ to: "/" });
+    },
+  });
+  const org = me.organizations.find((o) => o.id === currentOrg.get()) ?? me.organizations[0];
+  if (!org) return null;
+  if (!mustSetUpTwoStep(org.role, me.user)) {
+    return (
+      <>
+        {needsTwoStep(org.role) && me.user.twoStepSkipUntil && (
+          <p className="small muted">
+            You put this off until {formatDay(me.user.twoStepSkipUntil)}. You need it before you can change who has
+            access.
+          </p>
+        )}
+        <Link to="/" className="btn">
+          Back to Palouse
+        </Link>
+      </>
+    );
+  }
+  if (me.user.twoStepSkipUntil) return <p className="small muted">You can only put this off once.</p>;
+  return (
+    <>
+      <button type="button" className="btn" disabled={skip.isPending} onClick={() => skip.mutate()}>
+        Skip for {TWO_STEP_SKIP_DAYS} days
+      </button>
+      <p className="small muted">
+        You can do this once. Until you set it up, you can't invite people, change roles or connect GitHub.
+      </p>
+      {skip.error && <Alert>{skip.error.message}</Alert>}
+    </>
+  );
+}
+
+/** On every page while someone is putting it off. */
+export function TwoStepReminder() {
+  const { user, org } = useMe();
+  if (user.twoStep || !needsTwoStep(org.role) || !user.twoStepSkipUntil) return null;
+  return (
+    <aside className="card flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3" aria-label="Two-step sign-in">
+      <span className="text-(--medium)">
+        <Icon name="warn" />
+      </span>
+      <p className="flex-[1_1_220px]">
+        Set up two-step sign-in by {formatDay(user.twoStepSkipUntil)}. After that you'll need it to open Palouse.
+      </p>
+      <Link to="/two-step" className="btn">
+        Set it up
+      </Link>
+    </aside>
   );
 }
 

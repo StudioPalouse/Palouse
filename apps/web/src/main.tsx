@@ -1,5 +1,5 @@
 import "./styles.css";
-import { needsTwoStep } from "@palouse/schemas";
+import { mustSetUpTwoStep } from "@palouse/schemas";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRoute,
@@ -21,7 +21,9 @@ import { EditApp, NewAppByHand } from "./pages/app-form.tsx";
 import { AppDetail, Apps } from "./pages/apps.tsx";
 import { AcceptInvitation, ForgotPassword, ResetPassword, SignIn } from "./pages/door.tsx";
 import { FindingDetail, Findings, ScanDetail } from "./pages/findings.tsx";
+import { Organization } from "./pages/organization.tsx";
 import { Members } from "./pages/people.tsx";
+import { AiPolicy, SecurityPolicy } from "./pages/policies.tsx";
 import { LinkRepo, NewApp } from "./pages/repo.tsx";
 import { Systems } from "./pages/systems.tsx";
 import { SetUpTwoStep } from "./pages/two-step.tsx";
@@ -41,7 +43,7 @@ const shell = createRoute({
     });
     const org = me.organizations.find((o) => o.id === currentOrg.get()) ?? me.organizations[0];
     if (!org) throw redirect({ to: "/no-organization" });
-    if (needsTwoStep(org.role) && !me.user.twoStep) throw redirect({ to: "/two-step" });
+    if (mustSetUpTwoStep(org.role, me.user)) throw redirect({ to: "/two-step" });
   },
 });
 const page = <P extends string>(path: P, component: () => React.ReactNode) =>
@@ -69,6 +71,9 @@ const router = createRouter({
       page("/members", Members),
       page("/activity", Activity),
       page("/account", Account),
+      page("/organization", Organization),
+      page("/security", SecurityPolicy),
+      page("/ai-policy", AiPolicy),
     ]),
   ]),
   defaultPreload: "intent",

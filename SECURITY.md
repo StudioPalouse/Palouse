@@ -12,4 +12,6 @@ Palouse is in early development. Only the latest commit on `main` gets fixes.
 
 ## How Palouse protects data
 
+Customers can read a plain-language summary and our AI policy in Palouse, under Organization settings. The text is in [policies.tsx](apps/web/src/pages/policies.tsx).
+
 [SPEC.md](SPEC.md) covers tenant isolation, the audit log and how scanned code is contained. [docs/scanner-isolation.md](docs/scanner-isolation.md) has the test results behind the scanner's design.
