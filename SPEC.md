@@ -102,11 +102,11 @@ Scanned code is untrusted and is never executed: no package installs, no build s
 | Root filesystem | Read-only, with tmpfs scratch space | Destroyed after the scan |
 | Privileges | Non-root, all capabilities dropped, `no-new-privileges`, CPU, memory and PID limits | Own microVM, non-root |
 | Between scans | The process exits after every job and the container restarts clean | New machine every time |
-| Network | None | Network policy that denies egress |
+| Network | None | Network policy that denies egress, and no network interface for the scanner |
 
 Self-hosted Palouse does not mount the Docker socket, because access to it is equivalent to root on the host. More scanner replicas give more parallel scans.
 
-**To prove in Milestone 1:** that a Fly network policy blocks all egress, DNS and private network included, while the worker can still push source and collect results. Fly documents that adding any egress rule makes egress deny-by-default, but shows no full-block example. If it cannot be proven, the scanner drops its own network before it reads any source, and hosted scanning does not launch until one of the two passes an automated escape test.
+**Hosted isolation, proven on Fly.io.** A Fly network policy blocks the internet and our private network, but leaves Fly's internal DNS, its API and a local socket open. So the scanner also gives up its own network and privileges before it reads any source. Both layers are required, and a scan fails if either can't be set up. The tests and results are in [docs/scanner-isolation.md](docs/scanner-isolation.md).
 
 **Vulnerability data.** Trivy and OSV-Scanner run offline against local databases. A separate `scanner-db` job, which has network access but never sees customer code, refreshes them daily. Every scan records the database version and age, and the UI warns when it is more than 7 days old.
 
@@ -397,7 +397,7 @@ There are deliberately no tools to approve, waive or change policy, standards or
 The same image runs in both places, and only configuration differs.
 
 - **Self-hosted:** `docker compose up` starts `postgres`, `server`, `worker`, `scanner` and `scanner-db`.
-- **Hosted:** Fly.io organization `palouse`, region `sjc`, following Patch. One app machine that stops when idle, one small self-managed Postgres machine, nightly backups that are test-restored, and scan machines that exist only while scanning. Test at `test.palouse.ai` and production at `app.palouse.ai`, by invitation only. See [docs/operations.md](docs/operations.md).
+- **Hosted:** Fly.io organization `palouse`, region `sjc`, following Patch. One app machine that stops when idle, one small self-managed Postgres machine, manual backups for now to keep costs down, and scan machines that exist only while scanning. Test at `test.palouse.ai` and production at `app.palouse.ai`, by invitation only. See [docs/operations.md](docs/operations.md).
 
 The worker runs inside the app machine at first, to save cost. The machine must not stop while jobs are active, and scheduled work needs something to wake it. Both are Milestone 6 acceptance criteria.
 

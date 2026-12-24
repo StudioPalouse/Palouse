@@ -8,7 +8,7 @@ Everything is in the Fly.io organization `palouse`, region `sjc`.
 | App      | `palouse-test`, stops when idle        | `palouse-prod`, stops when idle    |
 | Database | `palouse-test-db`, private, 1GB volume | `palouse-prod-db`, not created yet |
 
-Production has its address and certificate reserved but isn't deployed. Before it holds real data it needs nightly backups that are test-restored (Milestone 6).
+Production has its address and certificate reserved but isn't deployed. Backups are manual for now, to keep costs down. See [Backups](#backups).
 
 ## DNS
 
@@ -60,6 +60,25 @@ fly deploy . -c deploy/fly/test.toml --ha=false
 ```
 
 The release step updates the database first. If it fails, the old version keeps running.
+
+## Backups
+
+Take one before every deploy that changes the database, and on a regular schedule once real people use it. Anything since the last backup is lost if the volume fails.
+
+```bash
+umask 077 && mkdir -p ~/palouse-backups
+fly ssh console -q -a palouse-test-db -C "pg_dump -U palouse palouse" > ~/palouse-backups/palouse-test-$(date +%Y%m%d-%H%M%S).sql
+```
+
+A complete file ends with `PostgreSQL database dump complete`. To check that it restores, load it into an empty local database:
+
+```bash
+docker exec palouse-db-1 createdb -U palouse restore_check
+docker exec -i palouse-db-1 psql -v ON_ERROR_STOP=1 -qU palouse restore_check < ~/palouse-backups/FILE.sql
+docker exec palouse-db-1 dropdb -U palouse restore_check
+```
+
+These files hold customer data, so keep them on an encrypted disk and out of the repo.
 
 ## First admin
 
