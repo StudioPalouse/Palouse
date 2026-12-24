@@ -3,10 +3,12 @@ type Parts = { numbers: number[]; pre: string };
 
 function parts(version: string): Parts | null {
   // "v1.2.3", "1.2.3-beta.1", "1.2.3rc1" and "1.2.3+build" are all in use.
-  const found = /^v?(\d+(?:\.\d+)*)(.*)$/.exec(version.trim());
+  // They come from the scanned repo, so nothing here may get slow on a very long one.
+  const text = version.trim();
+  const found = /^v?(\d+(?:\.\d+)*)/.exec(text);
   if (!found?.[1]) return null;
-  const rest = (found[2] ?? "").replace(/\+.*$/, "");
-  return { numbers: found[1].split(".").map(Number), pre: rest };
+  const [pre = ""] = text.slice(found[0].length).split("+", 1);
+  return { numbers: found[1].split(".").map(Number), pre };
 }
 
 export function compareVersions(a: string, b: string): number {
