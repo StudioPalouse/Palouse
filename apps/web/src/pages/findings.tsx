@@ -1,0 +1,486 @@
+import {
+  type App,
+  type Finding,
+  type FindingCategory,
+  type ScanStatus,
+  type ScanSummary,
+  SEVERITIES,
+  type SeverityCounts,
+  TOOL_LABEL,
+} from "@palouse/schemas";
+import { Alert, Icon, type IconName, Severity, Status } from "@palouse/ui";
+import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { Link, useParams } from "@tanstack/react-router";
+import { useState } from "react";
+import { api, queries, queryClient } from "../api.ts";
+import { formatMoment, newest, plural } from "../format.ts";
+import { Back, PageHeader } from "../layout.tsx";
+
+const CATEGORY: Record<FindingCategory, string> = {
+  secrets: "Secret in the code",
+  dependencies: "Package with a known flaw",
+  code: "Unsafe code",
+  config: "Unsafe setting",
+};
+const CONFIDENCE = { high: "High", medium: "Medium", low: "Low, so check it first" };
+const FILTERS = { open: "Open", resolved: "Fixed" } as const;
+
+export const countsText = (counts: SeverityCounts) =>
+  SEVERITIES.filter((s) => counts[s])
+    .map((s) => `${counts[s]} ${s}`)
+    .join(", ");
+
+export function Findings() {
+  const [state, setState] = useState<keyof typeof FILTERS>("open");
+  const [search, setSearch] = useState("");
+  const { data: apps } = useSuspenseQuery(queries.apps);
+  const { data, error } = useQuery({ ...queries.findings(state), placeholderData: keepPreviousData });
+  const wanted = search.trim().toLowerCase();
+  const shown = data?.findings.filter((f) =>
+    [f.title, f.app.name, f.path, f.package?.name, f.severity, CATEGORY[f.category]]
+      .join(" ")
+      .toLowerCase()
+      .includes(wanted),
+  );
+  const mine = apps.filter((a) => a.canEdit && a.status !== "retired");
+  const unscanned = mine.filter((a) => a.status === "not_scanned").length;
+  const open = mine.reduce((sum, a) => sum + SEVERITIES.reduce((n, s) => n + (a.openFindings?.[s] ?? 0), 0), 0);
+  return (
+    <>
+      <PageHeader
+        title="Findings"
+        sub={[
+          open ? `${open} open.` : "Nothing open.",
+          unscanned && `${plural(unscanned, "app hasn't", "apps haven't")} been scanned.`,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <fieldset className="glass flex gap-0.5 rounded-[14px] p-1" aria-label="Show">
+          {(Object.keys(FILTERS) as (keyof typeof FILTERS)[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={state === key}
+              className={`min-h-9 cursor-pointer rounded-[10px] px-3 font-medium max-lg:min-h-11 ${state === key ? "bg-(--primary) text-(--onPrimary)" : ""}`}
+              onClick={() => setState(key)}
+            >
+              {FILTERS[key]}
+            </button>
+          ))}
+        </fieldset>
+        <input
+          type="search"
+          aria-label="Search findings"
+          placeholder="Search findings, apps, packages"
+          className="input sm:ml-auto sm:max-w-[280px]"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+      {error && <Alert>{error.message}</Alert>}
+      {data?.more && <p className="px-1">Showing the 1,000 most serious. Open an app to see all of its findings.</p>}
+      {shown &&
+        (shown.length ? (
+          <section className="card overflow-hidden" aria-label={`${FILTERS[state]} findings`}>
+            <FindingList findings={shown} showApp />
+          </section>
+        ) : (
+          <p className="card p-5">
+            {wanted
+              ? "No findings match that search."
+              : state === "resolved"
+                ? "Nothing fixed yet. When a scan stops finding a problem, it moves here."
+                : unscanned
+                  ? "Nothing open. Scan your other apps to check them too."
+                  : "Nothing open."}
+          </p>
+        ))}
+    </>
+  );
+}
+
+/** Flaws in one package are fixed by one update, so they're shown together. */
+function grouped(findings: Finding[]) {
+  const groups = new Map<string, Finding[]>();
+  for (const f of findings) {
+    const key = f.package ? [f.app.id, f.path, f.package.name, f.package.version].join("\n") : f.id;
+    groups.set(key, [...(groups.get(key) ?? []), f]);
+  }
+  return [...groups];
+}
+
+export function FindingList({ findings, showApp }: { findings: Finding[]; showApp?: boolean }) {
+  return (
+    <ul>
+      {grouped(findings).map(([key, all]) => {
+        const [first] = all as [Finding];
+        const place = [showApp && first.app.name, `${first.path}${first.line ? `:${first.line}` : ""}`];
+        const where = <span className="small muted [overflow-wrap:anywhere]">{place.filter(Boolean).join(", ")}</span>;
+        return (
+          <li key={key} className="border-b border-(--line) last:border-0">
+            {first.package ? (
+              <details>
+                <summary className="finding-row">
+                  <Severity level={first.severity} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="font-semibold [overflow-wrap:anywhere]">
+                      {first.package.name} {first.package.version} has {plural(all.length, "known flaw")}
+                    </span>
+                    <span>{advice(all)}</span>
+                    {where}
+                  </span>
+                </summary>
+                <ul className="flex flex-col gap-1 border-t border-(--line) bg-(--sunken) px-4 py-2">
+                  {all.map((f) => (
+                    <li key={f.id}>
+                      <Link to="/findings/$id" params={{ id: f.id }} className="flex min-h-11 items-center gap-3 py-1">
+                        <Severity level={f.severity} />
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{f.title}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : (
+              <Link to="/findings/$id" params={{ id: first.id }} className="finding-row">
+                <Severity level={first.severity} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="font-semibold [overflow-wrap:anywhere]">{first.title}</span>
+                  {where}
+                </span>
+              </Link>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+function advice(all: Finding[]) {
+  const fixes = all.flatMap((f) => (f.package?.fixedIn ? [f.package.fixedIn] : []));
+  if (!fixes.length) return "There's no fixed version yet. Consider another package.";
+  const update = `Update to ${newest(fixes)} or later`;
+  return fixes.length === all.length ? `${update}.` : `${update}. That fixes ${fixes.length} of ${all.length}.`;
+}
+
+export function FindingDetail() {
+  const { id } = useParams({ from: "/shell/findings/$id" });
+  const { data: f } = useSuspenseQuery(queries.finding(id));
+  const place = `${f.path}${f.line ? `:${f.line}` : ""}`;
+  return (
+    <>
+      <PageHeader
+        back={
+          <Back to="/apps/$id" params={{ id: f.app.id }}>
+            {f.app.name}
+          </Back>
+        }
+        title={f.title}
+        sub={CATEGORY[f.category]}
+      />
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <section className="card flex flex-col gap-3 p-5">
+            <div className="flex flex-wrap items-center gap-3">
+              <h2>What to do</h2>
+              <Severity level={f.severity} />
+              {f.state === "resolved" && <State icon="ok" tone="ok" label="Fixed" />}
+            </div>
+            <p className="max-w-[70ch] [overflow-wrap:anywhere]">{f.message}</p>
+            {f.link && (
+              <a href={f.link} target="_blank" rel="noreferrer" className="self-start">
+                Read more about this
+              </a>
+            )}
+          </section>
+          {f.snippet && (
+            <section className="card overflow-hidden">
+              <h2 className="px-4 py-3 font-mono text-[13px] [overflow-wrap:anywhere]">{place}</h2>
+              <Code snippet={f.snippet} line={f.line} />
+            </section>
+          )}
+        </div>
+        <aside className="flex flex-col gap-4">
+          <section className="card flex flex-col gap-3.5 p-5">
+            <h2>Details</h2>
+            <dl className="facts">
+              <dt>Where</dt>
+              <dd>
+                {f.sourceUrl ? (
+                  <a href={f.sourceUrl} target="_blank" rel="noreferrer">
+                    {place}
+                  </a>
+                ) : (
+                  place
+                )}
+              </dd>
+              {f.package && (
+                <>
+                  <dt>Package</dt>
+                  <dd>
+                    {f.package.name} {f.package.version}
+                  </dd>
+                  <dt>Fixed in</dt>
+                  <dd>{f.package.fixedIn ?? "No fix yet"}</dd>
+                  <dt>Also called</dt>
+                  <dd>{f.package.ids.join(", ")}</dd>
+                </>
+              )}
+              <dt>Confidence</dt>
+              <dd>{CONFIDENCE[f.confidence]}</dd>
+              <dt>Found by</dt>
+              <dd>{f.tools.map((t) => TOOL_LABEL[t] ?? t).join(", ")}</dd>
+              <dt>Rule</dt>
+              <dd className="font-mono text-[13px]">{f.ruleId}</dd>
+              <dt>First seen</dt>
+              <dd>{formatMoment(f.firstSeenAt)}</dd>
+              <dt>Last seen</dt>
+              <dd>{formatMoment(f.lastSeenAt)}</dd>
+            </dl>
+          </section>
+          <section className="card flex flex-col gap-2.5 p-5">
+            <h2>History</h2>
+            <ol className="flex flex-col gap-2.5">
+              {f.events.map((e) => (
+                <li key={`${e.scanId}${e.type}`}>
+                  <Link to="/scans/$id" params={{ id: e.scanId }}>
+                    {{ opened: "Found", resolved: "Fixed", reopened: "Came back" }[e.type]}
+                  </Link>
+                  <div className="small muted">
+                    {formatMoment(e.at)}
+                    {e.commit && `, commit ${e.commit.slice(0, 7)}`}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function Code({ snippet, line }: { snippet: { startLine: number; text: string }; line: number | null }) {
+  const lines = snippet.text.split("\n").map((text, i) => ({ text, n: snippet.startLine + i }));
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls sideways, so the keyboard has to reach it
+    <section className="code" aria-label="Code" tabIndex={0}>
+      <pre>
+        {lines.map(({ text, n }) => (
+          <span key={n} className={n === line ? "code-line code-hit" : "code-line"}>
+            <span className="code-number" aria-hidden="true">
+              {n}
+            </span>
+            {text || " "}
+            {"\n"}
+          </span>
+        ))}
+      </pre>
+    </section>
+  );
+}
+
+const State = ({ icon, tone, label }: { icon: IconName; tone: string; label: string }) => (
+  <span className={`pill pill-${tone}`}>
+    <Icon name={icon} size={14} />
+    {label}
+  </span>
+);
+const SCAN: Record<ScanStatus, [icon: IconName, tone: string, label: string]> = {
+  queued: ["wait", "muted", "Waiting"],
+  running: ["wait", "muted", "Scanning"],
+  done: ["ok", "ok", "Finished"],
+  failed: ["warn", "critical", "Failed"],
+};
+export function ScanState({ status }: { status: ScanStatus }) {
+  const [icon, tone, label] = SCAN[status];
+  return <State icon={icon} tone={tone} label={label} />;
+}
+
+export function useScan(id: string) {
+  return useMutation({
+    mutationFn: () => api.scan(id),
+    onSuccess: () => Promise.all(["apps", "scans"].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+  });
+}
+
+/** What a scan didn't check, so a short list of findings isn't taken for more than it is. */
+const Notes = ({ notes }: { notes: string[] }) =>
+  notes.map((n) => (
+    <p key={n} className="flex max-w-[70ch] gap-2">
+      <span className="pt-0.5 text-(--medium)">
+        <Icon name="warn" />
+      </span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{n}</span>
+    </p>
+  ));
+
+/** Where an app stands, in words, and what its last scan found. */
+export function ReleaseStatus({ app }: { app: App }) {
+  const last = app.lastScan;
+  const counts = app.openFindings && countsText(app.openFindings);
+  const text = {
+    retired: "This app is no longer in use. Its record and history stay here.",
+    not_scanned: app.source
+      ? `Palouse knows where this app's code is but hasn't scanned it yet.${app.canEdit ? " Press Scan to check it for leaked secrets, unsafe code and packages with known flaws." : ""}`
+      : "Palouse hasn't checked this app yet. It's registered by URL only, so nobody has looked at its source.",
+    scanning: "Palouse is scanning the code now. It usually takes a minute or two, and you can leave this page.",
+    scan_failed: last?.error ?? "The last scan failed, so nobody knows if this app is safe.",
+    needs_review: !app.canEdit
+      ? "The code was scanned. The app's owner, reviewers and admins can see what was found."
+      : counts
+        ? `Open findings: ${counts}. Start with the most serious.`
+        : "The scan found nothing. A person still has to review the app before it counts as approved.",
+    blocked: "",
+    approved: "",
+  }[app.status];
+  return (
+    <section className="card flex flex-col gap-3 p-5" aria-live="polite">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2>Release status</h2>
+        <Status status={app.status} />
+      </div>
+      <p className="max-w-[70ch]">{text}</p>
+      {app.status !== "retired" && last && <Notes notes={last.notes} />}
+      {app.status === "scan_failed" && counts && <p>Open findings: {counts}.</p>}
+      {last?.finishedAt && app.status !== "retired" && (
+        <p className="small muted">
+          Last scanned {formatMoment(last.finishedAt)}
+          {last.commit && `, ${last.branch} at ${last.commit.slice(0, 7)}`}
+        </p>
+      )}
+      {!app.source && app.status !== "retired" && app.canEdit && (
+        <Link to="/apps/$id/repo" params={{ id: app.id }} className="btn self-start">
+          Link its repo
+        </Link>
+      )}
+    </section>
+  );
+}
+
+export function AppFindings({ app }: { app: App }) {
+  // Part of the key, so a finished scan brings new results without a reload.
+  const at = app.lastScan?.finishedAt ?? "";
+  const findings = useQuery({ ...queries.findings("open", app.id, at), placeholderData: keepPreviousData });
+  const history = useQuery({ ...queries.scans(app.id, app.lastScan), placeholderData: keepPreviousData });
+  const error = findings.error ?? history.error;
+  if (error) return <Alert>{error.message}</Alert>;
+  if (!history.data?.length) return null;
+  return (
+    <>
+      {!!findings.data?.findings.length && (
+        <section className="card overflow-hidden" aria-labelledby="open-findings">
+          <h2 id="open-findings" className="border-b border-(--line) px-4 py-3">
+            Open findings
+          </h2>
+          {findings.data.more && <p className="px-4 pt-3">Showing the 1,000 most serious.</p>}
+          <FindingList findings={findings.data.findings} />
+        </section>
+      )}
+      <section className="card overflow-hidden" aria-labelledby="scans">
+        <h2 id="scans" className="border-b border-(--line) px-4 py-3">
+          Scans
+        </h2>
+        <ul>
+          {history.data.map((s) => (
+            <li key={s.id} className="border-b border-(--line) last:border-0">
+              <Link to="/scans/$id" params={{ id: s.id }} className="finding-row">
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="font-semibold">{formatMoment(s.createdAt)}</span>
+                  <span className="small muted">{scanLine(s)}</span>
+                </span>
+                <ScanState status={s.status} />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
+  );
+}
+const scanLine = (s: ScanSummary) =>
+  [
+    s.counts && `${s.counts.opened} new, ${s.counts.resolved} fixed`,
+    s.commit && `commit ${s.commit.slice(0, 7)}`,
+    s.requestedBy && `by ${s.requestedBy}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+export function ScanDetail() {
+  const { id } = useParams({ from: "/shell/scans/$id" });
+  const { data: s } = useSuspenseQuery({
+    ...queries.scan(id),
+    refetchInterval: (q) => (q.state.data?.finishedAt ? false : 3_000),
+  });
+  return (
+    <>
+      <PageHeader
+        back={
+          <Back to="/apps/$id" params={{ id: s.app.id }}>
+            {s.app.name}
+          </Back>
+        }
+        title={`Scan from ${formatMoment(s.createdAt)}`}
+        sub={s.requestedBy ? `Started by ${s.requestedBy}` : "Started by someone who has left"}
+      />
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="card flex flex-col gap-3 p-5" aria-live="polite">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2>Result</h2>
+            <ScanState status={s.status} />
+          </div>
+          <p className="max-w-[70ch]">
+            {s.error ??
+              (s.counts
+                ? `${s.counts.opened} new and ${s.counts.resolved} fixed. After this scan, the app had ${countsText(s.counts) || "no"} open findings.`
+                : "This usually takes a minute or two.")}
+          </p>
+          <Notes notes={s.notes} />
+          {s.runs.length > 0 && (
+            <ul>
+              {s.runs.map((r) => (
+                <li key={r.tool} className="flex items-center gap-3 border-t border-(--line) py-2.5 last:pb-0">
+                  <span className="min-w-0 flex-1">
+                    {TOOL_LABEL[r.tool] ?? r.tool} <span className="muted">{r.version}</span>
+                    {r.error && <span className="small danger block">{r.error}</span>}
+                  </span>
+                  <span className="muted tabular-nums">{(r.ms / 1000).toFixed(1)}s</span>
+                  <ScanState status={r.ok ? "done" : "failed"} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <aside className="card flex flex-col gap-3.5 p-5">
+          <h2>What was scanned</h2>
+          <dl className="facts">
+            <dt>Repo</dt>
+            <dd>
+              <a href={s.repo.url} target="_blank" rel="noreferrer">
+                {s.repo.fullName}
+              </a>
+            </dd>
+            {s.repo.folder && (
+              <>
+                <dt>Folder</dt>
+                <dd>{s.repo.folder}</dd>
+              </>
+            )}
+            <dt>Branch</dt>
+            <dd>{s.branch}</dd>
+            <dt>Commit</dt>
+            <dd className="font-mono text-[13px]">{s.commit?.slice(0, 12) ?? "Not read"}</dd>
+            <dt>Files</dt>
+            <dd>{s.files ?? "Not read"}</dd>
+            <dt>Known flaws as of</dt>
+            <dd>{s.vulnerabilityDataAt ? formatMoment(s.vulnerabilityDataAt) : "Not read"}</dd>
+          </dl>
+          <p className="small muted">Only the newest code is scanned. Secrets deleted in older commits aren't found.</p>
+        </aside>
+      </div>
+    </>
+  );
+}

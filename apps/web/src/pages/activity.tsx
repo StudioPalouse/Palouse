@@ -10,6 +10,8 @@ const ACTIONS: Record<string, string> = {
   "app.updated": "changed",
   "app.retired": "retired",
   "app.restored": "brought back",
+  "scan.requested": "started a scan of",
+  "scan.finished": "finished scanning",
   "system.renamed": "renamed a system to",
   "system.combined": "combined a system into",
   "connection.added": "connected",
@@ -97,6 +99,14 @@ function Entry({ event }: { event: AuditEvent }) {
           {label(field)}: {show(event.before?.[field])} to {show(event.after?.[field])}
         </p>
       ))}
+      {event.action === "scan.finished" && event.after && (
+        <p className="small [overflow-wrap:anywhere]">
+          {event.after.result === "failed"
+            ? `It failed. ${show(event.after.error ?? "Some checks didn't finish.")} `
+            : ""}
+          {"opened" in event.after && `${show(event.after.opened)} new, ${show(event.after.resolved)} fixed`}
+        </p>
+      )}
       <time className="small muted" dateTime={event.at}>
         {formatMoment(event.at)}
       </time>

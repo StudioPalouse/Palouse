@@ -86,7 +86,7 @@ export function createGitHub(config: GitHubConfig = {}) {
     const { token, accept, ...rest } = init;
     const res = await fetch(url, {
       ...rest,
-      signal: AbortSignal.timeout(TIMEOUT),
+      signal: rest.signal ?? AbortSignal.timeout(TIMEOUT),
       headers: {
         accept: accept ?? "application/vnd.github+json",
         "user-agent": "Palouse",
@@ -232,6 +232,52 @@ export function createGitHub(config: GitHubConfig = {}) {
         if (batch.length < 100 || repositories.length >= total_count) return { repositories, more: false };
       }
       return { repositories, more: true };
+    },
+
+    /**
+     * The newest code on a branch, packed by GitHub. Found by id, so a renamed repo still works.
+     * The caller has to read the stream or cancel it.
+     */
+    async archive(
+      target: { repoId: string; branch: string; folder: string; private: boolean },
+      installationId: string | null,
+      signal: AbortSignal,
+    ): Promise<{ commit: string; files: number; body: ReadableStream<Uint8Array> }> {
+      const token = installationId ? await installationToken(installationId) : undefined;
+      const gone = (message: string) => (error: unknown) => {
+        if (error instanceof GitHubError && error.reason === "not_found") throw new GitHubError("not_found", message);
+        throw error;
+      };
+      const repo = await json<ApiRepo>(`/repositories/${encodeURIComponent(target.repoId)}`, { token }).catch(
+        gone(
+          "Palouse can't see this app's repo anymore. Check that it still exists and that Palouse has access to it.",
+        ),
+      );
+      if (repo.private && !target.private) {
+        throw new GitHubError("not_found", "This repo is private now. An admin or reviewer has to link it again.");
+      }
+      const [owner = "", name = ""] = repo.full_name.split("/");
+      if (!OWNER.test(owner) || !REPO.test(name)) throw new GitHubError("not_found", "GitHub can't find that");
+      const base = `/repos/${owner}/${name}`;
+      const head = await json<{ sha: string; commit: { tree: { sha: string } } }>(
+        `${base}/commits/${encodeURIComponent(target.branch)}`,
+        { token },
+      ).catch(gone(`There's no branch called "${target.branch.slice(0, 100)}" anymore. Link the repo again.`));
+      if (!/^[0-9a-f]{6,64}$/.test(head.sha)) throw new GitHubError("unavailable", "GitHub sent something unexpected.");
+      // A repo can tell git to leave files out of downloads, so count what should be there.
+      const { tree, truncated } = await json<{
+        tree: { path: string; type: string; mode: string }[];
+        truncated?: boolean;
+      }>(`${base}/git/trees/${encodeURIComponent(head.commit.tree.sha)}?recursive=1`, { token });
+      if (truncated)
+        throw new GitHubError("unavailable", "The repo has too many files to scan. Link one folder of it.");
+      const files = tree.filter(
+        (f) =>
+          f.type === "blob" && f.mode.startsWith("100") && (!target.folder || f.path.startsWith(`${target.folder}/`)),
+      ).length;
+      const res = await request(`${api}${base}/tarball/${head.sha}`, { token, signal });
+      if (!res.body) throw new GitHubError("unavailable", "GitHub sent no code. Try again in a minute.");
+      return { commit: head.sha, files, body: res.body };
     },
 
     /** Reads a few text files at one commit. Nothing is cloned, unpacked or run. */

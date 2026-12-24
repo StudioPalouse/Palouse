@@ -1,11 +1,34 @@
 import { createPublicKey, createVerify, generateKeyPairSync } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { gzipSync } from "node:zlib";
 
 /**
  * A stand-in for the parts of GitHub that Palouse calls. The unit tests use it
  * in process, and the browser tests run it as a container (see scripts/e2e.yml).
  */
+/** A .tar.gz like GitHub's: everything inside one folder named after the commit. */
+export function tarball(files: Record<string, string>, top = "repo-c0ffee") {
+  const blocks = Object.entries(files).flatMap(([path, text]) => {
+    const body = Buffer.from(text);
+    const header = Buffer.alloc(512);
+    header.write(`${top}/${path}`, 0);
+    header.write("0000644\0", 100);
+    header.write(`${body.length.toString(8).padStart(11, "0")}\0`, 124);
+    header.write("        0", 148);
+    header.write("ustar\u000000", 257);
+    header.write(
+      `${header
+        .reduce((sum, b) => sum + b, 0)
+        .toString(8)
+        .padStart(6, "0")}\0 `,
+      148,
+    );
+    return [header, body, Buffer.alloc((512 - (body.length % 512)) % 512)];
+  });
+  return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
+}
+
 type Repo = {
   id: number;
   description?: string;
@@ -134,6 +157,11 @@ export async function startFakeGitHub(options: { port?: number; privateKey?: str
       const list = Object.entries(repos).filter(([name]) => name.startsWith(`${account}/`));
       return send(200, { total_count: list.length, repositories: list.map(([name, r]) => view(name, r)) });
     }
+    const byId = path.match(/^\/repositories\/(\d+)$/)?.[1];
+    if (byId) {
+      const [name = "", r] = Object.entries(repos).find(([, r]) => String(r.id) === byId) ?? [];
+      return !r || (r.private && account !== name.split("/")[0]) ? missing() : send(200, view(name, r));
+    }
     const [, api, owner = "", name = "", rest = ""] = path.match(/^(\/repos)?\/([^/]+)\/([^/]+)\/?(.*)$/) ?? [];
     const fullName = `${owner}/${name}`.toLowerCase();
     const repo = repos[fullName];
@@ -152,6 +180,10 @@ export async function startFakeGitHub(options: { port?: number; privateKey?: str
           author: c.login ? { login: c.login } : null,
         })),
       );
+    }
+    if (rest === "tarball/c0ffee") {
+      res.writeHead(200, { "content-type": "application/x-gzip" });
+      return res.end(tarball(repo.files));
     }
     if (rest === "commits/main") return send(200, { sha: "c0ffee", commit: { tree: { sha: "7ree" } } });
     if (rest === "git/trees/7ree") {

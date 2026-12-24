@@ -133,6 +133,11 @@ export const acceptInvitationInput = invitationTokenInput.extend({
   password: z.string().min(PASSWORD_MIN, `Use at least ${PASSWORD_MIN} characters`).max(128).optional(),
 });
 
+export const findingsQuery = z.strictObject({
+  appId: z.uuid().optional(),
+  state: z.enum(["open", "resolved"]).default("open"),
+});
+
 // What the API returns. Dates are ISO strings.
 export type PersonRef = { id: string; name: string };
 export type App = {
@@ -151,8 +156,71 @@ export type App = {
   systems: (PersonRef & { classification: Classification; evidence: string[] })[];
   source: AppSource | null;
   canEdit: boolean;
+  /** Only for people who can edit the app, because it says what's wrong with it. */
+  lastScan: ScanSummary | null;
+  openFindings: SeverityCounts | null;
   createdAt: string;
   updatedAt: string;
+};
+/** Ordered from most to least severe. */
+export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
+export type Severity = (typeof SEVERITIES)[number];
+export type SeverityCounts = Record<Severity, number>;
+export type ScanCounts = SeverityCounts & { opened: number; resolved: number };
+export type FindingCategory = "secrets" | "dependencies" | "code" | "config";
+export type Confidence = "high" | "medium" | "low";
+/** The scanners, by the names they go by. */
+export const TOOL_LABEL: Record<string, string> = {
+  gitleaks: "Gitleaks",
+  opengrep: "Opengrep",
+  trivy: "Trivy",
+  "osv-scanner": "OSV-Scanner",
+};
+export type ScanStatus = "queued" | "running" | "done" | "failed";
+export type ScanSummary = {
+  id: string;
+  status: ScanStatus;
+  /** Missing when the account is gone. */
+  requestedBy: string | null;
+  branch: string;
+  commit: string | null;
+  error: string | null;
+  /** What wasn't checked, and why. */
+  notes: string[];
+  counts: ScanCounts | null;
+  createdAt: string;
+  finishedAt: string | null;
+};
+export type Scan = ScanSummary & {
+  app: PersonRef;
+  repo: { fullName: string; url: string; folder: string };
+  files: number | null;
+  vulnerabilityDataAt: string | null;
+  runs: { tool: string; version: string; ok: boolean; ms: number; error: string | null }[];
+};
+export type Finding = {
+  id: string;
+  app: PersonRef;
+  category: FindingCategory;
+  severity: Severity;
+  confidence: Confidence;
+  title: string;
+  path: string;
+  line: number | null;
+  package: { name: string; version: string; fixedIn: string | null; ids: string[] } | null;
+  state: "open" | "resolved";
+  firstSeenAt: string;
+  lastSeenAt: string;
+};
+export type FindingDetail = Finding & {
+  ruleId: string;
+  message: string;
+  snippet: { startLine: number; text: string } | null;
+  link: string | null;
+  tools: string[];
+  /** Opens the line on GitHub, at the commit that was scanned. */
+  sourceUrl: string | null;
+  events: { type: "opened" | "resolved" | "reopened"; at: string; scanId: string; commit: string | null }[];
 };
 export type Found<T> = { value: T; evidence: string[] };
 /** What a repository's files say about the app. Suggestions until a person confirms them. */

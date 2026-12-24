@@ -5,12 +5,16 @@ import { Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
 import { CLASS_LABEL, formatDay, formatPlainDay, plural, TIER_LABEL } from "../format.ts";
-import { PageHeader } from "../layout.tsx";
+import { Back, PageHeader } from "../layout.tsx";
+import { AppFindings, countsText, ReleaseStatus, useScan } from "./findings.tsx";
 
 const FILTERS = { active: "In use", retired: "Retired" } as const;
 
 export function Apps() {
-  const { data: apps } = useSuspenseQuery(queries.apps);
+  const { data: apps } = useSuspenseQuery({
+    ...queries.apps,
+    refetchInterval: (q) => (q.state.data?.some((a) => a.status === "scanning") ? 5_000 : false),
+  });
   const [filter, setFilter] = useState<keyof typeof FILTERS>("active");
   const [search, setSearch] = useState("");
   const active = apps.filter((a) => a.status !== "retired");
@@ -126,6 +130,7 @@ function AppList({ apps }: { apps: App[] }) {
                 <td>{TIER_LABEL[a.riskTier]}</td>
                 <td>
                   <Status status={a.status} />
+                  {a.openFindings && <div className="small muted pt-1">{countsText(a.openFindings)}</div>}
                 </td>
               </tr>
             ))}
@@ -148,6 +153,9 @@ function AppList({ apps }: { apps: App[] }) {
               <span className="small muted">
                 {TIER_LABEL[a.riskTier]}, {sourceLabel(a)}
               </span>
+              {a.openFindings && countsText(a.openFindings) && (
+                <span className="small">Open findings: {countsText(a.openFindings)}</span>
+              )}
             </Link>
           </li>
         ))}
@@ -158,46 +166,48 @@ function AppList({ apps }: { apps: App[] }) {
 
 export function AppDetail() {
   const { id } = useParams({ from: "/shell/apps/$id" });
-  const { data: app } = useSuspenseQuery(queries.app(id));
+  const { data: app } = useSuspenseQuery({
+    ...queries.app(id),
+    refetchInterval: (q) => (q.state.data?.status === "scanning" ? 2_000 : false),
+  });
+  const scan = useScan(id);
   const retired = app.status === "retired";
+  const canScan = !!app.source && !retired;
   const retire = useMutation({
     mutationFn: () => api.updateApp(id, { retired: !retired }),
     onSuccess: () => queryClient.invalidateQueries(),
   });
   return (
     <>
-      <PageHeader back title={app.name} sub={app.description || "No description yet."}>
+      <PageHeader back={<Back to="/">Apps</Back>} title={app.name} sub={app.description || "No description yet."}>
         {app.canEdit && (
           <>
             <button type="button" className="btn" disabled={retire.isPending} onClick={() => retire.mutate()}>
               {retired ? "Bring back" : "Retire"}
             </button>
-            <Link to="/apps/$id/edit" params={{ id }} className="btn btn-primary">
+            <Link to="/apps/$id/edit" params={{ id }} className={canScan ? "btn" : "btn btn-primary"}>
               Edit
             </Link>
+            {canScan && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={scan.isPending || app.status === "scanning"}
+                onClick={() => scan.mutate()}
+              >
+                {app.status === "scanning" ? "Scanning" : app.lastScan ? "Scan again" : "Scan"}
+              </button>
+            )}
           </>
         )}
       </PageHeader>
       {retire.error && <Alert>{retire.error.message}</Alert>}
-      <div className="grid items-start gap-4 lg:grid-cols-[1fr_340px]">
-        <section className="card flex flex-col gap-3 p-5">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2>Release status</h2>
-            <Status status={app.status} />
-          </div>
-          <p className="max-w-[70ch]">
-            {retired
-              ? "This app is no longer in use. Its record and history stay here."
-              : app.source
-                ? "Palouse knows where this app's code is but hasn't scanned it yet. Scanning is coming soon."
-                : "Palouse hasn't checked this app yet. It's registered by URL only, so nobody has looked at its source."}
-          </p>
-          {!retired && !app.source && app.canEdit && (
-            <Link to="/apps/$id/repo" params={{ id }} className="btn self-start">
-              Link its repo
-            </Link>
-          )}
-        </section>
+      {scan.error && <Alert>{scan.error.message}</Alert>}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <ReleaseStatus app={app} />
+          {app.canEdit && <AppFindings app={app} />}
+        </div>
         <aside className="flex flex-col gap-4">
           <section className="card flex flex-col gap-3.5 p-5">
             <h2>About</h2>

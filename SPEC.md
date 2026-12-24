@@ -53,8 +53,7 @@ TypeScript end to end, with Postgres as the only stateful service. The one excep
 
 ```
 apps/
-  server/     Hono API, MCP endpoint, webhooks, serves the web build
-  worker/     job runner: ingest, scan orchestration, URL checks, webhook delivery
+  server/     Hono API, MCP endpoint, webhooks, serves the web build, and runs the jobs: scans, URL checks, webhook delivery
   web/        React app
   cli/        `palouse` CLI
 packages/
@@ -90,7 +89,7 @@ Core never imports from `/ee`. The server loads `/ee` through a registration int
 
 Scanned code is untrusted and is never executed: no package installs, no build steps, no lockfile resolution.
 
-1. The worker fetches source with a short-lived token and writes it to a job directory. Archive extraction rejects symlinks, absolute paths and `..`, and caps file count, file size and total size.
+1. The worker, part of the server, streams the source from GitHub to the scanner with a short-lived token. Archive extraction rejects symlinks, absolute paths and `..`, and caps file count, file size and total size.
 2. The scanner reads the source read-only and writes raw results to a separate output directory.
 3. The worker treats that output as hostile: size limits, schema validation, and escaping on display.
 4. The source is deleted when the job ends, whether or not it succeeded. A sweeper removes leftovers.
@@ -102,11 +101,11 @@ Scanned code is untrusted and is never executed: no package installs, no build s
 | Root filesystem | Read-only, with tmpfs scratch space | Destroyed after the scan |
 | Privileges | Non-root, all capabilities dropped, `no-new-privileges`, CPU, memory and PID limits | Own microVM, non-root |
 | Between scans | The process exits after every job and the container restarts clean | New machine every time |
-| Network | None | Network policy that denies egress |
+| Network | None | Network policy that denies egress, and no network interface for the scanner |
 
 Self-hosted Palouse does not mount the Docker socket, because access to it is equivalent to root on the host. More scanner replicas give more parallel scans.
 
-**To prove in Milestone 1:** that a Fly network policy blocks all egress, DNS and private network included, while the worker can still push source and collect results. Fly documents that adding any egress rule makes egress deny-by-default, but shows no full-block example. If it cannot be proven, the scanner drops its own network before it reads any source, and hosted scanning does not launch until one of the two passes an automated escape test.
+**Hosted isolation, proven on Fly.io.** A Fly network policy blocks the internet and our private network, but leaves Fly's internal DNS, its API and a local socket open. So the scanner also gives up its own network and privileges before it reads any source. Both layers are required, and a scan fails if either can't be set up. The tests and results are in [docs/scanner-isolation.md](docs/scanner-isolation.md).
 
 **Vulnerability data.** Trivy and OSV-Scanner run offline against local databases. A separate `scanner-db` job, which has network access but never sees customer code, refreshes them daily. Every scan records the database version and age, and the UI warns when it is more than 7 days old.
 
@@ -128,9 +127,9 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `repo_inspection` | What reading a repository found, kept for a day until someone confirms it. Only the person who asked can use it |
 | `app_source` | app, provider's repository id, name, branch, folder, commit, what was detected. Several apps can share a repository, and one place can't be registered twice |
 | `scan` | app, trigger, commit or upload digest, status, scanner versions, database versions, timings, error |
-| `scan_run` | scan, tool, status, duration, SARIF document |
+| `scan_run` | scan, tool, version, status, duration, error. The SARIF itself is read once and not kept: it is large, and could hold more of the customer's code than we need |
 | `finding` | app, fingerprint, rule, tool, severity, category, location, redacted snippet, first seen, last seen, state |
-| `finding_event` | finding, from state, to state, actor, reason |
+| `finding_event` | finding, scan, whether it opened, resolved or came back. Changes made by people add an actor and reason |
 | `waiver` | finding, reason, approved by, expires_at (required) |
 | `policy`, `policy_version` | name, YAML, content hash, author, published_at. Versions are immutable |
 | `policy_evaluation` | app, scan, policy version, outcome, results per check |
@@ -148,7 +147,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 
 **App status** is derived, never edited by hand: `not_scanned`, `scanning`, `blocked`, `needs_review`, `approved`, `scan_failed`, `retired`. A failed scan never counts as a pass.
 
-**Finding state:** `open`, `resolved`, `waived`, `false_positive`. A finding resolves itself only when the tool that reported it runs successfully and no longer reports it. It reopens if it returns.
+**Finding state:** `open`, `resolved`, `waived`, `false_positive`. A finding resolves itself only when the tool that reported it runs successfully, could read the file, and no longer reports it. If the repo keeps files out of the download, the scan fails. It reopens if it returns.
 
 **Fingerprints** come from the rule, the file path and the normalized code around the match, not the line number, so findings survive unrelated edits. The same secret found by two tools becomes one finding with two sources.
 
@@ -380,7 +379,7 @@ There are deliberately no tools to approve, waive or change policy, standards or
 | A repository written to mislead or slow the reader | Size and count limits, hidden characters removed, results are suggestions a person confirms |
 | Stolen Git credentials | GitHub App tokens are short-lived and minted per job. Stored secrets are encrypted with a key held outside the database |
 | Forged inbound webhooks | Signature check and replay protection |
-| A leaked secret is leaked again by Palouse | Redaction before storage, logs, events and MCP. Only a keyed hash is kept for matching |
+| A leaked secret is leaked again by Palouse | Taken out inside the scanner, before anything is stored, logged or sent. Findings are matched by rule, file and the code around the secret, never its value |
 | XSS from code snippets or SARIF | Rendered as text, never HTML. Strict content security policy |
 | Prompt injection through findings | Untrusted text marked, no approval tools in MCP, write scope opt-in |
 | A tampered standard or design system misleads every build agent | Only admins publish, with a diff, immutable versions and an audit entry. Text imported from Storybook or npm is marked as untrusted until an admin publishes it |
@@ -396,8 +395,8 @@ There are deliberately no tools to approve, waive or change policy, standards or
 
 The same image runs in both places, and only configuration differs.
 
-- **Self-hosted:** `docker compose up` starts `postgres`, `server`, `worker`, `scanner` and `scanner-db`.
-- **Hosted:** Fly.io organization `palouse`, region `sjc`, following Patch. One app machine that stops when idle, one small self-managed Postgres machine, nightly backups that are test-restored, and scan machines that exist only while scanning. Test at `test.palouse.ai` and production at `app.palouse.ai`, by invitation only. See [docs/operations.md](docs/operations.md).
+- **Self-hosted:** `docker compose up` starts `db`, `server`, `scanner` and `scanner-db`.
+- **Hosted:** Fly.io organization `palouse`, region `sjc`, following Patch. One app machine that stops when idle, one small self-managed Postgres machine, manual backups for now to keep costs down, and scan machines that exist only while scanning. Test at `test.palouse.ai` and production at `app.palouse.ai`, by invitation only. See [docs/operations.md](docs/operations.md).
 
 The worker runs inside the app machine at first, to save cost. The machine must not stop while jobs are active, and scheduled work needs something to wake it. Both are Milestone 6 acceptance criteria.
 

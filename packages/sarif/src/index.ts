@@ -1,0 +1,369 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+
+/**
+ * Turns what the scanner sends back into findings. The scanner reads hostile code, so its output is
+ * treated as hostile too: checked, cut to size and cleaned of hidden characters.
+ */
+export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
+export type Severity = (typeof SEVERITIES)[number];
+export type Category = "secrets" | "dependencies" | "code" | "config";
+export type Confidence = "high" | "medium" | "low";
+export type Package = { name: string; version: string; fixedIn: string | null; ids: string[] };
+export type ScanFinding = {
+  /** Stays the same when code above it moves, so a finding can be followed from scan to scan. */
+  fingerprint: string;
+  category: Category;
+  severity: Severity;
+  confidence: Confidence;
+  ruleId: string;
+  title: string;
+  message: string;
+  path: string;
+  line: number | null;
+  /** The lines around it, with secrets already taken out. */
+  snippet: { startLine: number; text: string } | null;
+  package: Package | null;
+  link: string | null;
+  tools: string[];
+};
+export type ToolRun = {
+  tool: string;
+  version: string;
+  ok: boolean;
+  ms: number;
+  error: string | null;
+  /** False when it reported more than we keep, so something missing doesn't mean it's fixed. */
+  complete: boolean;
+};
+export type ScanReport = {
+  /** Set when nothing could be scanned. */
+  error: string | null;
+  runs: ToolRun[];
+  findings: ScanFinding[];
+  notes: string[];
+  files: number;
+  /** Ordinary files the scanner was given, whether or not it could read them. */
+  seen: number;
+  /** Files that weren't read, or not completely. Something missing there doesn't mean it's fixed. */
+  skipped: string[];
+  vulnerabilityDataAt: Date | null;
+};
+
+export const TOOLS = ["gitleaks", "opengrep", "trivy", "osv-scanner"] as const;
+const MAX_FINDINGS = 3_000;
+const MAX_SKIPPED = 5_000;
+
+// Control characters, except tab and new line, and marks that hide or reorder text.
+const HIDDEN = /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufffe\uffff]/gu;
+const cleanLines = (s: string, max: number) =>
+  s
+    .slice(0, max * 2)
+    .replace(HIDDEN, (c) => (c === "\n" || c === "\t" ? c : ""))
+    .toWellFormed()
+    .slice(0, max);
+const clean = (s: string, max: number) => cleanLines(s, max).replace(/\s+/g, " ").trim();
+
+const text = z.object({ text: z.string().default("") }).default({ text: "" });
+const region = z.object({ startLine: z.number().int().positive().optional(), snippet: text.optional() });
+const rule = z.object({
+  id: z.string(),
+  shortDescription: text,
+  helpUri: z.string().optional(),
+  defaultConfiguration: z.object({ level: z.string().optional() }).optional(),
+  deprecatedIds: z.array(z.string()).max(50).default([]),
+  properties: z
+    .object({
+      "security-severity": z.coerce.number().optional().catch(undefined),
+      tags: z.array(z.string()).default([]).catch([]),
+      title: z.string().optional(),
+      category: z.string().optional(),
+    })
+    .default({ tags: [] }),
+});
+const result = z.object({
+  ruleId: z.string(),
+  level: z.string().optional(),
+  message: text,
+  locations: z
+    .array(
+      z.object({
+        physicalLocation: z
+          .object({
+            artifactLocation: z.object({ uri: z.string().optional() }).default({}),
+            region: region.optional(),
+            contextRegion: region.optional(),
+          })
+          .optional(),
+      }),
+    )
+    .default([]),
+});
+const sarif = z.object({
+  runs: z
+    .array(
+      z.object({
+        tool: z.object({ driver: z.object({ rules: z.array(rule).default([]) }) }).optional(),
+        results: z
+          .array(result)
+          .nullish()
+          .transform((r) => r ?? []),
+      }),
+    )
+    .max(20),
+});
+const output = z.object({
+  version: z.literal(1),
+  error: z.string().nullable(),
+  files: z
+    .object({
+      files: z.number().int().nonnegative(),
+      seen: z.number().int().nonnegative().default(0),
+      skipped: z.array(z.string()).default([]),
+    })
+    .default({ files: 0, seen: 0, skipped: [] }),
+  notes: z.array(z.string()).max(50).default([]),
+  vulnerabilityDataAt: z.iso.datetime().nullable().optional(),
+  tools: z
+    .array(
+      z.object({
+        name: z.string(),
+        version: z.string(),
+        ok: z.boolean(),
+        ms: z.number().nonnegative(),
+        error: z.string().nullable(),
+        truncated: z.boolean().default(false),
+        sarif: z.unknown(),
+      }),
+    )
+    .max(10),
+});
+type Rule = z.output<typeof rule>;
+type Result = z.output<typeof result>;
+
+const REDACTED = "[secret removed]";
+const hash = (...parts: string[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+const byScore = (score: number): Severity =>
+  score >= 9 ? "critical" : score >= 7 ? "high" : score >= 4 ? "medium" : "low";
+const byLevel = (level: string | undefined): Severity =>
+  level === "error" ? "high" : level === "note" || level === "none" ? "low" : "medium";
+const link = (value: string | undefined) => {
+  const url = URL.parse(value ?? "");
+  return url?.protocol === "https:" && !url.username && !url.password ? url.href.slice(0, 500) : null;
+};
+/** "Jinja2", "jinja2" and "zope.interface" against "zope-interface": tools spell Python names differently. */
+const packageKey = (name: string, path: string) =>
+  /\.(json|ya?ml|lock)$/.test(path) && !/poetry|uv|pdm|Pipfile/.test(path)
+    ? name.toLowerCase()
+    : name.toLowerCase().replace(/[-_.]+/g, "-");
+
+const SECRET_NAMES: Record<string, string> = {
+  jwt: "Access token (JWT) in the code",
+  "generic-api-key": "Key or password in the code",
+  "private-key": "Private key in the code",
+};
+const secretName = (id: string) =>
+  SECRET_NAMES[id] ?? `Secret in the code: ${id.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase())}`;
+const SECRET_ADVICE =
+  "Anyone who can see this code can use it. Make a new one, turn this one off, and keep the new one in a secret store. Deleting the line isn't enough, because old versions of the code still have it.";
+
+type Draft = Omit<ScanFinding, "fingerprint"> & { tool: string; key: string[] };
+
+function place(r: Result) {
+  const at = r.locations[0]?.physicalLocation;
+  const around = at?.contextRegion ?? at?.region;
+  const body = around?.snippet?.text;
+  return {
+    path: clean(at?.artifactLocation.uri ?? "", 1_000),
+    line: at?.region?.startLine ?? null,
+    code: at?.region?.snippet?.text ?? "",
+    snippet: body && around?.startLine ? { startLine: around.startLine, text: cleanLines(body, 4_000) } : null,
+  };
+}
+
+function fromCode(tool: string, r: Result, about: Rule | undefined): Draft {
+  const { code, ...at } = place(r);
+  const ruleId = clean(r.ruleId.replace(/^(.*\.)?(palouse-)/, "$2"), 200);
+  const secret = tool === "gitleaks";
+  const confidence = about?.properties.tags.map((t) => /^(high|medium|low) confidence$/i.exec(t)?.[1]).find(Boolean);
+  const score = about?.properties["security-severity"];
+  const message = clean(r.message.text, 1_000);
+  return {
+    tool,
+    tools: [tool],
+    key: [ruleId, at.path, code.replace(/\s+/g, " ").trim()],
+    category: secret
+      ? "secrets"
+      : about?.properties.category === "code" || (tool === "opengrep" && about?.properties.category !== "config")
+        ? "code"
+        : "config",
+    severity: secret ? "high" : score ? byScore(score) : byLevel(r.level ?? about?.defaultConfiguration?.level),
+    confidence: secret
+      ? ruleId.startsWith("generic")
+        ? "medium"
+        : "high"
+      : ((confidence?.toLowerCase() as Confidence | undefined) ?? "medium"),
+    ruleId,
+    title: secret
+      ? secretName(ruleId)
+      : clean(about?.properties.title ?? about?.shortDescription.text ?? "", 200) || ruleId,
+    // Trivy's messages are a list of fields. The last one says what's wrong.
+    message: secret ? SECRET_ADVICE : clean(/^Message: (.+)$/m.exec(r.message.text)?.[1] ?? message, 1_000),
+    ...at,
+    // The scanner takes secrets out. If this one is still there, showing nothing is safer.
+    snippet: secret && !at.snippet?.text.includes(REDACTED) ? null : at.snippet,
+    package: null,
+    link: link(about?.helpUri),
+  };
+}
+
+function fromPackage(tool: string, r: Result, about: Rule | undefined): Draft | null {
+  const message = r.message.text;
+  const field = (name: string) => new RegExp(`^${name}: (.+)$`, "m").exec(message)?.[1];
+  // OSV-Scanner: Package 'marked@0.3.5' is vulnerable to 'CVE-…' (also known as 'GHSA-…').
+  const osv = /^Package '(.+)@([^@']+)' is vulnerable to/.exec(message);
+  const name = clean(field("Package") ?? osv?.[1] ?? "", 200);
+  const version = clean(field("Installed Version") ?? osv?.[2] ?? "", 100);
+  if (!name || !version) return null;
+  const { path } = place(r);
+  const ids = [...new Set([r.ruleId, ...(about?.deprecatedIds ?? [])].map((i) => clean(i, 60)).filter(Boolean))];
+  const score = about?.properties["security-severity"];
+  const about_ = clean(about?.shortDescription.text ?? "", 200).replace(/^(CVE|GHSA)-[\w-]+: /, "");
+  return {
+    tool,
+    tools: [tool],
+    key: [],
+    category: "dependencies",
+    severity: score ? byScore(score) : byLevel(r.level),
+    confidence: "high",
+    ruleId: ids[0] ?? "",
+    title: about_ || (ids[0] ?? ""),
+    message: "",
+    path,
+    line: r.locations[0]?.physicalLocation?.region?.startLine ?? null,
+    snippet: null,
+    package: { name, version, fixedIn: clean(field("Fixed Version") ?? "", 100) || null, ids },
+    link: null,
+  };
+}
+
+const worst = (a: Severity, b: Severity) => (SEVERITIES.indexOf(a) <= SEVERITIES.indexOf(b) ? a : b);
+const rank = (id: string) => (id.startsWith("CVE-") ? 0 : id.startsWith("GHSA-") ? 1 : 2);
+
+/** Two tools check packages and name the same flaw differently, so match them by any id they share. */
+function mergePackages(drafts: Draft[]): Draft[] {
+  const merged: Draft[] = [];
+  const known = new Map<string, Draft>();
+  for (const d of drafts) {
+    if (!d.package) continue;
+    const pack = d.package;
+    const base = JSON.stringify([d.path, packageKey(pack.name, d.path)]);
+    const match = pack.ids.map((id) => known.get(base + id)).find(Boolean);
+    if (match?.package) {
+      match.severity = worst(match.severity, d.severity);
+      match.tools = [...new Set([...match.tools, d.tool])];
+      match.line ??= d.line;
+      match.package.fixedIn ??= pack.fixedIn;
+      match.package.ids = [...new Set([...match.package.ids, ...pack.ids])];
+      // The longer description, because one tool cuts them short.
+      if (d.title.length > match.title.length || match.title.endsWith("...")) match.title = d.title;
+    } else merged.push(d);
+    for (const id of pack.ids) known.set(base + id, match ?? d);
+  }
+  // Old Node Security ids repeat flaws that also have a CVE, without saying which.
+  const named = new Set(
+    merged.filter((d) => !d.ruleId.startsWith("NSWG-")).map((d) => `${d.path}\n${d.package?.name}`),
+  );
+  return merged
+    .filter((d) => !d.ruleId.startsWith("NSWG-") || !named.has(`${d.path}\n${d.package?.name}`))
+    .map((d) => {
+      const pack = d.package as Package;
+      pack.ids.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
+      const id = pack.ids[0] ?? "";
+      return {
+        ...d,
+        ruleId: id,
+        key: [id, d.path, packageKey(pack.name, d.path)],
+        message: pack.fixedIn
+          ? `Update ${pack.name} to ${pack.fixedIn.replace(/^>=\s*/, "")} or later.`
+          : `There's no fixed version of ${pack.name} yet. Check whether you use the affected part, or replace it.`,
+        link: /^(CVE|GHSA|PYSEC)-[\w-]+$/.test(id) ? `https://osv.dev/vulnerability/${id}` : null,
+      };
+    });
+}
+
+export function readScan(raw: unknown): ScanReport {
+  const failed = (error: string): ScanReport => ({
+    error,
+    runs: [],
+    findings: [],
+    notes: [],
+    files: 0,
+    seen: 0,
+    skipped: [],
+    vulnerabilityDataAt: null,
+  });
+  const parsed = output.safeParse(raw);
+  if (!parsed.success) return failed("The scanner's results couldn't be read");
+  const { data } = parsed;
+  if (data.error) return failed(clean(data.error, 300));
+
+  const drafts: Draft[] = [];
+  const runs = TOOLS.map((tool): ToolRun => {
+    const sent = data.tools.find((t) => t.name === tool);
+    if (!sent) return { tool, version: "unknown", ok: false, ms: 0, error: "It didn't run", complete: false };
+    const run = { tool, version: clean(sent.version, 40), ms: Math.round(sent.ms), complete: !sent.truncated };
+    if (!sent.ok) return { ...run, ok: false, error: clean(sent.error ?? "It stopped with an error", 200) };
+    const read = sarif.safeParse(sent.sarif);
+    if (!read.success) return { ...run, ok: false, error: "Its results couldn't be read" };
+    for (const { tool: about, results } of read.data.runs) {
+      const rules = new Map(about?.driver.rules.map((r) => [r.id, r]));
+      for (const r of results) {
+        const rule = rules.get(r.ruleId);
+        const isPackage = tool === "osv-scanner" || (tool === "trivy" && /^Installed Version: /m.test(r.message.text));
+        const draft = isPackage ? fromPackage(tool, r, rule) : fromCode(tool, r, rule);
+        if (!draft) return { ...run, ok: false, error: "Its results couldn't be read" };
+        drafts.push(draft);
+      }
+    }
+    return { ...run, ok: true, error: null };
+  });
+
+  const notes = data.notes.map((n) => clean(n, 1_000));
+  // Gitleaks finds the secrets that are taken out of everyone's results. Without it, what the others say about
+  // the code could hold one, and wouldn't match what's stored from other scans. So only packages are kept.
+  const safe = runs.find((r) => r.tool === "gitleaks")?.ok;
+  const seen = new Map<string, number>();
+  if (!safe && drafts.some((d) => !d.package)) {
+    notes.push("Gitleaks didn't finish, so new problems in the code aren't shown. They could contain secrets.");
+  }
+  const all = [...(safe ? drafts.filter((d) => !d.package) : []), ...mergePackages(drafts)]
+    .sort(
+      (a, b) =>
+        SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) ||
+        a.path.localeCompare(b.path) ||
+        (a.line ?? 0) - (b.line ?? 0),
+    )
+    .map(({ tool, key, ...d }): ScanFinding => {
+      const base = hash(...key);
+      const nth = seen.get(base) ?? 0;
+      seen.set(base, nth + 1);
+      // The same line can appear twice in a file. Each copy is its own finding.
+      return { ...d, fingerprint: nth ? hash(base, String(nth)) : base };
+    });
+  const findings = all.slice(0, MAX_FINDINGS);
+  if (all.length > findings.length || runs.some((r) => r.ok && !r.complete)) {
+    notes.push(`There were too many findings to keep them all, so this shows ${findings.length} of them.`);
+  }
+  const cut = all.length > findings.length || !safe || data.files.skipped.length > MAX_SKIPPED;
+  return {
+    error: null,
+    runs: cut ? runs.map((r) => ({ ...r, complete: false })) : runs,
+    findings,
+    notes,
+    files: data.files.files,
+    seen: data.files.seen,
+    skipped: data.files.skipped.slice(0, MAX_SKIPPED).map((p) => clean(p, 1_000)),
+    vulnerabilityDataAt: data.vulnerabilityDataAt ? new Date(data.vulnerabilityDataAt) : null,
+  };
+}

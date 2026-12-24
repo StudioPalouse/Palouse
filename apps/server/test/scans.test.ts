@@ -1,0 +1,547 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join as path } from "node:path";
+import { claimScan, finishScan } from "@palouse/core";
+import { schema } from "@palouse/db";
+import { readScan, TOOLS } from "@palouse/sarif";
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { flyScanner } from "../src/scan-fly.ts";
+import { folderScanner } from "../src/scan-folder.ts";
+import { capped, ScanError, type Scanner } from "../src/scanner.ts";
+import { createWorker } from "../src/worker.ts";
+import { repos } from "./fake-github.ts";
+import { type Client, db, githubClient, join, newOrganization, ownerDb, scans } from "./helpers.ts";
+
+type Hit = { rule: string; path?: string; code?: string };
+/** What the scanner container sends back. */
+const answer = (
+  hits: Partial<Record<(typeof TOOLS)[number], Hit[]>> = {},
+  broken: string[] = [],
+  files: object = { files: 4, seen: 100 },
+) => ({
+  version: 1,
+  error: null,
+  files,
+  notes: [],
+  vulnerabilityDataAt: new Date().toISOString(),
+  tools: TOOLS.map((name) => ({
+    name,
+    version: "1.0.0",
+    ok: !broken.includes(name),
+    ms: 10,
+    error: broken.includes(name) ? "It crashed" : null,
+    sarif: broken.includes(name)
+      ? null
+      : {
+          version: "2.1.0",
+          runs: [
+            {
+              tool: { driver: { rules: [] } },
+              results: (hits[name] ?? []).map((h) => ({
+                ruleId: h.rule,
+                level: "error",
+                message: { text: "Something is wrong here" },
+                locations: [
+                  {
+                    physicalLocation: {
+                      artifactLocation: { uri: h.path ?? "src/a.ts" },
+                      region: { startLine: 3, snippet: { text: h.code ?? h.rule } },
+                      contextRegion: { startLine: 2, snippet: { text: h.code ?? h.rule } },
+                    },
+                  },
+                ],
+              })),
+            },
+          ],
+        },
+  })),
+});
+
+let run: Scanner = async () => answer();
+const worker = createWorker({ db, github: githubClient, scanner: (job) => run(job) });
+const gives = (...args: Parameters<typeof answer>) => {
+  run = async ({ archive }) => {
+    for await (const _ of archive);
+    return answer(...args);
+  };
+};
+
+let orgId: string;
+let admin: Client;
+let member: Client;
+let other: Client;
+beforeAll(async () => {
+  orgId = (await newOrganization("Scans")).id;
+  admin = (await join(orgId, "admin")).call;
+  member = (await join(orgId, "member")).call;
+  other = (await join(orgId, "member")).call;
+  await ownerDb.insert(schema.sourceConnection).values({
+    organizationId: orgId,
+    provider: "github",
+    installationId: "7001",
+    accountLogin: "ridgeline",
+    accountType: "Organization",
+  });
+  scans.onScan = worker.wake;
+});
+afterAll(() => {
+  scans.onScan = () => {};
+});
+beforeEach(() => gives());
+
+let made = 0;
+/** Each app gets a repo of its own, because Palouse won't add the same one twice. */
+const newRepo = () => {
+  const name = `acme/scanned-${++made}`;
+  repos[name] = { id: 5000 + made, files: { "src/a.ts": "one" } };
+  return name;
+};
+const addApp = async (call: Client, repo = newRepo()) => {
+  const { body } = await call("POST", "/repo-inspections", { repo });
+  const app = await call("POST", "/apps", { name: "Scanned", riskTier: "team", inspectionId: body.id });
+  expect(app.status).toBe(201);
+  return app.body.id as string;
+};
+const scan = async (id: string, call = admin) => {
+  const res = await call("POST", `/apps/${id}/scans`);
+  expect(res.status).toBe(202);
+  await worker.idle();
+  return (await call("GET", `/scans/${res.body.id}`)).body;
+};
+const app = async (id: string, call = admin) => (await call("GET", `/apps/${id}`)).body;
+const findings = async (id: string, state = "open") =>
+  (await admin("GET", `/findings?appId=${id}&state=${state}`)).body.findings as { id: string; title: string }[];
+
+describe("scanning an app", () => {
+  it("records the result, and leaves approving to a person", async () => {
+    const id = await addApp(admin);
+    expect((await app(id)).status).toBe("not_scanned");
+    gives({ opengrep: [{ rule: "one" }], gitleaks: [{ rule: "key" }] });
+    const done = await scan(id);
+    expect(done).toMatchObject({
+      status: "done",
+      commit: "c0ffee",
+      requestedBy: "Test Person",
+      files: 4,
+      error: null,
+      counts: { high: 2, opened: 2, resolved: 0 },
+    });
+    expect(done.runs).toHaveLength(4);
+    expect(await app(id)).toMatchObject({ status: "needs_review", openFindings: { critical: 0, high: 2 } });
+    gives();
+    await scan(id);
+    expect(await app(id)).toMatchObject({ status: "needs_review", openFindings: { high: 0 } });
+
+    const log = (await admin("GET", "/audit")).body.filter((e: { action: string }) => e.action.startsWith("scan."));
+    expect(log.slice(0, 2)).toMatchObject([
+      { action: "scan.finished", actorName: "Palouse", after: { result: "done", resolved: 2 } },
+      { action: "scan.requested", actorName: "Test Person", entityName: "Scanned" },
+    ]);
+    expect((await admin("GET", "/audit/verify")).body.ok).toBe(true);
+  });
+
+  it("follows a finding as it opens, is fixed and comes back", async () => {
+    const id = await addApp(admin);
+    gives({ opengrep: [{ rule: "stays" }, { rule: "comes-and-goes" }] });
+    await scan(id);
+    const before = await findings(id);
+    gives({ opengrep: [{ rule: "stays" }] });
+    await scan(id);
+    expect(await findings(id)).toHaveLength(1);
+    const [gone] = await findings(id, "resolved");
+    gives({ opengrep: [{ rule: "stays" }, { rule: "comes-and-goes" }] });
+    await scan(id);
+    const after = await findings(id);
+    expect(after.map((f) => f.id).sort()).toEqual(before.map((f) => f.id).sort());
+    const detail = (await admin("GET", `/findings/${gone?.id}`)).body;
+    expect(detail.events.map((e: { type: string }) => e.type)).toEqual(["reopened", "resolved", "opened"]);
+    expect(detail).toMatchObject({
+      state: "open",
+      tools: ["opengrep"],
+      sourceUrl: `https://github.com/acme/scanned-${made}/blob/c0ffee/src/a.ts#L3`,
+    });
+  });
+
+  it("never counts a partial scan as a pass, or lets it resolve what the broken tool found", async () => {
+    const id = await addApp(admin);
+    gives({ opengrep: [{ rule: "a" }], gitleaks: [{ rule: "b" }] });
+    await scan(id);
+    gives({ gitleaks: [{ rule: "new" }] }, ["opengrep"]);
+    const partial = await scan(id);
+    expect(partial).toMatchObject({ status: "failed", counts: { high: 2, opened: 1, resolved: 1 } });
+    expect(partial.error).toContain("Opengrep didn't finish");
+    expect((await app(id)).status).toBe("scan_failed");
+    gives({}, [...TOOLS]);
+    expect((await scan(id)).counts).toMatchObject({ high: 2, resolved: 0 });
+  });
+
+  it("doesn't call something fixed in a file it couldn't read", async () => {
+    const id = await addApp(admin);
+    gives({ opengrep: [{ rule: "a", path: "big.ts" }, { rule: "b" }] });
+    await scan(id);
+    gives({}, [], { files: 1, seen: 2, skipped: ["big.ts"] });
+    expect(await scan(id)).toMatchObject({ status: "done", counts: { high: 1, resolved: 1 } });
+  });
+
+  it("fails when the repo keeps files out of the download", async () => {
+    const id = await addApp(admin);
+    gives({ opengrep: [{ rule: "a" }] });
+    await scan(id);
+    gives({}, [], { files: 0, seen: 0 });
+    const done = await scan(id);
+    expect(done).toMatchObject({ status: "failed", counts: { high: 1, resolved: 0 } });
+    expect(done.error).toContain("export-ignore");
+  });
+
+  it("keeps findings in the code as they were when Gitleaks fails", async () => {
+    const id = await addApp(admin);
+    gives({ opengrep: [{ rule: "a", code: "key = [secret removed]" }] });
+    await scan(id);
+    gives({ opengrep: [{ rule: "a", code: "key = hunter2hunter2" }] }, ["gitleaks"]);
+    const done = await scan(id);
+    expect(done).toMatchObject({ status: "failed", counts: { high: 1, opened: 0, resolved: 0 } });
+    expect(JSON.stringify([done, await findings(id)])).not.toContain("hunter2");
+  });
+
+  it("keeps every finding when the scan gives no result at all", async () => {
+    const id = await addApp(admin);
+    gives({ opengrep: [{ rule: "a" }] });
+    await scan(id);
+    for (const [broken, message] of [
+      [async () => ({ hello: 1 }), "couldn't be read"],
+      [async () => Promise.reject(new ScanError("The repo is too large to scan")), "too large"],
+      [async () => Promise.reject(new Error("machine 1234 in fdaa::1")), "stopped before it finished"],
+    ] as [Scanner, string][]) {
+      run = broken;
+      const failed = await scan(id);
+      expect(failed.status).toBe("failed");
+      expect(failed.error).toContain(message);
+      expect(JSON.stringify(failed)).not.toContain("fdaa");
+      expect(await app(id)).toMatchObject({ status: "scan_failed", openFindings: { high: 1 } });
+    }
+  });
+
+  it("runs one scan at a time for each app", async () => {
+    const id = await addApp(admin);
+    let finish = (_: unknown) => {};
+    run = () => new Promise((resolve) => (finish = resolve));
+    const first = (await admin("POST", `/apps/${id}/scans`)).body.id;
+    expect((await app(id)).status).toBe("scanning");
+    expect((await admin("POST", `/apps/${id}/scans`)).body.id).toBe(first);
+    await expect.poll(async () => (await admin("GET", `/scans/${first}`)).body.status).toBe("running");
+    finish(answer());
+    await worker.idle();
+    expect((await admin("GET", `/apps/${id}/scans`)).body).toHaveLength(1);
+  });
+
+  it("stops at ten an hour", async () => {
+    const id = await addApp(admin);
+    for (let i = 0; i < 10; i++) await admin("POST", `/apps/${id}/scans`);
+    const res = await admin("POST", `/apps/${id}/scans`);
+    expect(res.status).toBe(429);
+    await worker.idle();
+  });
+});
+
+describe("who can scan and see findings", () => {
+  it("is the app's own people, reviewers and admins", async () => {
+    const id = await addApp(member);
+    gives({ opengrep: [{ rule: "a" }] });
+    const done = await scan(id, member);
+    const [finding] = await findings(id);
+    expect((await member("GET", `/findings/${finding?.id}`)).status).toBe(200);
+    expect((await member("GET", "/findings")).body.findings).toHaveLength(1);
+
+    expect((await other("POST", `/apps/${id}/scans`)).status).toBe(403);
+    for (const hidden of [`/apps/${id}/scans`, `/scans/${done.id}`, `/findings/${finding?.id}`]) {
+      expect((await other("GET", hidden)).status).toBe(404);
+    }
+    expect((await other("GET", "/findings")).body.findings).toEqual([]);
+    // They can see where the app stands, but not what's wrong with it.
+    expect(await app(id, other)).toMatchObject({ status: "needs_review", lastScan: null, openFindings: null });
+  });
+
+  it("needs a repo, and an app that's in use", async () => {
+    const byHand = (await admin("POST", "/apps", { name: "No repo", riskTier: "team" })).body.id;
+    expect((await admin("POST", `/apps/${byHand}/scans`)).status).toBe(409);
+    const id = await addApp(admin);
+    await admin("PATCH", `/apps/${id}`, { retired: true });
+    expect((await admin("POST", `/apps/${id}/scans`)).status).toBe(409);
+  });
+});
+
+describe("the code that's scanned", () => {
+  it("comes from a private repo through the customer's own connection", async () => {
+    const id = await addApp(admin, "ridgeline/invoice-matcher");
+    let bytes = 0;
+    run = async ({ archive }) => {
+      for await (const chunk of archive) bytes += chunk.length;
+      return answer();
+    };
+    expect((await scan(id)).status).toBe("done");
+    expect(bytes).toBeGreaterThan(100);
+  });
+
+  it("is left alone when a public repo has become private", async () => {
+    const id = await addApp(admin);
+    const repo = repos[`acme/scanned-${made}`];
+    if (!repo) throw new Error("no repo");
+    let read = false;
+    run = async () => {
+      read = true;
+      return answer();
+    };
+    repo.private = true;
+    expect((await scan(id)).error).toContain("can't see this app's repo");
+    // Even when the connection could open it, because nobody with the right to do that has chosen it.
+    repos["ridgeline/was-public"] = { id: 6000, files: { "a.ts": "x" } };
+    const mine = await addApp(admin, "ridgeline/was-public");
+    repos["ridgeline/was-public"].private = true;
+    expect((await scan(mine)).error).toContain("private now");
+    expect(read).toBe(false);
+  });
+
+  it("isn't mixed up when the app is linked to another repo", async () => {
+    const id = await addApp(admin);
+    gives({ opengrep: [{ rule: "a" }] });
+    await scan(id);
+    const relink = () =>
+      ownerDb
+        .update(schema.appSource)
+        .set({ repoId: "555" })
+        .where(and(eq(schema.appSource.organizationId, orgId), eq(schema.appSource.appId, id)));
+    run = async () => {
+      await relink();
+      return answer();
+    };
+    const during = await scan(id);
+    expect(during.error).toContain("linked to another repo");
+    expect(await findings(id)).toHaveLength(1);
+    // Nothing is known about the new one yet.
+    expect(await app(id)).toMatchObject({ status: "not_scanned", lastScan: null, openFindings: null });
+
+    const branched = await addApp(admin);
+    await scan(branched);
+    await ownerDb.update(schema.appSource).set({ branch: "dev" }).where(eq(schema.appSource.appId, branched));
+    expect((await app(branched)).status).toBe("not_scanned");
+  });
+});
+
+describe("a worker that disappears", () => {
+  const queue = async (id: string) => {
+    scans.onScan = () => {};
+    const scanId = (await admin("POST", `/apps/${id}/scans`)).body.id;
+    scans.onScan = worker.wake;
+    const job = await claimScan(db);
+    expect(job?.id).toBe(scanId);
+    if (!job) throw new Error("no job");
+    return job;
+  };
+  const expire = (id: string) =>
+    ownerDb
+      .update(schema.scan)
+      .set({ leaseUntil: new Date(0) })
+      .where(eq(schema.scan.id, id));
+
+  it("has its scan taken over, and can't overwrite the result later", async () => {
+    const id = await addApp(admin);
+    const first = await queue(id);
+    expect(await claimScan(db)).toBeNull();
+    await expire(first.id);
+    const second = await claimScan(db);
+    expect(second).toMatchObject({ id: first.id, attempt: 2 });
+    await finishScan(db, first, { commit: "c0ffee", files: 1 }, readScan(answer({ opengrep: [{ rule: "late" }] })));
+    expect(await findings(id)).toEqual([]);
+    if (second) await finishScan(db, second, { commit: "c0ffee", files: 1 }, readScan(answer()));
+    expect((await app(id)).status).toBe("needs_review");
+  });
+
+  it("puts the scan back when it's told to stop, for the next one to run", async () => {
+    const id = await addApp(admin);
+    const leaving = createWorker({
+      db,
+      github: githubClient,
+      scanner: ({ signal }) =>
+        new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+    });
+    scans.onScan = leaving.wake;
+    const scanId = (await admin("POST", `/apps/${id}/scans`)).body.id;
+    scans.onScan = worker.wake;
+    const status = async () => (await admin("GET", `/scans/${scanId}`)).body.status;
+    await expect.poll(status).toBe("running");
+    expect(leaving.busy()).toBe(true);
+    await leaving.stop();
+    expect(await status()).toBe("queued");
+    worker.wake();
+    await worker.idle();
+    expect(await status()).toBe("done");
+  });
+
+  it("isn't replaced forever", async () => {
+    const id = await addApp(admin);
+    const { id: scanId } = await queue(id);
+    await expire(scanId);
+    await claimScan(db);
+    await expire(scanId);
+    expect(await claimScan(db)).toBeNull();
+    expect((await admin("GET", `/scans/${scanId}`)).body).toMatchObject({ status: "failed" });
+  });
+});
+
+const code = async function* () {
+  yield Buffer.from("some ");
+  yield Buffer.from("code");
+};
+const jobOf = (signal = AbortSignal.timeout(10_000)) => ({
+  archive: code(),
+  folder: "apps/ünïcode",
+  signal,
+});
+
+describe("handing code to the self-hosted scanner", () => {
+  it("shares a folder, and leaves nothing behind", async () => {
+    const root = await mkdtemp(path(tmpdir(), "palouse-jobs-"));
+    await Promise.all(["in", "out"].map((d) => mkdir(path(root, d))));
+    const scanner = folderScanner(root, { startWithin: 200, every: 10 });
+    const taken = async () => (await readdir(path(root, "in"))).find((f) => f.endsWith(".json"))?.slice(0, -5);
+    /** What the scanner container does with a job. */
+    const answers = async (leave: (out: string) => Promise<unknown>) => {
+      await expect.poll(taken).toBeTruthy();
+      const id = await taken();
+      expect(await readFile(path(root, "in", `${id}.tar.gz`), "utf8")).toBe("some code");
+      expect(JSON.parse(await readFile(path(root, "in", `${id}.json`), "utf8"))).toEqual({ folder: jobOf().folder });
+      await rename(path(root, "in", `${id}.json`), path(root, "in", `${id}.taken`));
+      await leave(path(root, "out", `${id}.json`));
+    };
+    // From a server that stopped halfway.
+    await writeFile(path(root, "in", "old.tar.gz"), "someone's code");
+    await writeFile(path(root, "out", "old.json"), '{"version":1,"old":true}');
+    const result = scanner(jobOf());
+    await answers((out) => writeFile(out, '{"version":1}'));
+    expect(await result).toEqual({ version: 1 });
+
+    // Hostile code may have taken over the scanner, so what it leaves isn't always a file.
+    for (const trick of [
+      (out: string) => symlink("/dev/zero", out),
+      async (out: string) => execFileSync("mkfifo", [out]),
+    ]) {
+      const tricked = expect(scanner(jobOf())).rejects.toThrow("couldn't be read");
+      await answers(trick);
+      await tricked;
+    }
+
+    await expect(scanner(jobOf())).rejects.toThrow("scanner isn't running");
+    expect([...(await readdir(path(root, "in"))), ...(await readdir(path(root, "out")))]).toEqual([]);
+    await rm(root, { recursive: true });
+  });
+
+  it("stops at the size limit", async () => {
+    const read = async () => {
+      for await (const _ of capped(code(), 8));
+    };
+    await expect(read()).rejects.toThrow("too large");
+  });
+});
+
+/** Stands in for Fly's API and for the machines it starts. */
+async function fakeFly(options: { dataAge?: number; refuses?: boolean; crashes?: boolean } = {}) {
+  const machines = new Map<
+    string,
+    {
+      id: string;
+      state: string;
+      created_at: string;
+      config: { metadata: { role: string }; env?: Record<string, string> };
+    }
+  >();
+  const log: string[] = [];
+  let age = options.dataAge ?? 0;
+  let received = { body: "", folder: "", key: "" };
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const send = (status: number, json?: unknown) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(json === undefined ? "" : JSON.stringify(json));
+    };
+    const [, id = ""] = req.url?.match(/\/machines\/([^?/]+)/) ?? [];
+    if (req.url?.startsWith("/box/")) {
+      if (options.refuses) return send(503, { error: "not isolated" });
+      if (req.method === "GET") return send(200, { dataAt: new Date(Date.now() - age).toISOString() });
+      received = {
+        body,
+        folder: decodeURIComponent(String(req.headers["x-folder"])),
+        key: String(req.headers.authorization).replace("Bearer ", ""),
+      };
+      return options.crashes ? req.socket.destroy() : send(200, { version: 1 });
+    }
+    if (req.headers.authorization !== "Bearer t") return send(401);
+    if (req.url?.endsWith("/volumes")) return send(200, [{ id: "vol_1", name: "scandata", state: "created" }]);
+    if (req.method === "DELETE") {
+      log.push(`destroy ${machines.get(id)?.config.metadata.role}`);
+      machines.delete(id);
+      return send(200, {});
+    }
+    if (req.method === "POST") {
+      const { config } = JSON.parse(body);
+      if (machines.size) return send(412, { error: "volume in use" });
+      const machine = { id: `m${log.length}`, state: "started", created_at: new Date().toISOString(), config };
+      machines.set(machine.id, machine);
+      log.push(`start ${config.metadata.role}`);
+      if (config.metadata.role === "data") {
+        machine.state = "stopped";
+        age = 0;
+      }
+      return send(200, { ...machine, private_ip: "::1" });
+    }
+    if (id) return machines.has(id) ? send(200, machines.get(id)) : send(404);
+    return send(200, [...machines.values()]);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const scanner = flyScanner({ app: "scan", token: "t", image: "i", apiUrl: url, addressOf: () => `${url}/box/` }, 5);
+  return { scanner, log, machines, received: () => received, close: () => server.close() };
+}
+
+describe("scanning on a machine of its own", () => {
+  it("starts one, sends it the code, and destroys it", async () => {
+    const fly = await fakeFly();
+    expect(await fly.scanner(jobOf())).toEqual({ version: 1 });
+    expect(fly.received()).toMatchObject({ body: "some code", folder: "apps/ünïcode" });
+    expect(fly.received().key).toHaveLength(64);
+    expect(fly.log).toEqual(["start scan", "destroy scan"]);
+    fly.close();
+  });
+
+  it("refreshes old vulnerability data first, on a machine that gets no code", async () => {
+    const fly = await fakeFly({ dataAge: 25 * 3_600_000 });
+    await fly.scanner(jobOf());
+    expect(fly.log).toEqual(["start scan", "destroy scan", "start data", "destroy data", "start scan", "destroy scan"]);
+    fly.close();
+  });
+
+  it("sends no code to a machine that isn't isolated", async () => {
+    const fly = await fakeFly({ refuses: true });
+    await expect(fly.scanner(jobOf())).rejects.toThrow("refused");
+    expect(fly.received().body).toBe("");
+    expect(fly.machines.size).toBe(0);
+    fly.close();
+  });
+
+  it("cleans up after a crash, and after a server that forgot a machine", async () => {
+    const fly = await fakeFly({ crashes: true });
+    fly.machines.set("old", {
+      id: "old",
+      state: "started",
+      created_at: new Date(0).toISOString(),
+      config: { metadata: { role: "scan" } },
+    });
+    await expect(fly.scanner(jobOf())).rejects.toThrow();
+    expect(fly.machines.size).toBe(0);
+    fly.close();
+  });
+});

@@ -1,4 +1,5 @@
-# Added to docker-compose.yml by e2e.sh: a stand-in for GitHub that shares the server's network,
+# Added to docker-compose.yml by e2e.sh: a stand-in for the scanner that replays a recorded result (the real one
+# is tested by check-fixtures.sh), and a stand-in for GitHub that shares the server's network,
 # so "localhost" is the same place for the server and for the browser running the tests.
 services:
   server:
@@ -7,6 +8,16 @@ services:
       GITHUB_API_URL: http://localhost:8090
       GITHUB_RAW_URL: http://localhost:8090
       GITHUB_WEB_URL: http://localhost:8090
+  scanner:
+    build: !reset null
+    image: palouse
+    pull_policy: never
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    command: ["node", "/fake-scanner.ts"]
+    volumes:
+      - ./apps/server/test/fake-scanner.ts:/fake-scanner.ts:ro
+      - ./apps/server/test/scan-result.json:/scan-result.json:ro
+  scanner-db: !reset null
   github:
     image: node:24-slim
     network_mode: service:server

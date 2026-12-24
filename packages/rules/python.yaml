@@ -1,0 +1,39 @@
+rules:
+  - id: palouse-sql-from-strings-python
+    languages: [python]
+    severity: ERROR
+    message: A database query is built by joining text, so someone can change what it does. Pass the values as query parameters instead.
+    metadata: { title: SQL query built from text, category: code, confidence: medium, cwe: CWE-89 }
+    pattern-either:
+      - pattern: $DB.execute(f"...{$X}...", ...)
+      - pattern: $DB.execute("..." % $X, ...)
+      - pattern: $DB.execute("..." + $X, ...)
+      - pattern: $DB.execute("...".format(...), ...)
+  - id: palouse-command-from-strings-python
+    languages: [python]
+    severity: ERROR
+    message: This runs a system command through a shell, so someone could add their own. Pass a list of arguments and leave out shell=True.
+    metadata: { title: System command run through a shell, category: code, confidence: medium, cwe: CWE-78 }
+    patterns:
+      - pattern-either:
+          - pattern: subprocess.$F(..., shell=True, ...)
+          - pattern: os.system(...)
+      - pattern-not: subprocess.$F("...", ..., shell=True, ...)
+      - pattern-not: os.system("...")
+  - id: palouse-certificate-checks-off-python
+    languages: [python]
+    severity: ERROR
+    message: Certificate checks are turned off, so someone on the network could read or change this traffic. Remove verify=False.
+    metadata: { title: Certificate checks turned off, category: config, confidence: high, cwe: CWE-295 }
+    pattern-either:
+      - pattern: requests.$F(..., verify=False, ...)
+      - pattern: httpx.$F(..., verify=False, ...)
+  - id: palouse-unsafe-loading-python
+    languages: [python]
+    severity: ERROR
+    message: Loading data this way can run code hidden in it. Use JSON, or yaml.safe_load for YAML.
+    metadata: { title: Loading data that can run code, category: code, confidence: medium, cwe: CWE-502 }
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: yaml.load($X)

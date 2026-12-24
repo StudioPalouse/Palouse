@@ -19,6 +19,12 @@ has "$release" MIGRATION_DATABASE_URL || { echo "Set the secrets on $release fir
 label="$(git rev-parse --short HEAD)-$(date +%s)"
 image="registry.fly.io/$app:$label"
 fly deploy . -c "$config" --build-only --push --image-label "$label"
+# Once scripts/scan-app.sh has set it up, the server gets the scanner made from the same code.
+scans=()
+if has "$app" PALOUSE_SCAN_TOKEN; then
+  fly deploy . -a "$app-scan" -c deploy/fly/scan.toml --build-only --push --image-label "$label"
+  scans=(-e "PALOUSE_SCAN_APP=$app-scan" -e "PALOUSE_SCAN_IMAGE=registry.fly.io/$app-scan:$label")
+fi
 
 # Kept on this computer, outside the repo, because it holds customer data.
 backup="$HOME/palouse-backups/$app-$(date +%Y%m%d-%H%M%S).sql"
@@ -52,4 +58,4 @@ if [ "$code" != 0 ]; then
   exit 1
 fi
 fly machine destroy "$id" -a "$release" --force
-fly deploy . -c "$config" --image "$image" --ha=false
+fly deploy . -c "$config" --image "$image" --ha=false ${scans[@]+"${scans[@]}"}

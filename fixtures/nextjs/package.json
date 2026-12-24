@@ -1,0 +1,6 @@
+{
+  "name": "dock-scheduler",
+  "private": true,
+  "description": "Dock scheduler (sample app with planted flaws)",
+  "dependencies": { "lodash": "4.17.15", "pg": "8.12.0", "react": "18.3.1" }
+}

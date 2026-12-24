@@ -4,6 +4,8 @@ import type {
   AuditEvent,
   Connections,
   CreateAppInput,
+  Finding,
+  FindingDetail,
   Inspection,
   InspectRepoInput,
   Invitation,
@@ -12,6 +14,8 @@ import type {
   Person,
   Repository,
   Role,
+  Scan,
+  ScanSummary,
   System,
   Team,
   UpdateAppInput,
@@ -94,6 +98,19 @@ export const queries = {
       ["connections", id, "repositories"],
       `/v1/connections/${id}/repositories`,
     ),
+  findings: (state: "open" | "resolved", appId?: string, at = "") =>
+    get<{ findings: Finding[]; more: boolean }>(
+      ["findings", state, appId ?? "", at],
+      `/v1/findings?state=${state}${appId ? `&appId=${encodeURIComponent(appId)}` : ""}`,
+    ),
+  finding: (id: string) => get<FindingDetail>(["findings", id], `/v1/findings/${encodeURIComponent(id)}`),
+  /** `last` is part of the key, so the list is read again when a scan starts or ends. */
+  scans: (appId: string, last: ScanSummary | null) =>
+    get<ScanSummary[]>(
+      ["scans", appId, last?.id ?? "", last?.status ?? ""],
+      `/v1/apps/${encodeURIComponent(appId)}/scans`,
+    ),
+  scan: (id: string) => get<Scan>(["scan", id], `/v1/scans/${encodeURIComponent(id)}`),
   members: get<Member[]>(["members"], "/v1/members"),
   invitations: get<Invitation[]>(["invitations"], "/v1/invitations"),
   auditCheck: get<AuditCheck>(["audit", "check"], "/v1/audit/verify"),
@@ -124,6 +141,7 @@ export const api = {
     call<{ organizationId: string }>("POST", "/v1/invitations/accept", input),
   createApp: (input: CreateAppInput) => call<App>("POST", "/v1/apps", input),
   updateApp: (id: string, input: UpdateAppInput) => call<App>("PATCH", `/v1/apps/${id}`, input),
+  scan: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/scans`),
   inspectRepo: (input: InspectRepoInput) => call<Inspection>("POST", "/v1/repo-inspections", input),
   updateSystem: (id: string, input: UpdateSystemInput) => call<{ id: string }>("PATCH", `/v1/systems/${id}`, input),
   connectGitHub: (installed: boolean) => call<{ url: string }>("POST", "/v1/connections/github", { installed }),

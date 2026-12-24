@@ -2,11 +2,15 @@
 # Secrets and setup are in docs/operations.md.
 app = "palouse-prod"
 primary_region = "sjc"
+# Time to put a running scan back in the queue.
+kill_signal = "SIGTERM"
+kill_timeout = "20s"
 
 [build]
   dockerfile = "../../Dockerfile"
 
 [env]
+  PALOUSE_STOP_WHEN_IDLE_MINUTES = "5"
   PALOUSE_BASE_URL = "https://app.palouse.ai"
   PALOUSE_CLIENT_IP_HEADER = "fly-client-ip"
   MAIL_FROM = "Palouse <notifications@palouse.ai>"
@@ -14,8 +18,8 @@ primary_region = "sjc"
 [http_service]
   internal_port = 8080
   force_https = true
-  # Stops when nobody is using it, to keep costs near nothing. The next visit starts it.
-  auto_stop_machines = "stop"
+  # The server stops itself when nobody is using it and no scan is running. The next visit starts it.
+  auto_stop_machines = "off"
   auto_start_machines = true
   min_machines_running = 0
 
@@ -29,3 +33,8 @@ primary_region = "sjc"
 [[vm]]
   size = "shared-cpu-1x"
   memory = "256mb"
+
+# So that it stays stopped when it stops itself, and comes back after a crash.
+[[restart]]
+  policy = "on-failure"
+  retries = 10

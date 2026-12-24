@@ -20,4 +20,7 @@ export const formatDay = (iso: string) => day.format(new Date(iso));
 /** For dates with no time, which would otherwise shift by a day west of UTC. */
 export const formatPlainDay = (date: string) => plainDay.format(new Date(date));
 export const formatMoment = (iso: string) => moment.format(new Date(iso));
+/** The highest of some version numbers. */
+export const newest = (versions: string[]) =>
+  versions.reduce((a, b) => (a.localeCompare(b, "en", { numeric: true }) < 0 ? b : a), "");
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

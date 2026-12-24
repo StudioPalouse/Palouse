@@ -14,7 +14,10 @@ export const db = createDb(config.databaseUrl);
 export const ownerDb = createDb(process.env.TEST_OWNER_URL ?? "", 2);
 export const auth = createAuth(db, config);
 export const github = await startFakeGitHub();
-export const server = createServer({ db, auth, config, github: createGitHub(github.config) });
+export const githubClient = createGitHub(github.config);
+/** Nothing runs scans unless a test says what should. All test files share one queue. */
+export const scans: { onScan: () => void } = { onScan: () => {} };
+export const server = createServer({ db, auth, config, github: githubClient, onScan: () => scans.onScan() });
 
 export const PASSWORD = "correct horse battery";
 export const uniqueEmail = () => `p${randomBytes(5).toString("hex")}@example.com`;

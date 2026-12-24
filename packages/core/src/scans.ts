@@ -1,0 +1,527 @@
+import { type Db, schema, type Tx, withScope } from "@palouse/db";
+import type { ScanFinding, ScanReport } from "@palouse/sarif";
+import {
+  type Finding,
+  type FindingDetail,
+  type Scan,
+  type ScanSummary,
+  SEVERITIES,
+  type SeverityCounts,
+  TOOL_LABEL,
+} from "@palouse/schemas";
+import { and, asc, count, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { audit } from "./audit.ts";
+import { type Context, inTenant } from "./context.ts";
+import { AppError, notFound } from "./errors.ts";
+
+const { app, appSource, finding, findingEvent, person, scan, scanRun, sourceConnection, user } = schema;
+type ScanRow = typeof scan.$inferSelect;
+type FindingRow = typeof finding.$inferSelect;
+
+/** Longer than any scan can take, so a scan is only run again when the server running it is gone. */
+const LEASE_MINUTES = 25;
+const MAX_ATTEMPTS = 2;
+const LIST = 1_000;
+const PALOUSE = { id: null, name: "Palouse" };
+
+/** Findings say what's wrong with an app, so members see only those of apps they added or own. */
+export const visibleTo = (ctx: Context): SQL | undefined =>
+  ctx.role === "member" ? or(eq(app.createdBy, ctx.user.id), eq(person.userId, ctx.user.id)) : undefined;
+const ownerJoin = and(eq(person.organizationId, app.organizationId), eq(person.id, app.ownerId));
+
+const summaryOf = (row: ScanRow, requestedBy: string | null): ScanSummary => ({
+  id: row.id,
+  status: row.status,
+  requestedBy,
+  branch: row.branch,
+  commit: row.commit,
+  error: row.error,
+  notes: row.notes,
+  counts: row.counts,
+  createdAt: row.createdAt.toISOString(),
+  finishedAt: row.finishedAt?.toISOString() ?? null,
+});
+
+/** Puts a scan in the queue. Pressing the button twice gives back the one that's already waiting. */
+export function requestScan(ctx: Context, appId: string): Promise<ScanSummary> {
+  return inTenant(ctx, async (tx) => {
+    const [found] = await tx
+      .select({ app, source: appSource })
+      .from(app)
+      .leftJoin(person, ownerJoin)
+      .leftJoin(appSource, and(eq(appSource.organizationId, app.organizationId), eq(appSource.appId, app.id)))
+      .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, appId)));
+    if (!found) throw notFound("App");
+    const [mine] = await tx
+      .select({ id: app.id })
+      .from(app)
+      .leftJoin(person, ownerJoin)
+      .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, appId), visibleTo(ctx)));
+    if (!mine) throw new AppError(403, "Only the app's owner, a reviewer or an admin can scan it");
+    if (found.app.retiredAt) throw new AppError(409, "This app is retired. Bring it back to scan it.");
+    const { source } = found;
+    if (!source) throw new AppError(409, "Link the app's repo first, so there's code to scan");
+    const [row] = await tx
+      .insert(scan)
+      .values({
+        organizationId: ctx.organizationId,
+        appId,
+        trigger: "manual",
+        requestedBy: ctx.user.id,
+        repoId: source.repoId,
+        fullName: source.fullName,
+        branch: source.branch,
+        folder: source.folder,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (row) {
+      await audit(tx, ctx, { action: "scan.requested", entity: { type: "app", id: appId, name: found.app.name } });
+      return summaryOf(row, ctx.user.name);
+    }
+    const [active] = await tx
+      .select({ scan, name: user.name })
+      .from(scan)
+      .leftJoin(user, eq(user.id, scan.requestedBy))
+      .where(
+        and(
+          eq(scan.organizationId, ctx.organizationId),
+          eq(scan.appId, appId),
+          inArray(scan.status, ["queued", "running"]),
+        ),
+      );
+    if (!active) throw new AppError(409, "The last scan just finished. Try again.");
+    return summaryOf(active.scan, active.name);
+  });
+}
+
+/** What a worker needs to run one scan. `attempt` tells it apart from an earlier try that was given up on. */
+export type ScanJob = {
+  id: string;
+  organizationId: string;
+  appId: string;
+  attempt: number;
+  repoId: string;
+  branch: string;
+  folder: string;
+  /** Whether the repo was private when someone allowed to do that linked it. */
+  private: boolean;
+  /** The customer's connection to the account that owns the repo, if they have one. */
+  installationId: string | null;
+};
+
+/** Takes the scan that has waited longest, or one whose worker disappeared. */
+export async function claimScan(db: Db): Promise<ScanJob | null> {
+  const free = or(eq(scan.status, "queued"), and(eq(scan.status, "running"), lt(scan.leaseUntil, new Date())));
+  const waiting = await withScope(db, { worker: true }, (tx) =>
+    tx
+      .select({ id: scan.id, organizationId: scan.organizationId })
+      .from(scan)
+      .where(free)
+      .orderBy(asc(scan.createdAt))
+      .limit(10),
+  );
+  for (const { id, organizationId } of waiting) {
+    const job = await withScope(db, { organizationId }, async (tx): Promise<ScanJob | null> => {
+      const [row] = await tx
+        .update(scan)
+        .set({
+          status: "running",
+          attempts: sql`${scan.attempts} + 1`,
+          startedAt: new Date(),
+          leaseUntil: new Date(Date.now() + LEASE_MINUTES * 60_000),
+        })
+        .where(and(eq(scan.organizationId, organizationId), eq(scan.id, id), free))
+        .returning();
+      if (!row) return null;
+      if (row.attempts > MAX_ATTEMPTS) {
+        await fail(
+          tx,
+          row,
+          "Palouse stopped twice during this scan. Try again, and tell your admin if it keeps happening.",
+        );
+        return null;
+      }
+      const [source] = await tx
+        .select()
+        .from(appSource)
+        .where(and(eq(appSource.organizationId, organizationId), eq(appSource.appId, row.appId)));
+      const owner = row.fullName.split("/")[0] ?? "";
+      const [connection] = await tx
+        .select({ id: sourceConnection.installationId })
+        .from(sourceConnection)
+        .where(
+          and(
+            eq(sourceConnection.organizationId, organizationId),
+            eq(sql`lower(${sourceConnection.accountLogin})`, owner.toLowerCase()),
+          ),
+        );
+      return {
+        id,
+        organizationId,
+        appId: row.appId,
+        attempt: row.attempts,
+        repoId: row.repoId,
+        branch: row.branch,
+        folder: row.folder,
+        private: source?.private ?? false,
+        installationId: connection?.id ?? null,
+      };
+    });
+    if (job) return job;
+  }
+  return null;
+}
+
+/** Only the worker that holds the scan may finish it. */
+const held = (job: ScanJob) =>
+  and(
+    eq(scan.organizationId, job.organizationId),
+    eq(scan.id, job.id),
+    eq(scan.status, "running"),
+    eq(scan.attempts, job.attempt),
+  );
+
+async function record(tx: Tx, row: ScanRow, after: Record<string, unknown>) {
+  const [found] = await tx
+    .select({ name: app.name })
+    .from(app)
+    .where(and(eq(app.organizationId, row.organizationId), eq(app.id, row.appId)));
+  await audit(
+    tx,
+    { organizationId: row.organizationId, user: PALOUSE },
+    { action: "scan.finished", entity: { type: "app", id: row.appId, name: found?.name ?? "" }, after },
+  );
+}
+async function fail(tx: Tx, row: ScanRow, error: string) {
+  await tx
+    .update(scan)
+    .set({ status: "failed", error, finishedAt: new Date(), leaseUntil: null })
+    .where(and(eq(scan.organizationId, row.organizationId), eq(scan.id, row.id)));
+  await record(tx, row, { result: "failed", error });
+}
+
+/** Puts a scan back in the queue, for a server that has to stop before it's done. It doesn't count as a try. */
+export function releaseScan(db: Db, job: ScanJob): Promise<void> {
+  return withScope(db, { organizationId: job.organizationId }, async (tx) => {
+    await tx
+      .update(scan)
+      .set({ status: "queued", attempts: job.attempt - 1, startedAt: null, leaseUntil: null })
+      .where(held(job));
+  });
+}
+
+/** For a scan that gave no results. Findings stay as they were. */
+export function failScan(db: Db, job: ScanJob, error: string): Promise<void> {
+  return withScope(db, { organizationId: job.organizationId }, async (tx) => {
+    const [row] = await tx.select().from(scan).where(held(job)).for("update");
+    if (row) await fail(tx, row, error);
+  });
+}
+
+const chunks = <T>(list: T[], size = 500) =>
+  Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+
+async function openCounts(tx: Tx, organizationId: string, appIds: string[]) {
+  const rows = appIds.length
+    ? await tx
+        .select({ appId: finding.appId, severity: finding.severity, n: count() })
+        .from(finding)
+        .where(
+          and(eq(finding.organizationId, organizationId), inArray(finding.appId, appIds), eq(finding.state, "open")),
+        )
+        .groupBy(finding.appId, finding.severity)
+    : [];
+  return (appId: string) =>
+    Object.fromEntries(
+      SEVERITIES.map((s) => [s, rows.find((r) => r.appId === appId && r.severity === s)?.n ?? 0]),
+    ) as SeverityCounts;
+}
+
+/**
+ * Stores what a scan found. A finding is resolved only when every tool that reported it ran and no longer
+ * does, so a tool that failed can't make a problem disappear.
+ */
+export function finishScan(
+  db: Db,
+  job: ScanJob,
+  /** The commit that was scanned, and how many files it has. */
+  code: { commit: string; files: number },
+  report: ScanReport,
+): Promise<void> {
+  const { commit } = code;
+  const hidden = Math.max(0, code.files - report.seen);
+  if (report.error) return failScan(db, job, report.error);
+  return withScope(db, { organizationId: job.organizationId }, async (tx) => {
+    const [row] = await tx.select().from(scan).where(held(job)).for("update");
+    if (!row) return;
+    const { organizationId, appId } = row;
+    const [source] = await tx
+      .select()
+      .from(appSource)
+      .where(and(eq(appSource.organizationId, organizationId), eq(appSource.appId, appId)));
+    if (source?.repoId !== row.repoId || source.folder !== row.folder || source.branch !== row.branch) {
+      return fail(tx, row, "The app was linked to another repo or branch during the scan. Scan it again.");
+    }
+    const now = new Date();
+    const before = new Map(
+      (
+        await tx
+          .select({
+            id: finding.id,
+            fingerprint: finding.fingerprint,
+            state: finding.state,
+            tools: finding.tools,
+            path: finding.path,
+          })
+          .from(finding)
+          .where(and(eq(finding.organizationId, organizationId), eq(finding.appId, appId)))
+      ).map((f) => [f.fingerprint, f]),
+    );
+    const finished = new Set(hidden ? [] : report.runs.filter((r) => r.ok && r.complete).map((r) => r.tool));
+    const skipped = new Set(report.skipped);
+    const values = (f: ScanFinding) => ({
+      ...f,
+      organizationId,
+      appId,
+      // A tool that failed this time still counts as one that reported it.
+      tools: [...new Set([...f.tools, ...(before.get(f.fingerprint)?.tools ?? []).filter((t) => !finished.has(t))])],
+      state: "open" as const,
+      firstSeenAt: now,
+      lastSeenAt: now,
+      lastScanId: row.id,
+    });
+    const events: (typeof findingEvent.$inferInsert)[] = [];
+    const event = (findingId: string, type: "opened" | "resolved" | "reopened") =>
+      events.push({ organizationId, findingId, scanId: row.id, type, at: now });
+    const latest = (column: string) => sql.raw(`excluded."${column}"`);
+    for (const some of chunks(report.findings)) {
+      const saved = await tx
+        .insert(finding)
+        .values(some.map(values))
+        .onConflictDoUpdate({
+          target: [finding.organizationId, finding.appId, finding.fingerprint],
+          set: {
+            severity: latest("severity"),
+            confidence: latest("confidence"),
+            title: latest("title"),
+            message: latest("message"),
+            line: latest("line"),
+            snippet: latest("snippet"),
+            package: latest("package"),
+            link: latest("link"),
+            tools: latest("tools"),
+            state: latest("state"),
+            lastSeenAt: latest("last_seen_at"),
+            lastScanId: latest("last_scan_id"),
+          },
+        })
+        .returning({ id: finding.id, fingerprint: finding.fingerprint });
+      for (const { id, fingerprint } of saved) {
+        const old = before.get(fingerprint);
+        if (!old) event(id, "opened");
+        else if (old.state === "resolved") event(id, "reopened");
+      }
+    }
+    const still = new Set(report.findings.map((f) => f.fingerprint));
+    const gone = [...before.values()].filter(
+      (f) =>
+        f.state === "open" &&
+        !still.has(f.fingerprint) &&
+        !skipped.has(f.path) &&
+        f.tools.every((t) => finished.has(t)),
+    );
+    for (const some of chunks(gone)) {
+      const ids = some.map((f) => f.id);
+      await tx
+        .update(finding)
+        .set({ state: "resolved" })
+        .where(and(eq(finding.organizationId, organizationId), inArray(finding.id, ids)));
+      for (const id of ids) event(id, "resolved");
+    }
+    for (const some of chunks(events)) await tx.insert(findingEvent).values(some);
+    await tx
+      .insert(scanRun)
+      .values(report.runs.map(({ complete, ...r }) => ({ ...r, organizationId, scanId: row.id })));
+
+    const broken = report.runs.filter((r) => !r.ok).map((r) => TOOL_LABEL[r.tool] ?? r.tool);
+    const error = broken.length
+      ? `${broken.join(" and ")} didn't finish, so this scan doesn't count as a pass. You can still see what the others found.`
+      : hidden
+        ? `The repo keeps ${hidden === 1 ? "1 file" : `${hidden} files`} out of downloads, so nobody checked ${hidden === 1 ? "it" : "them"}. Remove "export-ignore" from its .gitattributes files, then scan again.`
+        : null;
+    const days = report.vulnerabilityDataAt
+      ? Math.floor((now.getTime() - report.vulnerabilityDataAt.getTime()) / 86_400_000)
+      : 0;
+    const counts = {
+      ...(await openCounts(tx, organizationId, [appId]))(appId),
+      opened: events.filter((e) => e.type !== "resolved").length,
+      resolved: gone.length,
+    };
+    await tx
+      .update(scan)
+      .set({
+        status: error ? "failed" : "done",
+        error,
+        commit,
+        files: report.files,
+        notes:
+          days > 7
+            ? [...report.notes, `The list of known vulnerabilities is ${days} days old, so newer ones may be missing.`]
+            : report.notes,
+        vulnerabilityDataAt: report.vulnerabilityDataAt,
+        counts,
+        finishedAt: now,
+        leaseUntil: null,
+      })
+      .where(and(eq(scan.organizationId, organizationId), eq(scan.id, row.id)));
+    await record(tx, row, {
+      result: error ? "failed" : "done",
+      commit,
+      opened: counts.opened,
+      resolved: counts.resolved,
+    });
+  });
+}
+
+/** The newest scan of each app, and its open findings. For the apps list. */
+export async function scansByApp(tx: Tx, organizationId: string, appIds: string[]) {
+  const rows = appIds.length
+    ? await tx
+        .selectDistinctOn([scan.appId], { scan, name: user.name })
+        .from(scan)
+        .leftJoin(user, eq(user.id, scan.requestedBy))
+        .where(and(eq(scan.organizationId, organizationId), inArray(scan.appId, appIds)))
+        .orderBy(scan.appId, desc(scan.createdAt))
+    : [];
+  const counts = await openCounts(tx, organizationId, appIds);
+  return (appId: string, source: { repoId: string; folder: string; branch: string } | null) => {
+    const last = rows.find((r) => r.scan.appId === appId);
+    // Results from a repo the app is no longer linked to say nothing about it now.
+    if (!last || last.scan.repoId !== source?.repoId || last.scan.folder !== source.folder) return null;
+    if (last.scan.branch !== source.branch) return null;
+    return { last: summaryOf(last.scan, last.name), open: counts(appId) };
+  };
+}
+
+export function listScans(ctx: Context, appId: string): Promise<ScanSummary[]> {
+  return inTenant(ctx, async (tx) => {
+    const [found] = await tx
+      .select({ id: app.id })
+      .from(app)
+      .leftJoin(person, ownerJoin)
+      .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, appId), visibleTo(ctx)));
+    if (!found) throw notFound("App");
+    const rows = await tx
+      .select({ scan, name: user.name })
+      .from(scan)
+      .leftJoin(user, eq(user.id, scan.requestedBy))
+      .where(and(eq(scan.organizationId, ctx.organizationId), eq(scan.appId, appId)))
+      .orderBy(desc(scan.createdAt))
+      .limit(50);
+    return rows.map((r) => summaryOf(r.scan, r.name));
+  });
+}
+
+export function getScan(ctx: Context, id: string): Promise<Scan> {
+  return inTenant(ctx, async (tx) => {
+    const [found] = await tx
+      .select({ scan, app, name: user.name })
+      .from(scan)
+      .innerJoin(app, and(eq(app.organizationId, scan.organizationId), eq(app.id, scan.appId)))
+      .leftJoin(person, ownerJoin)
+      .leftJoin(user, eq(user.id, scan.requestedBy))
+      .where(and(eq(scan.organizationId, ctx.organizationId), eq(scan.id, id), visibleTo(ctx)));
+    if (!found) throw notFound("Scan");
+    const runs = await tx
+      .select()
+      .from(scanRun)
+      .where(and(eq(scanRun.organizationId, ctx.organizationId), eq(scanRun.scanId, id)))
+      .orderBy(asc(scanRun.tool));
+    const { fullName, folder, files, vulnerabilityDataAt } = found.scan;
+    return {
+      ...summaryOf(found.scan, found.name),
+      app: { id: found.app.id, name: found.app.name },
+      repo: { fullName, url: `https://github.com/${fullName}`, folder },
+      files,
+      vulnerabilityDataAt: vulnerabilityDataAt?.toISOString() ?? null,
+      runs: runs.map(({ tool, version, ok, ms, error }) => ({ tool, version, ok, ms, error })),
+    };
+  });
+}
+
+const findingOf = (row: FindingRow, name: string): Finding => ({
+  id: row.id,
+  app: { id: row.appId, name },
+  category: row.category,
+  severity: row.severity,
+  confidence: row.confidence,
+  title: row.title,
+  path: row.path,
+  line: row.line,
+  package: row.package,
+  state: row.state,
+  firstSeenAt: row.firstSeenAt.toISOString(),
+  lastSeenAt: row.lastSeenAt.toISOString(),
+});
+
+export function listFindings(
+  ctx: Context,
+  by: { appId?: string | undefined; state: "open" | "resolved" },
+): Promise<{ findings: Finding[]; more: boolean }> {
+  return inTenant(ctx, async (tx) => {
+    const order = sql`array_position(array['critical', 'high', 'medium', 'low'], ${finding.severity})`;
+    const rows = await tx
+      .select({ finding, name: app.name })
+      .from(finding)
+      .innerJoin(app, and(eq(app.organizationId, finding.organizationId), eq(app.id, finding.appId)))
+      .leftJoin(person, ownerJoin)
+      .where(
+        and(
+          eq(finding.organizationId, ctx.organizationId),
+          eq(finding.state, by.state),
+          // Across all apps, leave out the ones nobody uses anymore.
+          by.appId ? eq(finding.appId, by.appId) : isNull(app.retiredAt),
+          visibleTo(ctx),
+        ),
+      )
+      .orderBy(order, asc(app.name), asc(finding.path), asc(finding.line), asc(finding.id))
+      .limit(LIST + 1);
+    return { findings: rows.slice(0, LIST).map((r) => findingOf(r.finding, r.name)), more: rows.length > LIST };
+  });
+}
+
+export function getFinding(ctx: Context, id: string): Promise<FindingDetail> {
+  return inTenant(ctx, async (tx) => {
+    const [found] = await tx
+      .select({ finding, name: app.name, scan })
+      .from(finding)
+      .innerJoin(app, and(eq(app.organizationId, finding.organizationId), eq(app.id, finding.appId)))
+      .innerJoin(scan, and(eq(scan.organizationId, finding.organizationId), eq(scan.id, finding.lastScanId)))
+      .leftJoin(person, ownerJoin)
+      .where(and(eq(finding.organizationId, ctx.organizationId), eq(finding.id, id), visibleTo(ctx)));
+    if (!found) throw notFound("Finding");
+    const { finding: row, scan: last } = found;
+    const events = await tx
+      .select({ type: findingEvent.type, at: findingEvent.at, scanId: scan.id, commit: scan.commit })
+      .from(findingEvent)
+      .innerJoin(scan, and(eq(scan.organizationId, findingEvent.organizationId), eq(scan.id, findingEvent.scanId)))
+      .where(and(eq(findingEvent.organizationId, ctx.organizationId), eq(findingEvent.findingId, id)))
+      .orderBy(desc(findingEvent.at))
+      .limit(100);
+    const path = row.path.split("/").map(encodeURIComponent).join("/");
+    return {
+      ...findingOf(row, found.name),
+      ruleId: row.ruleId,
+      message: row.message,
+      snippet: row.snippet,
+      link: row.link,
+      tools: row.tools,
+      sourceUrl:
+        last.commit && row.path
+          ? `https://github.com/${last.fullName}/blob/${encodeURIComponent(last.commit)}/${path}${row.line ? `#L${row.line}` : ""}`
+          : null,
+      events: events.map((e) => ({ ...e, at: e.at.toISOString() })),
+    };
+  });
+}

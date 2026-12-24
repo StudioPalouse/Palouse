@@ -1,10 +1,11 @@
-import type { AppStatus } from "@palouse/schemas";
+import { type AppStatus, type Severity as Level, SEVERITIES } from "@palouse/schemas";
 import { type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, useId } from "react";
 
 const PATHS = {
   apps: "M2 3.2A1.2 1.2 0 0 1 3.200 2h2.600A1.200 1.200 0 0 1 7 3.200v2.600A1.200 1.200 0 0 1 5.800 7H3.200A1.200 1.200 0 0 1 2 5.800ZM9 3.200A1.200 1.200 0 0 1 10.200 2h2.600A1.200 1.200 0 0 1 14 3.200v2.600A1.200 1.200 0 0 1 12.800 7h-2.600A1.200 1.200 0 0 1 9 5.800ZM2 10.200A1.200 1.200 0 0 1 3.200 9h2.600A1.200 1.200 0 0 1 7 10.200v2.600A1.200 1.200 0 0 1 5.800 14H3.200A1.200 1.200 0 0 1 2 12.800ZM9 10.200A1.200 1.200 0 0 1 10.200 9h2.600a1.200 1.200 0 0 1 1.200 1.200v2.600a1.200 1.200 0 0 1-1.200 1.200h-2.600A1.200 1.200 0 0 1 9 12.800Z",
   systems:
     "M13 4c0 1.100-2.200 2-5 2S3 5.100 3 4s2.200-2 5-2 5 .900 5 2ZM3 4v8c0 1.100 2.200 2 5 2s5-.900 5-2V4M3 8c0 1.100 2.200 2 5 2s5-.900 5-2",
+  findings: "M8 2 13 3.800V8c0 3-2 5-5 6-3-1-5-3-5-6V3.800ZM8 5.300v3M8 10.900v.100",
   members: "M8 7.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5ZM3 13.500c.500-2.500 2.500-4 5-4s4.500 1.500 5 4",
   activity: "M3 3.500h10M3 8h10M3 12.500h6",
   account:
@@ -55,6 +56,31 @@ export function Status({ status }: { status: AppStatus }) {
     <span className={`pill pill-${tone}`}>
       <Icon name={icon} size={14} />
       {label}
+    </span>
+  );
+}
+
+const LEVEL: Record<Level, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
+/** A word and a number of bars, so it doesn't depend on seeing the color. */
+export function Severity({ level }: { level: Level }) {
+  const bars = SEVERITIES.length - SEVERITIES.indexOf(level);
+  return (
+    <span className={`severity severity-${level}`}>
+      <svg aria-hidden="true" width="14" height="12" viewBox="0 0 14 12" className="shrink-0">
+        {[1, 2, 3, 4].map((n) => (
+          <rect
+            key={n}
+            x={(n - 1) * 3.7}
+            y={12 - n * 3}
+            width="2.6"
+            height={n * 3}
+            rx=".6"
+            fill="currentColor"
+            opacity={n <= bars ? 1 : 0.28}
+          />
+        ))}
+      </svg>
+      {LEVEL[level]}
     </span>
   );
 }

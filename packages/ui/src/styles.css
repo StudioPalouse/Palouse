@@ -212,6 +212,103 @@
     background: var(--sunken);
   }
 
+  .severity {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    width: 86px;
+    padding: 3px 8px;
+    border-radius: var(--radius-pill);
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+  }
+  .severity-critical {
+    color: var(--critical);
+    background: var(--criticalSoft);
+  }
+  .severity-high {
+    color: var(--high);
+    background: var(--highSoft);
+  }
+  .severity-medium {
+    color: var(--medium);
+    background: var(--mediumSoft);
+  }
+  .severity-low {
+    color: var(--low);
+    background: var(--lowSoft);
+  }
+
+  .finding-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 10px 16px;
+    color: var(--ink);
+    text-decoration: none;
+    cursor: pointer;
+    transition: background var(--duration-quick);
+  }
+  .finding-row:hover {
+    background: var(--sunken);
+    color: var(--ink);
+  }
+  .finding-row:focus-visible {
+    outline-offset: -2px;
+  }
+  /* The arrow that says a row opens. */
+  summary.finding-row {
+    list-style: none;
+  }
+  summary.finding-row::-webkit-details-marker {
+    display: none;
+  }
+  summary.finding-row::after {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border: solid var(--muted);
+    border-width: 0 1.6px 1.6px 0;
+    transform: rotate(45deg);
+  }
+  details[open] > summary.finding-row::after {
+    transform: rotate(225deg);
+  }
+
+  .code {
+    overflow-x: auto;
+    border-top: 1px solid var(--line);
+    font: 400 13px / 20px var(--font-mono);
+  }
+  .code pre {
+    width: max-content;
+    min-width: 100%;
+    margin: 0;
+    padding: 8px 0;
+    font: inherit;
+    tab-size: 2;
+  }
+  .code-line {
+    display: block;
+    padding-right: 16px;
+  }
+  .code-number {
+    display: inline-block;
+    width: 48px;
+    margin-right: 12px;
+    padding-right: 8px;
+    color: var(--muted);
+    text-align: right;
+    user-select: none;
+  }
+  .code-hit {
+    background: var(--mediumSoft);
+  }
+
   .facts {
     display: grid;
     grid-template-columns: 104px minmax(0, 1fr);

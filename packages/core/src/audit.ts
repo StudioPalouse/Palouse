@@ -30,7 +30,8 @@ function hashOf(row: Omit<Row, "hash">) {
 /** Call in the same transaction as the change, so neither can exist without the other. */
 export async function audit(
   tx: Tx,
-  ctx: Pick<Context, "organizationId" | "user">,
+  /** The id is empty when Palouse did it by itself, such as finishing a scan. */
+  ctx: { organizationId: string; user: { id: string | null; name: string } },
   event: { action: string; entity: { type: string; id: string; name: string }; before?: Values; after?: Values },
 ) {
   // Writers in one organization take turns, so the chain never forks.
