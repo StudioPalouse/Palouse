@@ -5,6 +5,7 @@ import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { addExcerpts, compact, dropPublicKeys, readNames, redactAll, type Sarif, secretsIn } from "../src/excerpts.ts";
 import { extract, LIMITS, safePath } from "../src/extract.ts";
+import { npmOrigins, originsOf, reportedIn } from "../src/origins.ts";
 
 type Entry = { name: string; body?: string; type?: string; link?: string; size?: number };
 function tar(entries: Entry[]) {
@@ -156,5 +157,66 @@ describe("what's sent back", () => {
         expect(["code", "config"]).toContain(category);
       }
     }
+  });
+});
+
+describe("finding out what brings a package in", () => {
+  const lock = (packages: object) => JSON.stringify({ lockfileVersion: 3, packages });
+  const npm = (packages: object) =>
+    Object.fromEntries(npmOrigins("l", lock(packages), () => true).map((o) => [`${o.name}@${o.version}`, o.via]));
+
+  it("follows the lockfile the way Node looks packages up", () => {
+    expect(
+      npm({
+        "": { dependencies: { astro: "^5" }, devDependencies: { tw: "^4" } },
+        "node_modules/astro": { version: "5.0.0", dependencies: { vite: "^6", shared: "1" } },
+        "node_modules/astro/node_modules/vite": { version: "6.0.0", dependencies: { deep: "1" } },
+        "node_modules/tw": { version: "4.0.0", peerDependencies: { vite: "*" }, dependencies: { shared: "1" } },
+        "node_modules/vite": { version: "8.0.0" },
+        "node_modules/deep": { version: "1.0.0", dependencies: { astro: "*" } },
+        "node_modules/shared": { version: "1.0.0" },
+        "node_modules/unused": { version: "1.0.0" },
+      }),
+    ).toEqual({
+      "astro@5.0.0": [],
+      "vite@6.0.0": ["astro"],
+      "tw@4.0.0": [],
+      "vite@8.0.0": ["tw"],
+      "deep@1.0.0": ["astro"],
+      "shared@1.0.0": ["astro", "tw"],
+    });
+  });
+
+  it("counts what a workspace asks for as the app's own", () => {
+    expect(
+      npm({
+        "": { workspaces: ["web"] },
+        web: { name: "web", version: "1.0.0", dependencies: { a: "1" } },
+        "node_modules/web": { resolved: "web", link: true },
+        "node_modules/a": { version: "1.0.0", dependencies: { b: "1" } },
+        "node_modules/b": { version: "2.0.0" },
+      }),
+    ).toEqual({ "a@1.0.0": [], "b@2.0.0": ["a"] });
+  });
+
+  it("reads only the lockfiles that were reported, and copes with broken ones", async () => {
+    const box = await mkdtemp(join(tmpdir(), "palouse-origins-"));
+    const good = lock({ "": { dependencies: { a: "1" } }, "node_modules/a": { version: "1.0.0" } });
+    await writeFile(join(box, "package-lock.json"), good);
+    await writeFile(join(box, "npm-shrinkwrap.json"), '{"packages":{"":null,"node_modules/a":7}');
+    const reported = ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "gone/package-lock.json"];
+    expect(
+      await originsOf(
+        box,
+        reported.map((path) => ({ path, name: "a" })),
+      ),
+    ).toEqual([{ path: "package-lock.json", name: "a", version: "1.0.0", via: [] }]);
+    expect(await originsOf(box, [{ path: "package-lock.json", name: "other" }])).toEqual([]);
+  });
+
+  it("reads the name out of each tool's message", () => {
+    expect(reportedIn("Package: @a/b\nInstalled Version: 1")).toBe("@a/b");
+    expect(reportedIn("Package '@a/b@1.0.0' is vulnerable to 'CVE-1'.")).toBe("@a/b");
+    expect(reportedIn("Something else")).toBeNull();
   });
 });

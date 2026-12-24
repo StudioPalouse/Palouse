@@ -2,6 +2,7 @@ import {
   type App,
   type Finding,
   type FindingCategory,
+  packageAdvice,
   type ScanStatus,
   type ScanSummary,
   SEVERITIES,
@@ -13,7 +14,7 @@ import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from "@tans
 import { Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
-import { formatMoment, newest, plural } from "../format.ts";
+import { formatMoment, plural } from "../format.ts";
 import { Back, PageHeader } from "../layout.tsx";
 
 const CATEGORY: Record<FindingCategory, string> = {
@@ -158,12 +159,13 @@ export function FindingList({ findings, showApp }: { findings: Finding[]; showAp
     </ul>
   );
 }
-function advice(all: Finding[]) {
-  const fixes = all.flatMap((f) => (f.package?.fixedIn ? [f.package.fixedIn] : []));
-  if (!fixes.length) return "There's no fixed version yet. Consider another package.";
-  const update = `Update to ${newest(fixes)} or later`;
-  return fixes.length === all.length ? `${update}.` : `${update}. That fixes ${fixes.length} of ${all.length}.`;
-}
+const advice = (all: Finding[]) =>
+  all[0]?.package
+    ? packageAdvice(
+        all[0].package,
+        all.map((f) => f.package?.fixedIn ?? null),
+      )
+    : "";
 
 export function FindingDetail() {
   const { id } = useParams({ from: "/shell/findings/$id" });
@@ -222,6 +224,12 @@ export function FindingDetail() {
                   <dd>
                     {f.package.name} {f.package.version}
                   </dd>
+                  {f.package.via && (
+                    <>
+                      <dt>Comes from</dt>
+                      <dd>{f.package.via.join(", ") || "Your app asks for it directly"}</dd>
+                    </>
+                  )}
                   <dt>Fixed in</dt>
                   <dd>{f.package.fixedIn ?? "No fix yet"}</dd>
                   <dt>Also called</dt>
