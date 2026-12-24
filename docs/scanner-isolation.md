@@ -51,9 +51,13 @@ The user namespace limit has to be set before `unshare` runs. It was tested in t
 
 With the policy on, the Palouse server sent 30MB to the scan machine over the private network in 0.25 seconds and got the reply. The server must stream it: its machine has 256MB of memory, and holding 30MB at once ran it out.
 
+## The real scan app
+
+Tested on 2026-12-24 with `palouse-test-scan`. The scan machine checked its own isolation, took the code and returned the same findings as a local scan in 44 seconds, including starting and destroying the machine.
+
 ## Rules for the scanner
 
 - Use both layers. If either can't be set up, the scan fails.
-- The escape test runs in CI and against the hosted scan app, and first checks that the probe can get out without protection. Otherwise a broken probe would look like a pass.
+- The escape test runs in CI and inside every hosted scan machine. CI first checks that the probe can get out without protection. Otherwise a broken probe would look like a pass.
 - Policies filter by port and not by sender, so the scan machine needs a one-time key to accept code.
 - The machine holds no secrets, and is destroyed after one scan.

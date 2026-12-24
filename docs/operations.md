@@ -67,7 +67,7 @@ If `scripts/scan-app.sh` has been run, it also builds the scanner from the same 
 
 ## Scans
 
-Each scan runs on a Fly machine of its own, in `palouse-test-scan` or `palouse-prod-scan`. The server starts it, sends it the code, reads the result and destroys it. Nothing runs between scans. The app keeps one 6GB volume with the lists of known vulnerabilities. A scan refreshes them first if they're over a day old, which adds a few minutes. Volumes attach to one machine, so scans run one at a time.
+Each scan runs on a Fly machine of its own, in `palouse-test-scan` or `palouse-prod-scan`. The server starts it, sends it the code, reads the result and destroys it. Nothing runs between scans. The app keeps one 6GB volume with the lists of known vulnerabilities. A scan refreshes them first if they're over a day old, which adds about three minutes. A scan takes under a minute otherwise, and costs a small fraction of a cent. The volume is about $0.90 a month. Volumes attach to one machine, so scans run one at a time.
 
 Set it up once, then deploy:
 

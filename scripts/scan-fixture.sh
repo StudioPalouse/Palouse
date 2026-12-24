@@ -3,7 +3,7 @@
 # usage: scripts/scan-fixture.sh <folder> <result.json>   (needs the palouse-scan-dev data volume)
 set -euo pipefail
 box=$(mktemp -d)
-trap 'chmod -R u+w "$box"; rm -r "$box"' EXIT
+trap 'rm -rf "$box"' EXIT
 mkdir "$box/repo" "$box/out" && cp -R "$1/." "$box/repo" && rm -f "$box/repo/expected-findings.json" && chmod 777 "$box/out"
 COPYFILE_DISABLE=1 tar -czf "$box/in.tar.gz" -C "$box" repo
 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
