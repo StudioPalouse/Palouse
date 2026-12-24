@@ -1,0 +1,117 @@
+DRAFT FOR LEGAL REVIEW. NOT IN FORCE.
+This text grants no rights until Studio Palouse removes this notice. Items in
+[BRACKETS] are open.
+
+Palouse Commercial License
+Version 1.0-draft.1
+
+Copyright (C) 2026 Studio Palouse. All rights reserved.
+
+1. What this covers
+
+   This license covers the contents of the "ee" directory of the Palouse
+   repository, and any other file that says it is under this license (the
+   "Commercial Software"). The rest of Palouse is licensed separately under the
+   GNU Affero General Public License, version 3 (the "Core"). Nothing here
+   limits rights you have in the Core under that license.
+
+2. Definitions
+
+   "Studio Palouse", "we" and "us" mean [FULL LEGAL NAME, ENTITY TYPE AND
+   STATE], doing business as Studio Palouse.
+
+   "You" means the person or organization using the Commercial Software. An
+   organization includes the affiliates it controls, is controlled by, or is
+   under common control with.
+
+   "Subscription" means a current, paid or otherwise written agreement with us
+   that covers your use of the Commercial Software, including its limits on
+   features, users, apps or term.
+
+   "Production Use" means any use other than Evaluation Use.
+
+   "Evaluation Use" means developing, testing or evaluating the Commercial
+   Software in a non-production environment, without using it to govern apps
+   that your organization relies on.
+
+3. What you may do without a Subscription
+
+   You may view, copy and modify the Commercial Software for Evaluation Use, and
+   to prepare contributions to Palouse. You may share your modifications with
+   others only as patches, or in a public fork of the Palouse repository that
+   keeps this license in place.
+
+4. What you may do with a Subscription
+
+   While your Subscription is current, and within its limits, you may also run
+   the Commercial Software, and your modifications of it, for Production Use in
+   your own organization. Contractors may do so on your behalf, and you are
+   responsible for what they do.
+
+5. Combining with the Core
+
+   To the extent that we hold the necessary rights in the Core, we permit you to
+   combine and run the Commercial Software with the Core as this license allows,
+   without the Commercial Software becoming subject to the GNU Affero General
+   Public License. [COUNSEL TO CONFIRM WORDING, AND WHETHER AN ADDITIONAL
+   PERMISSION SHOULD ALSO BE STATED WITH THE CORE LICENSE.]
+
+6. What you may not do
+
+   Except where section 3 or a written agreement with us allows it, you may not:
+
+   a. use the Commercial Software for Production Use without a Subscription, or
+      beyond the limits of your Subscription;
+   b. sell, rent, sublicense or distribute the Commercial Software;
+   c. provide it to third parties as a hosted or managed service;
+   d. remove, disable or work around license checks or usage limits; or
+   e. remove or change copyright or license notices.
+
+   These limits do not apply where the law does not allow them.
+
+7. Ownership and modifications
+
+   We keep all rights in the Commercial Software that this license does not
+   grant. You keep the rights you have in your own modifications, but they
+   include our work, so you may use them only as this license allows.
+   Contributions you send us are covered by our contributor license agreement.
+   This license does not grant rights in our names or logos.
+
+8. Third-party components
+
+   Components from others that come with the Commercial Software remain under
+   their own licenses.
+
+9. Your data
+
+   License checks work offline. The Commercial Software will not send us your
+   data or usage information unless you turn that on or agree to it in writing.
+
+10. Ending this license
+
+   Your rights under this license end if you break it and do not fix the problem
+   within 30 days after we tell you. When a Subscription ends, the rights in
+   section 4 end with it. You may still use the Core, and you may still access
+   and export your data.
+
+11. No warranty
+
+   THE COMMERCIAL SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IT DOES NOT GUARANTEE THAT AN
+   APP IT HAS CHECKED OR APPROVED IS SECURE.
+
+12. Limit of liability
+
+   TO THE EXTENT THE LAW ALLOWS, STUDIO PALOUSE AND ITS CONTRIBUTORS ARE NOT
+   LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL OR CONSEQUENTIAL DAMAGES, OR FOR
+   ANY LOSS OF DATA, PROFITS OR BUSINESS, ARISING FROM THE COMMERCIAL SOFTWARE
+   OR THIS LICENSE. [LIABILITY CAP, IF ANY, FOR USE WITHOUT A SUBSCRIPTION.]
+
+13. General
+
+   If a Subscription agreement conflicts with this license, the Subscription
+   agreement applies. This license is governed by the laws of [STATE], without
+   regard to its conflict of laws rules, and disputes go to the courts of
+   [COUNTY AND STATE]. If part of this license cannot be enforced, the rest
+   stays in effect. [EXPORT CONTROL AND GOVERNMENT USE CLAUSES, IF NEEDED.]
