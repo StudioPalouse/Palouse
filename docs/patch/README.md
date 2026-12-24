@@ -1,6 +1,14 @@
 # Patch API notes for the adapter
 
-Drafted from the Patch source (`src/server/api.ts`, `src/shared/domain.ts`), December 2026. Not yet tested against a running Patch. The adapter belongs in `/ee`.
+Drafted from the Patch source (`src/server/api.ts`, `src/shared/domain.ts`), December 2026. Not yet tested against a running Patch. The adapter is part of core.
+
+It has two jobs: read Patch's systems, so they aren't kept twice, and show Palouse's apps in Patch.
+
+## Systems, from Patch to Palouse
+
+- `GET /systems` gives the list. Palouse keeps the name and stores the Patch id in `external_refs.patch`. Vendor, owner, contract and support details stay in Patch.
+- The first sync matches names to systems already in Palouse, ignoring case, spaces and punctuation. An admin confirms anything that doesn't match exactly.
+- When Patch is connected, systems are renamed in Patch.
 
 ## Access
 
@@ -10,7 +18,7 @@ Drafted from the Patch source (`src/server/api.ts`, `src/shared/domain.ts`), Dec
 
 ## Mapping
 
-A Palouse app becomes a Patch **artifact**.
+A Palouse app becomes a Patch **artifact**. Patch has no field yet for the systems an app depends on, and needs one before a system's page can list them.
 
 | Patch field | From Palouse |
 |---|---|

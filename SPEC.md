@@ -25,10 +25,14 @@ Status: approved. The build order is in [docs/milestones.md](docs/milestones.md)
 
 An app has one governance record, in Palouse. Patch can show that app as an artifact with a link back.
 
+**The list of systems has one home, and the customer picks it.** Many IT teams already keep one, in Patch, ServiceNow or a similar tool, and shouldn't have to keep a second. Palouse reads systems from that source, or keeps a simple list of names if there isn't one. Vendor, contract, owner and support details are never copied into Palouse. What Palouse adds is the link between an app and a system: which apps use it, how sensitive the data is, and whether that was found in the code or entered by a person. It gives those links back, so a system's page in Patch can show the internal apps that depend on it.
+
+The Patch connection is part of core, like the other connectors.
+
 The two may merge later, so Palouse keeps that door open:
 
 - The same stack and auth library as Patch, and the same organization, team and person concepts.
-- `external_refs` on apps, teams and people, so records can be matched across products.
+- `external_refs` on apps, systems, teams and people, so records can be matched across products.
 - No shared database and no shared code package yet. Integration goes through public APIs and events.
 
 ## 3. Architecture
@@ -57,6 +61,7 @@ packages/
   core/       domain services; the only code that touches tenant data
   db/         schema, migrations, tenant-scoped client
   schemas/    Zod schemas and event types, shared everywhere
+  ingest/     reads repositories and works out what an app is (reads files, never runs them)
   policy/     policy parsing and evaluation (pure functions)
   sarif/      SARIF parsing and normalization
   rules/      Palouse rule pack for AI-built apps
@@ -117,9 +122,11 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `team` | name, external_refs |
 | `person` | name, email, linked user (optional). Owners need not have a login |
 | `app` | name, slug, owner, team, builder_tool, source_kind, deployed_url, deployed_at, risk_tier, status, last_scan_id, external_refs |
-| `app_data_source` | app, kind, name, classification (public, internal, confidential, regulated), detected or declared |
-| `source_connection` | provider (github, gitlab), installation id, encrypted credentials |
-| `app_source` | app, connection, repo, branch, subdirectory. Several apps can share a monorepo |
+| `system` | name, external_refs. One record however the name is typed, and duplicates can be combined |
+| `app_system` | app, system, classification of the data (public, internal, confidential, regulated), evidence from the code. No evidence means a person added it |
+| `source_connection` | provider (github, gitlab), installation id, account. GitHub tokens are made when needed and never stored |
+| `repo_inspection` | What reading a repository found, kept for a day until someone confirms it. Only the person who asked can use it |
+| `app_source` | app, provider's repository id, name, branch, folder, commit, what was detected. Several apps can share a repository, and one place can't be registered twice |
 | `scan` | app, trigger, commit or upload digest, status, scanner versions, database versions, timings, error |
 | `scan_run` | scan, tool, status, duration, SARIF document |
 | `finding` | app, fingerprint, rule, tool, severity, category, location, redacted snippet, first seen, last seen, state |
@@ -149,11 +156,27 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 
 ## 6. Ingestion
 
-1. **GitHub App** (GitLab later in v1). Least privilege: read contents and metadata, write checks. An admin picks which repositories become apps, and nothing is scanned until then.
-2. **CLI or zip.** `palouse push` packs the working tree, respects `.gitignore` and prints what it will send. `.env` files are excluded, but their presence is reported.
-3. **Manual registration.** For apps with no exportable source, such as Power Apps, Retool or ServiceNow. Takes a URL, a builder, an owner and data sources. These apps get the external check and a policy questionnaire, and the UI always labels them "URL only", so nobody mistakes that for a source scan.
+Pointing at the repository is the main way to add an app. Palouse reads a few files and fills in the details, and a person confirms them.
 
-The builder tool is detected from repository evidence and can be corrected by hand.
+1. **GitHub** (GitLab later in v1). Paste a link to a public repository, or connect the GitHub App for private ones. The app asks only to read contents, metadata and organization membership. Permission to write checks is asked for when status checks arrive. An admin or reviewer picks which private repositories become apps, and nothing is read or scanned until then.
+2. **CLI or zip.** `palouse push` packs the working tree, respects `.gitignore` and prints what it will send. `.env` files are excluded, but their presence is reported.
+3. **Manual registration.** For apps with no exportable source, such as Power Apps, Retool or ServiceNow. Takes a URL, a builder, an owner and the systems it uses. These apps get the external check and a policy questionnaire, and the UI always labels them "URL only", so nobody mistakes that for a source scan.
+
+**What the repository fills in:**
+
+| Detail | Evidence |
+|---|---|
+| Name, description | Repository or folder name, GitHub description, `package.json`, README |
+| Builder tool | Files and packages the tool leaves behind, and who wrote recent commits. "Not known" when nothing shows it |
+| Web address | The website set on GitHub, `CNAME`, `fly.toml`. The person still confirms it may be checked |
+| Systems | npm and Python packages, setting names in `.env.example`, and folders such as `supabase/` |
+| Owner | Suggested from recent commits, never set without asking |
+
+Risk tier and data sensitivity are always a person's call. Each detected value shows where it was found.
+
+This step reads text through GitHub's API, at one commit, with limits on file size and count. It doesn't clone, unpack or run anything, never opens a real `.env`, and keeps the names of settings but not their values. It covers package lists and example settings only, so the scanner will add systems found in the code itself.
+
+**Who can connect GitHub.** The installation id that GitHub sends back can be forged, so Palouse also asks GitHub whether the person owns that account before connecting it. Members can add public repositories, but not reach private ones through Palouse.
 
 ## 7. Security analysis
 
@@ -294,7 +317,9 @@ IT teams already run their work in Zendesk, ServiceNow and similar tools, so Pal
 - One finding has at most one open ticket per provider, and retries don't create duplicates.
 - Tickets carry the title, severity, app, owner and a link. They never contain secrets or code.
 
-All providers use one interface: create, update, read status, receive webhook. Zendesk comes first, then ServiceNow, then Jira Service Management. These connectors are part of core, so a new customer can connect the tools they already use on the first day. Webhooks cover everything else.
+**Systems come from here too.** Patch first, then ServiceNow, can be the source of the systems list described in section 2. Patch stays editable only in Patch, and Palouse stores its ids in `external_refs`.
+
+All ticket providers use one interface: create, update, read status, receive webhook. Zendesk comes first, then ServiceNow, then Jira Service Management. These connectors are part of core, so a new customer can connect the tools they already use on the first day. Webhooks cover everything else.
 
 ## 13. API
 
@@ -311,7 +336,9 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Standards | `GET, POST /standards`, `POST /standards/:id/publish`, `GET /build-context` |
 | Comments | `GET, POST /comments`, `PATCH /comments/:id` |
 | Tickets | `GET, POST /tickets`, `POST /hooks/tickets/:provider` |
-| Connections | `GET, POST, DELETE /connections`, `POST /hooks/github`, `POST /hooks/gitlab` |
+| Systems | `GET /systems`, `PATCH /systems/:id` (rename, or combine two) |
+| Repositories | `POST /repo-inspections`. Pass its id to `POST /apps` or `PATCH /apps/:id` to link the repository |
+| Connections | `GET /connections`, `POST /connections/github`, `GET /connections/:id/repositories`, `DELETE /connections/:id`, `POST /hooks/github`, `POST /hooks/gitlab` |
 | Events | `GET /events`, `GET, POST, DELETE /webhooks`, `POST /webhooks/:id/test` |
 | Audit | `GET /audit`, `GET /audit/verify` |
 
@@ -349,6 +376,8 @@ There are deliberately no tools to approve, waive or change policy, standards or
 | One tenant reads another's data | Scoped core services, composite foreign keys, row-level security, a cross-tenant test for every route |
 | URL check used to reach internal services (SSRF) | Address blocking, DNS pinning, redirect rechecks. The checker runs without database credentials |
 | Webhook URL used for SSRF | Same guarded client |
+| Someone connects a GitHub account that isn't theirs | Signed state tied to the person who started, and an ownership check with GitHub |
+| A repository written to mislead or slow the reader | Size and count limits, hidden characters removed, results are suggestions a person confirms |
 | Stolen Git credentials | GitHub App tokens are short-lived and minted per job. Stored secrets are encrypted with a key held outside the database |
 | Forged inbound webhooks | Signature check and replay protection |
 | A leaked secret is leaked again by Palouse | Redaction before storage, logs, events and MCP. Only a keyed hash is kept for matching |
@@ -376,9 +405,9 @@ The worker runs inside the app machine at first, to save cost. The machine must 
 
 - Everything outside `/ee` is AGPL-3.0. `/ee` is source-available under a commercial license, drafted in [ee/LICENSE](ee/LICENSE) and not in force until counsel approves it. Copyright Studio Palouse.
 - Outside contributors sign a contributor license agreement, as in Patch.
-- `/ee` in v1: SSO/SCIM, fine-grained RBAC, compliance report export, the Patch adapter.
+- `/ee` in v1: SSO/SCIM, fine-grained RBAC, compliance report export.
 - License tiers are checked offline with a signed license file. An expired license turns `/ee` features off and never blocks core or hides data.
-- Core is useful alone: registry, scans, policy, approvals, audit log, design systems, building standards, comments, IT tool connectors, MCP and webhooks.
+- Core is useful alone: registry, scans, policy, approvals, audit log, design systems, building standards, comments, IT tool and Patch connectors, MCP and webhooks.
 
 ## 17. Assumptions
 

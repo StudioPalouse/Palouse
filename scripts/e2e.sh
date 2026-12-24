@@ -5,7 +5,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PALOUSE_PORT=3200 POSTGRES_PORT=5435 PALOUSE_BASE_URL=http://localhost:3200
 export PALOUSE_ADMIN_EMAIL=admin@example.com PALOUSE_ORG_NAME="Ridgeline Freight" RESEND_API_KEY=
-compose() { docker compose -p palouse-e2e "$@"; }
+export GITHUB_APP_SLUG=palouse-fake GITHUB_APP_CLIENT_ID=fake-client GITHUB_APP_CLIENT_SECRET=fake-secret
+GITHUB_APP_PRIVATE_KEY=$(openssl genrsa 2048 2>/dev/null | base64 | tr -d '\n')
+export GITHUB_APP_PRIVATE_KEY
+compose() { docker compose -p palouse-e2e -f docker-compose.yml -f scripts/e2e.yml "$@"; }
 cleanup() { compose down --volumes --timeout 2 >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 cleanup

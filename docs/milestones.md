@@ -5,13 +5,13 @@ Every milestone ends with a demo that runs from a clean checkout and passing tes
 | # | Milestone | Done when |
 |---|---|---|
 | 0 | **Spec and design** | SPEC.md, design tokens and screen mocks are approved. No product code before this |
-| 1 | **Registry, Git ingest, scanner pipeline** | `docker compose up`, connect GitHub or push a fixture with the CLI, and see normalized findings. All three fixture apps produce exactly their expected findings, and the scanner escape tests pass |
+| 1 | **Registry, Git ingest, scanner pipeline** | `docker compose up`, point at a repo to register an app with its details filled in, and see normalized findings. All three fixture apps produce exactly their expected findings, and the scanner escape tests pass |
 | 2 | **AI-app rules and URL checks** | The rule pack catches every planted flaw in the fixtures and stays quiet on the fixed copy of each. A URL-only app can be registered and checked. SSRF tests pass |
 | 3 | **Policy, approvals, collaboration** | A pull request that adds a leaked key gets a failing check. A reviewer comments on and approves a business-critical release from a phone. The audit chain verifies |
 | 4 | **Design systems and building standards** | Set up a design system from tokens, npm or Storybook, publish a standard, see violations of both in a fixture, and export working agent instruction files |
 | 5 | **MCP, events, webhooks** | Two different coding agents connect to the same Palouse, build a screen that passes conformance, register the app and fetch its results. A signed webhook arrives for each event type |
-| 6 | **Hosted, GitLab, `/ee`** | Invite-only hosted version is live with tested backups. GitLab reaches parity with GitHub. The Patch adapter stub works, and core builds without `/ee` |
-| 7 | **IT tool integrations** | A critical finding opens a Zendesk ticket, and the ticket updates when the finding resolves. ServiceNow passes the same tests |
+| 6 | **Hosted, GitLab, `/ee`** | Invite-only hosted version is live with tested backups. GitLab reaches parity with GitHub, and core builds without `/ee` |
+| 7 | **IT tool integrations** | A critical finding opens a Zendesk ticket, and the ticket updates when the finding resolves. ServiceNow passes the same tests. Systems can come from Patch or ServiceNow, and Patch shows the apps that use each one |
 
 ## Milestone 1 fixtures
 

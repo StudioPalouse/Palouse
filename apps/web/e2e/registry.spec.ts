@@ -18,10 +18,103 @@ test.beforeEach(({ page }) => {
 });
 test.afterEach(() => expect(problems).toEqual([]));
 
+/** Both screen sizes share one Palouse, so they add different repos. */
+const REPO = {
+  desktop: {
+    name: "Invoice matcher",
+    link: "https://github.com/ridgeline/invoice-matcher",
+    builder: "Lovable",
+    system: "NetSuite",
+  },
+  phone: {
+    name: "Rate lookup",
+    link: "https://github.com/ridgeline/tools/tree/main/apps/rate-lookup",
+    builder: "Claude Code",
+    system: "Snowflake",
+  },
+};
+
+test("connect GitHub and add an app from its repo", async ({ page }, info) => {
+  const repo = REPO[info.project.name as keyof typeof REPO];
+  const shot = (name: string) =>
+    page.screenshot({ path: `test-results/shots/${info.project.name}-${name}.png`, fullPage: true });
+  await page.goto("/");
+  await page.getByRole("link", { name: "Add app" }).first().click();
+  await page.getByRole("button", { name: "Connect GitHub" }).click();
+  await expect(page.getByText("GitHub is connected")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add ridgeline/invoice-matcher" })).toBeVisible();
+  await check(page);
+  await shot("repo");
+
+  if (info.project.name === "desktop") {
+    await page.getByRole("button", { name: "Add ridgeline/invoice-matcher" }).click();
+  } else {
+    await page.getByLabel("Link to the repo").fill(repo.link);
+    await page.getByRole("button", { name: "Read repo" }).click();
+  }
+  await expect(page.getByText(/Read from main at c0ffee/)).toBeVisible();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(repo.name);
+  await expect(page.getByLabel("Built with")).toHaveValue(repo.builder.toLowerCase().replace(" ", "-"));
+  await check(page);
+  await shot("found");
+  await page.getByLabel("Owner", { exact: true }).selectOption("Add Tomas Reyes");
+  await page.getByLabel("Risk tier").selectOption("Team");
+  const allowed = page.getByLabel(/I'm allowed/);
+  if (await allowed.isVisible()) await allowed.check();
+  for (const field of await page.getByLabel(/^How sensitive/).all()) await field.selectOption("Confidential");
+  await page.getByRole("button", { name: "Add app" }).click();
+
+  await expect(page.getByRole("heading", { name: repo.name, level: 1 })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^ridgeline\// })).toBeVisible();
+  await expect(page.getByText(/Found: /).first()).toBeVisible();
+  await check(page);
+  await shot("from-repo");
+
+  await page.goto("/apps/new");
+  await page.getByLabel("Link to the repo").fill(repo.link);
+  await page.getByRole("button", { name: "Read repo" }).click();
+  await expect(page.getByText("already registered as")).toBeVisible();
+
+  await page.goto("/systems");
+  const system = page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("heading", { name: repo.system, exact: true }) });
+  await expect(system.getByRole("link", { name: repo.name })).toBeVisible();
+  await check(page);
+  await shot("systems");
+});
+
+test("combine a system that was entered twice", async ({ page }, info) => {
+  const [right, wrong] = [`Workday ${info.project.name}`, `Workday HR ${info.project.name}`];
+  await page.goto("/apps/new/by-hand");
+  await page.getByLabel("Name", { exact: true }).fill(`Leave ${info.project.name}`);
+  await page.getByLabel("Risk tier").selectOption("Personal");
+  for (const [i, name] of [right, wrong].entries()) {
+    await page.getByRole("button", { name: "Add system" }).click();
+    await page.getByLabel(`System ${i + 1}`, { exact: true }).fill(name);
+    await page.getByLabel(`How sensitive is the data in ${name}`, { exact: true }).selectOption("Internal");
+  }
+  await page.getByRole("button", { name: "Add app" }).click();
+  await expect(page.getByRole("link", { name: "Link its repo" })).toBeVisible();
+  await page.goto("/systems");
+  await page.getByRole("button", { name: `Rename ${wrong}` }).click();
+  await page.getByLabel("System name").fill(right);
+  problems.length = 0;
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("alert")).toContainText("already a system");
+  await check(page);
+  // The browser logs the refusal itself.
+  problems = problems.filter((p) => !p.includes("409"));
+  await page.getByRole("button", { name: "Combine them" }).click();
+  await expect(page.getByRole("heading", { name: wrong })).toBeHidden();
+  await expect(page.getByRole("heading", { name: right, exact: true })).toBeVisible();
+});
+
 test("register, change and retire an app", async ({ page }, info) => {
   const name = `Invoice Matcher ${info.project.name}`;
   await page.goto("/");
   await page.getByRole("link", { name: "Add app" }).first().click();
+  await page.getByRole("link", { name: "Add it by hand" }).click();
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("What it does").fill("Matches carrier invoices to loads");
   await page.getByLabel("Owner", { exact: true }).selectOption("Someone new");
@@ -32,8 +125,9 @@ test("register, change and retire an app", async ({ page }, info) => {
   await page.getByLabel("Risk tier").selectOption("Business-critical");
   await page.getByLabel("Web address").fill("https://invoices.example.com");
   await page.getByLabel(/I'm allowed/).check();
-  await page.getByRole("button", { name: "Add data" }).click();
-  await page.getByLabel("Data source 1", { exact: true }).fill("NetSuite");
+  await page.getByRole("button", { name: "Add system" }).click();
+  await page.getByLabel("System 1", { exact: true }).fill("NetSuite");
+  await page.getByLabel("How sensitive is the data in NetSuite").selectOption("Confidential");
   await check(page);
   await page.screenshot({ path: `test-results/shots/${info.project.name}-form.png`, fullPage: true });
   await page.getByRole("button", { name: "Add app" }).click();

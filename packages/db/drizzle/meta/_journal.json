@@ -15,6 +15,27 @@
       "when": 1798123557055,
       "tag": "0001_row_level_security",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798125813359,
+      "tag": "0002_systems_and_sources",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798125865594,
+      "tag": "0003_move_systems",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798125865968,
+      "tag": "0004_drop_app_data_source",
+      "breakpoints": true
     }
   ]
 }

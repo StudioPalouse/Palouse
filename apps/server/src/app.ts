@@ -2,16 +2,20 @@ import type { HttpBindings } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import * as core from "@palouse/core";
 import type { Db } from "@palouse/db";
+import { detect, type GitHub, GitHubError, mainAuthor, parseRepo } from "@palouse/ingest";
 import {
   acceptInvitationInput,
+  type Connections,
   createAppInput,
   createInvitationInput,
   createPersonInput,
   createTeamInput,
+  inspectRepoInput,
   invitationTokenInput,
   type Me,
   updateAppInput,
   updateMemberInput,
+  updateSystemInput,
 } from "@palouse/schemas";
 import { sql } from "drizzle-orm";
 import { Hono, type Context as HonoContext } from "hono";
@@ -21,6 +25,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import { type Auth, CLIENT_IP_HEADER, createAccount } from "./auth.ts";
 import type { config as Config } from "./config.ts";
+import { openState, sealState } from "./github-state.ts";
 import { invitationEmail, invitationUrl, sendMail } from "./mail.ts";
 
 type User = core.Context["user"];
@@ -41,8 +46,8 @@ const idParam = (c: HonoContext) => {
   return id.data;
 };
 
-export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; webRoot?: string }) {
-  const { db, auth, config } = deps;
+export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; github: GitHub; webRoot?: string }) {
+  const { db, auth, config, github } = deps;
   /** From the trusted proxy if there is one, otherwise from the connection itself. */
   const clientIp = (c: HonoContext) =>
     config.clientIpHeader
@@ -132,6 +137,32 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
     return c.json({ user, organizations: await core.listOrganizations(db, user.id) } satisfies Me);
   });
 
+  // GitHub sends the admin back here. The state says which organization they started from.
+  api.get("/connections/github/callback", async (c) => {
+    const user = c.get("user");
+    const back = (result: string) => c.redirect(`/apps/new?github=${result}`);
+    const state = openState(c.req.query("state"), config.authSecret);
+    if (!state || state.userId !== user.id) return back("expired");
+    const org = (await core.listOrganizations(db, user.id)).find((o) => o.id === state.organizationId);
+    if (org?.role !== "admin") return back("not-allowed");
+    const code = c.req.query("code");
+    // An organization member who isn't a GitHub admin can only ask for the install.
+    if (c.req.query("setup_action") === "request") return back("requested");
+    if (!code) return back("canceled");
+    const mine = await github.administeredInstallations(code).catch((error) => {
+      console.error("[github]", error);
+      return null;
+    });
+    if (!mine) return back("failed");
+    const wanted = c.req.query("installation_id");
+    const chosen = wanted ? mine.filter((i) => i.id === wanted) : mine;
+    const [installation] = chosen;
+    if (!installation) return back(wanted ? "not-admin" : "not-installed");
+    if (chosen.length > 1) return back("several");
+    await core.connectGitHub({ db, organizationId: org.id, user, role: org.role }, installation);
+    return back("connected");
+  });
+
   // Everything below belongs to one organization. The header only picks among the person's own memberships.
   api.use(async (c, next) => {
     const user = c.get("user");
@@ -149,6 +180,47 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
   api.patch("/apps/:id", async (c) =>
     c.json(await core.updateApp(c.get("ctx"), idParam(c), await body(c, updateAppInput))),
   );
+
+  api.get("/systems", async (c) => c.json(await core.listSystems(c.get("ctx"))));
+  api.patch("/systems/:id", async (c) =>
+    c.json(await core.updateSystem(c.get("ctx"), idParam(c), await body(c, updateSystemInput))),
+  );
+
+  // Reads a repository so the person doesn't have to describe it. Nothing is registered until they confirm.
+  api.post("/repo-inspections", async (c) => {
+    const ctx = c.get("ctx");
+    const input = await body(c, inspectRepoInput);
+    const target = parseRepo(input.repo);
+    if (!target) throw new GitHubError("not_found", "Paste a GitHub link, like https://github.com/company/app");
+    const installation = await core.installationFor(ctx, { owner: target.owner });
+    const snapshot = await github.readRepo(
+      { ...target, folder: input.folder || target.folder },
+      installation ?? undefined,
+    );
+    const { facts } = snapshot;
+    return c.json(await core.saveInspection(ctx, snapshot, detect(facts), mainAuthor(facts.commits)), 201);
+  });
+
+  api.get("/connections", async (c) =>
+    c.json({
+      available: github.configured,
+      connections: await core.listConnections(c.get("ctx"), github),
+    } satisfies Connections),
+  );
+  api.post("/connections/github", async (c) => {
+    const { organizationId, user, role } = c.get("ctx");
+    if (role !== "admin") throw fail(403, "Only admins can do this");
+    const { installed } = await body(c, z.strictObject({ installed: z.boolean() }));
+    const state = sealState({ organizationId, userId: user.id }, config.authSecret);
+    return c.json({ url: installed ? github.authorizeUrl(state) : github.installUrl(state) });
+  });
+  api.get("/connections/:id/repositories", async (c) =>
+    c.json(await github.listRepositories((await core.installationFor(c.get("ctx"), { id: idParam(c) })) ?? "")),
+  );
+  api.delete("/connections/:id", async (c) => {
+    await core.disconnect(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
 
   api.get("/people", async (c) => c.json(await core.listPeople(c.get("ctx"))));
   api.post("/people", async (c) =>
@@ -222,6 +294,11 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
   app.notFound((c) => c.json({ error: "Not found" }, 404));
   app.onError((error, c) => {
     if (error instanceof core.AppError) return c.json({ error: error.message }, error.status);
+    if (error instanceof GitHubError) {
+      return error.reason === "not_found"
+        ? c.json({ error: error.message, field: "repo" }, 400)
+        : c.json({ error: error.message }, error.reason === "removed" ? 409 : 503);
+    }
     if (error instanceof z.ZodError) {
       const [first] = error.issues;
       return c.json({ error: first?.message ?? "Check what you entered", field: first?.path.join(".") }, 400);

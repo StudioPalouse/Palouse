@@ -7,6 +7,7 @@
   "exports": "./src/index.ts",
   "dependencies": {
     "@palouse/db": "workspace:*",
+    "@palouse/ingest": "workspace:*",
     "@palouse/schemas": "workspace:*",
     "drizzle-orm": "^0.45.4"
   }

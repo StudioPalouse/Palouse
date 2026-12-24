@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { assertRestrictedRole, createDb } from "@palouse/db";
+import { createGitHub } from "@palouse/ingest";
 import { createServer } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { config } from "./config.ts";
@@ -14,6 +15,7 @@ const app = createServer({
   db,
   auth: createAuth(db, config),
   config,
+  github: createGitHub(config.github),
   ...(existsSync(webRoot) ? { webRoot } : {}),
 });
 const server = serve({ fetch: app.fetch, port: config.port }, () =>

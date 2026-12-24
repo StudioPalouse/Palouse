@@ -28,7 +28,7 @@ describe("apps", () => {
       deployedUrl: "https://invoices.example.com",
       deployedAt: "2026-12-09",
       urlAuthorized: true,
-      dataSources: [{ name: "NetSuite", classification: "confidential" }],
+      systems: [{ name: "NetSuite", classification: "confidential" }],
     });
     expect((await member("GET", `/apps/${app.id}`)).body).toMatchObject({
       owner: { name: owner.name },
@@ -36,7 +36,7 @@ describe("apps", () => {
       sourceKind: "url",
       status: "not_scanned",
       deployedAt: "2026-12-09",
-      dataSources: [{ name: "NetSuite", classification: "confidential" }],
+      systems: [{ name: "NetSuite", classification: "confidential" }],
       canEdit: false,
     });
   });
@@ -83,6 +83,57 @@ describe("apps", () => {
     const app = await add(admin);
     expect((await admin("PATCH", `/apps/${app.id}`, { retired: true })).body.status).toBe("retired");
     expect((await admin("PATCH", `/apps/${app.id}`, { retired: false })).body.status).toBe("not_scanned");
+  });
+});
+
+describe("systems", () => {
+  let call: Client;
+  beforeAll(async () => {
+    call = (await join((await newOrganization()).id, "admin")).call;
+  });
+  const use = (name: string, classification = "internal") => ({ name, classification });
+  const names = async () => (await call("GET", "/systems")).body.map((s: { name: string }) => s.name);
+
+  it("are one record however the name is typed", async () => {
+    const a = await add(call, { name: "A", systems: [use("NetSuite"), use("net suite", "regulated")] });
+    const b = await add(call, { name: "B", systems: [use("Netsuite")] });
+    expect(a.systems).toMatchObject([{ name: "NetSuite", classification: "regulated" }]);
+    expect(b.systems[0].id).toBe(a.systems[0].id);
+    const [system] = (await call("GET", "/systems")).body;
+    expect(system.apps.map((x: { name: string }) => x.name)).toEqual(["A", "B"]);
+    await call("PATCH", `/apps/${b.id}`, { retired: true });
+    expect((await call("GET", "/systems")).body[0].apps).toHaveLength(1);
+  });
+
+  it("can be renamed, and combined without losing apps or sensitivity", async () => {
+    const app = await add(call, { name: "C", systems: [use("NetSuite"), use("NetSuite ERP", "confidential")] });
+    const list = (await call("GET", "/systems")).body;
+    const id = (name: string) => list.find((s: { name: string }) => s.name === name).id;
+    expect((await call("PATCH", `/systems/${id("NetSuite ERP")}`, { name: "Netsuite" })).status).toBe(409);
+    const combined = await call("PATCH", `/systems/${id("NetSuite ERP")}`, { name: "Netsuite", combine: true });
+    expect(combined.body).toEqual({ id: id("NetSuite") });
+    expect(await names()).toEqual(["NetSuite"]);
+    expect((await call("GET", `/apps/${app.id}`)).body.systems).toMatchObject([
+      { name: "NetSuite", classification: "confidential" },
+    ]);
+    await call("PATCH", `/systems/${id("NetSuite")}`, { name: "Oracle NetSuite" });
+    expect(await names()).toEqual(["Oracle NetSuite"]);
+    expect((await call("GET", "/audit/verify")).body.ok).toBe(true);
+  });
+
+  it("are renamed by reviewers and admins only, and need a real name", async () => {
+    const app = await add(admin, { systems: [use("Workday")] });
+    expect((await member("PATCH", `/systems/${app.systems[0].id}`, { name: "X" })).status).toBe(403);
+    expect((await admin("POST", "/apps", { name: "X", riskTier: "team", systems: [use("--")] })).status).toBe(400);
+  });
+
+  it("don't clash when many apps add the same ones at once", async () => {
+    const apps = await Promise.all(
+      Array.from({ length: 12 }, (_, i) =>
+        add(call, { name: `P${i}`, systems: i % 2 ? [use("Zed"), use("Alpha")] : [use("Alpha"), use("Zed")] }),
+      ),
+    );
+    expect(new Set(apps.flatMap((a) => a.systems.map((s: { id: string }) => s.id))).size).toBe(2);
   });
 });
 

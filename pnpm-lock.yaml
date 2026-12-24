@@ -209,6 +209,9 @@ importers:
       '@palouse/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@palouse/ingest':
+        specifier: workspace:*
+        version: link:../../packages/ingest
       '@palouse/schemas':
         specifier: workspace:*
         version: link:../../packages/schemas
@@ -280,6 +283,9 @@ importers:
       '@palouse/db':
         specifier: workspace:*
         version: link:../db
+      '@palouse/ingest':
+        specifier: workspace:*
+        version: link:../ingest
       '@palouse/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -289,6 +295,9 @@ importers:
 
   packages/db:
     dependencies:
+      '@palouse/schemas':
+        specifier: workspace:*
+        version: link:../schemas
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(kysely@0.29.10)(postgres@4.3.0)
@@ -299,6 +308,12 @@ importers:
       drizzle-kit:
         specifier: ^0.31.11
         version: 0.31.11
+
+  packages/ingest:
+    dependencies:
+      '@palouse/schemas':
+        specifier: workspace:*
+        version: link:../schemas
 
   packages/schemas:
     dependencies:

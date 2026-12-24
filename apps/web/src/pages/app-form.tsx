@@ -5,28 +5,26 @@ import {
   CLASSIFICATIONS,
   type Classification,
   type CreateAppInput,
-  type DataSourceInput,
+  type Inspection,
   RISK_TIERS,
   type RiskTier,
+  systemKey,
 } from "@palouse/schemas";
 import { Alert, SelectField, TextField } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { ApiError, api, queries, queryClient } from "../api.ts";
-import { CLASS_LABEL, TIER_LABEL } from "../format.ts";
+import { CLASS_LABEL, plural, TIER_LABEL } from "../format.ts";
 import { PageHeader } from "../layout.tsx";
 
 const NEW = "new";
+const SUGGESTED = "suggested";
 
-export function NewApp() {
+export function NewAppByHand() {
   return (
     <>
-      <PageHeader
-        back
-        title="Add an app"
-        sub="For apps you know about but can't share the source of, like Power Apps or Retool."
-      />
+      <PageHeader back title="Add an app by hand" sub="For apps that have no repo, like Power Apps or Retool." />
       <AppForm />
     </>
   );
@@ -43,16 +41,31 @@ export function EditApp() {
   );
 }
 
-function AppForm({ app }: { app?: App }) {
+type SystemRow = { key: number; name: string; classification: Classification | ""; evidence: string[] };
+
+/** What's already recorded, plus anything new that the code shows. */
+function startingSystems(app?: App, inspection?: Inspection): SystemRow[] {
+  const known = new Set(app?.systems.map((s) => systemKey(s.name)));
+  const added = (inspection?.detected.systems ?? []).filter((s) => !known.has(systemKey(s.name)));
+  return [...(app?.systems ?? []), ...added.map((s) => ({ ...s, classification: "" as const }))].map(
+    ({ name, classification, evidence }, key) => ({ key, name, classification, evidence }),
+  );
+}
+const foundIn = (evidence: string[] | undefined) => (evidence?.length ? `Found: ${evidence.join(", ")}` : undefined);
+
+/** Fills in what reading the repo found, without replacing anything a person already entered. */
+export function AppForm({ app, inspection }: { app?: App; inspection?: Inspection }) {
   const navigate = useNavigate();
   const { data: people } = useSuspenseQuery(queries.people);
   const { data: teams } = useSuspenseQuery(queries.teams);
-  const [owner, setOwner] = useState(app?.owner?.id ?? "");
+  const { data: knownSystems } = useSuspenseQuery(queries.systems);
+  const found = inspection?.detected;
+  const suggested = app?.owner ? null : inspection?.suggestedOwner;
+  const [owner, setOwner] = useState(app?.owner?.id ?? suggested?.id ?? "");
   const [team, setTeam] = useState(app?.team?.id ?? "");
-  const [url, setUrl] = useState(app?.deployedUrl ?? "");
-  const [sources, setSources] = useState<(DataSourceInput & { key: number })[]>(
-    (app?.dataSources ?? []).map((s, key) => ({ ...s, key })),
-  );
+  const [url, setUrl] = useState(app?.deployedUrl ?? found?.deployedUrl?.value ?? "");
+  const [systems, setSystems] = useState(() => startingSystems(app, inspection));
+  const builder = app && app.builderTool !== "unknown" ? app.builderTool : (found?.builder.value ?? "unknown");
   const urlChanged = url.trim() !== (app?.deployedUrl ?? "");
 
   const save = useMutation({
@@ -60,8 +73,9 @@ function AppForm({ app }: { app?: App }) {
       const text = (name: string) => String(form.get(name) ?? "").trim();
       // Create a new owner or team first, and keep it selected in case saving the app fails.
       let ownerId = owner;
-      if (owner === NEW) {
-        ownerId = (await api.createPerson(text("newOwner"))).id;
+      if (owner === NEW || owner === SUGGESTED) {
+        const name = owner === NEW ? text("newOwner") : (suggested?.name ?? "");
+        ownerId = (await api.createPerson(name)).id;
         await queryClient.invalidateQueries({ queryKey: ["people"] });
         setOwner(ownerId);
       }
@@ -79,23 +93,24 @@ function AppForm({ app }: { app?: App }) {
         builderTool: text("builderTool") as BuilderTool,
         deployedAt: text("deployedAt") || null,
         riskTier: text("riskTier") as RiskTier,
-        dataSources: sources
-          .map(({ name, classification }) => ({ name: name.trim(), classification }))
-          .filter((s) => s.name),
+        systems: systems.flatMap(({ name, classification }) =>
+          name.trim() && classification ? [{ name: name.trim(), classification }] : [],
+        ),
+        ...(inspection ? { inspectionId: inspection.id } : {}),
         ...(!app || urlChanged ? { deployedUrl: url.trim() || null } : {}),
         ...(form.get("urlAuthorized") ? { urlAuthorized: true } : {}),
       };
       return app ? api.updateApp(app.id, input) : api.createApp(input);
     },
     onSuccess: async (saved) => {
-      await queryClient.invalidateQueries({ queryKey: ["apps"] });
+      await Promise.all(["apps", "systems"].map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
       await navigate({ to: "/apps/$id", params: { id: saved.id } });
     },
   });
   const error = save.error;
   const errorFor = (field: string) => (error instanceof ApiError && error.field === field ? error.message : undefined);
-  const edit = (key: number, change: Partial<DataSourceInput>) =>
-    setSources((all) => all.map((s) => (s.key === key ? { ...s, ...change } : s)));
+  const edit = (key: number, change: Partial<SystemRow>) =>
+    setSystems((all) => all.map((s) => (s.key === key ? { ...s, ...change } : s)));
 
   return (
     <form
@@ -105,18 +120,29 @@ function AppForm({ app }: { app?: App }) {
         save.mutate(new FormData(e.currentTarget));
       }}
     >
-      <TextField label="Name" name="name" defaultValue={app?.name} maxLength={120} required error={errorFor("name")} />
+      <TextField
+        label="Name"
+        name="name"
+        defaultValue={app?.name ?? found?.name}
+        maxLength={120}
+        required
+        error={errorFor("name")}
+      />
       <TextField
         label="What it does"
         name="description"
-        defaultValue={app?.description}
+        defaultValue={app?.description || found?.description}
         maxLength={500}
         placeholder="Matches carrier invoices to loads"
       />
       <div className="grid gap-5 sm:grid-cols-2">
         <SelectField
           label="Owner"
-          hint="Who answers for this app"
+          hint={
+            suggested
+              ? `${suggested.name} made ${suggested.commits} of the last ${plural(suggested.of, "commit")}`
+              : "Who answers for this app"
+          }
           value={owner}
           onChange={(e) => setOwner(e.target.value)}
         >
@@ -126,6 +152,7 @@ function AppForm({ app }: { app?: App }) {
               {p.name}
             </option>
           ))}
+          {suggested && !suggested.id && <option value={SUGGESTED}>Add {suggested.name}</option>}
           <option value={NEW}>Someone new</option>
         </SelectField>
         <SelectField label="Team" value={team} onChange={(e) => setTeam(e.target.value)}>
@@ -139,7 +166,12 @@ function AppForm({ app }: { app?: App }) {
         </SelectField>
         {owner === NEW && <TextField label="New owner's name" name="newOwner" maxLength={120} required />}
         {team === NEW && <TextField label="New team's name" name="newTeam" maxLength={120} required />}
-        <SelectField label="Built with" name="builderTool" defaultValue={app?.builderTool ?? "unknown"}>
+        <SelectField
+          label="Built with"
+          name="builderTool"
+          defaultValue={builder}
+          hint={found && builder === found.builder.value ? foundIn(found.builder.evidence) : undefined}
+        >
           {Object.entries(BUILDER_TOOLS).map(([id, label]) => (
             <option key={id} value={id}>
               {label}
@@ -149,9 +181,15 @@ function AppForm({ app }: { app?: App }) {
         <SelectField
           label="Risk tier"
           name="riskTier"
-          defaultValue={app?.riskTier ?? "team"}
+          defaultValue={app?.riskTier ?? ""}
+          required
           hint="Business-critical means work stops, or data leaks, if it fails"
         >
+          {!app && (
+            <option value="" disabled>
+              Choose one
+            </option>
+          )}
           {RISK_TIERS.map((t) => (
             <option key={t} value={t}>
               {TIER_LABEL[t]}
@@ -165,6 +203,7 @@ function AppForm({ app }: { app?: App }) {
           placeholder="https://"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
+          hint={url && url === found?.deployedUrl?.value ? foundIn(found.deployedUrl.evidence) : undefined}
           error={errorFor("deployedUrl")}
         />
         <TextField label="Deployed on" name="deployedAt" type="date" defaultValue={app?.deployedAt ?? ""} />
@@ -179,23 +218,38 @@ function AppForm({ app }: { app?: App }) {
         </label>
       )}
       <fieldset className="flex flex-col gap-3">
-        <legend className="mb-2 font-medium">Data it touches</legend>
-        {sources.map((s, i) => (
+        <legend className="font-medium">Systems it uses</legend>
+        <p className="small muted mb-1">
+          {inspection
+            ? "Check what Palouse found, add anything it missed, and say how sensitive the data is."
+            : "Databases, business systems and services it connects to, and how sensitive the data is."}
+        </p>
+        <datalist id="known-systems">
+          {knownSystems.map((s) => (
+            <option key={s.id} value={s.name} />
+          ))}
+        </datalist>
+        {systems.map((s, i) => (
           <div key={s.key} className="flex flex-wrap gap-2">
             <input
               className="input flex-[2_1_180px]"
-              aria-label={`Data source ${i + 1}`}
-              placeholder="NetSuite, customer list"
+              aria-label={`System ${i + 1}`}
+              placeholder="NetSuite"
+              list="known-systems"
               maxLength={120}
               value={s.name}
               onChange={(e) => edit(s.key, { name: e.target.value })}
             />
             <select
               className="input flex-[1_1_130px]"
-              aria-label={`How sensitive is data source ${i + 1}`}
+              aria-label={`How sensitive is the data in ${s.name || `system ${i + 1}`}`}
               value={s.classification}
+              required={!!s.name.trim()}
               onChange={(e) => edit(s.key, { classification: e.target.value as Classification })}
             >
+              <option value="" disabled>
+                How sensitive?
+              </option>
               {CLASSIFICATIONS.map((c) => (
                 <option key={c} value={c}>
                   {CLASS_LABEL[c]}
@@ -205,18 +259,22 @@ function AppForm({ app }: { app?: App }) {
             <button
               type="button"
               className="btn"
-              onClick={() => setSources((all) => all.filter((x) => x.key !== s.key))}
+              aria-label={`Remove ${s.name || `system ${i + 1}`}`}
+              onClick={() => setSystems((all) => all.filter((x) => x.key !== s.key))}
             >
               Remove
             </button>
+            {s.evidence.length > 0 && (
+              <p className="small muted basis-full [overflow-wrap:anywhere]">{foundIn(s.evidence)}</p>
+            )}
           </div>
         ))}
         <button
           type="button"
           className="btn self-start"
-          onClick={() => setSources((all) => [...all, { name: "", classification: "internal", key: Date.now() }])}
+          onClick={() => setSystems((all) => [...all, { name: "", classification: "", evidence: [], key: Date.now() }])}
         >
-          Add data
+          Add system
         </button>
       </fieldset>
       {error && !errorFor("name") && !errorFor("deployedUrl") && <Alert>{error.message}</Alert>}

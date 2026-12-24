@@ -1,4 +1,5 @@
 import { assertRestrictedRole, schema } from "@palouse/db";
+import { createGitHub } from "@palouse/ingest";
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createServer } from "../src/app.ts";
@@ -90,7 +91,7 @@ describe("requests", () => {
 describe("sign-in limits", () => {
   it("count each visitor alone, whatever address they claim to have", async () => {
     const strict = { ...config, rateLimit: true, clientIpHeader: "fly-client-ip" };
-    const limited = createServer({ db, auth: createAuth(db, strict), config: strict });
+    const limited = createServer({ db, auth: createAuth(db, strict), config: strict, github: createGitHub() });
     const attempt = async (ip: string, i: number) => {
       const claimed = `203.0.113.${i}`;
       const res = await limited.request("/api/auth/sign-in/email", {

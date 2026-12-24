@@ -1,7 +1,7 @@
 import { schema, withScope } from "@palouse/db";
 import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { type Client, db, join, newOrganization, ownerDb, server, uniqueEmail } from "./helpers.ts";
+import { type Client, db, github, join, newOrganization, ownerDb, server, uniqueEmail } from "./helpers.ts";
 
 let a: { id: string; call: Client };
 let b: { id: string; call: Client };
@@ -13,6 +13,18 @@ beforeAll(async () => {
   a = { id: orgA.id, call: (await join(orgA.id, "admin")).call };
   b = { id: orgB.id, call: (await join(orgB.id, "admin")).call };
   ids.app = (await b.call("POST", "/apps", { name: "Secret B app", riskTier: "team" })).body.id;
+  ids.system = (
+    await b.call("PATCH", `/apps/${ids.app}`, { systems: [{ name: "Secret B system", classification: "internal" }] })
+  ).body.systems[0].id;
+  await ownerDb.insert(schema.sourceConnection).values({
+    organizationId: b.id,
+    provider: "github",
+    installationId: "7001",
+    accountLogin: "ridgeline",
+    accountType: "Organization",
+  });
+  ids.connection = (await b.call("GET", "/connections")).body.connections[0].id;
+  ids.inspection = (await b.call("POST", "/repo-inspections", { repo: "ridgeline/invoice-matcher" })).body.id;
   ids.person = (await b.call("POST", "/people", { name: "Secret B person" })).body.id;
   ids.team = (await b.call("POST", "/teams", { name: "Secret B team" })).body.id;
   ids.member = (await b.call("GET", "/members")).body[0].id;
@@ -44,6 +56,29 @@ const cases: Record<string, () => Promise<void>> = {
       expect((await a.call("POST", "/apps", { name: "X", riskTier: "team", ...ref })).status).toBe(400);
     }
   },
+  "GET /systems": () => seesNothing("/systems"),
+  "PATCH /systems/:id": async () =>
+    expect((await a.call("PATCH", `/systems/${ids.system}`, { name: "Taken" })).status).toBe(404),
+  "POST /repo-inspections": async () => {
+    // B's connection opens this private repository. A can't use it, or what B already read.
+    const res = await a.call("POST", "/repo-inspections", { repo: "ridgeline/invoice-matcher" });
+    expect(res.status).toBe(400);
+    const taken = await a.call("POST", "/apps", { name: "X", riskTier: "team", inspectionId: ids.inspection });
+    expect(taken.status).toBe(400);
+  },
+  "GET /connections": async () => expect((await a.call("GET", "/connections")).body.connections).toEqual([]),
+  "POST /connections/github": async () => {
+    const { url } = (await a.call("POST", "/connections/github", { installed: false })).body;
+    const state = new URL(url).searchParams.get("state") ?? "";
+    expect(JSON.parse(Buffer.from(state.split(".")[0] ?? "", "base64url").toString()).organizationId).toBe(a.id);
+  },
+  "GET /connections/:id/repositories": async () => {
+    const before = github.requests.length;
+    expect((await a.call("GET", `/connections/${ids.connection}/repositories`)).status).toBe(404);
+    expect(github.requests.length).toBe(before);
+  },
+  "DELETE /connections/:id": async () =>
+    expect((await a.call("DELETE", `/connections/${ids.connection}`)).status).toBe(404),
   "POST /people": () => staysHome("/people", { name: "A person" }),
   "POST /teams": () => staysHome("/teams", { name: "A team" }),
   "POST /invitations": () => staysHome("/invitations", { email: uniqueEmail(), role: "member" }),
@@ -53,8 +88,13 @@ const cases: Record<string, () => Promise<void>> = {
   "DELETE /invitations/:id": async () =>
     expect((await a.call("DELETE", `/invitations/${ids.invitation}`)).status).toBe(404),
 };
-/** Routes that aren't inside one organization. sign-in.test.ts covers them. */
-const outside = ["GET /me", "POST /invitations/preview", "POST /invitations/accept"];
+/** Routes that aren't inside one organization. sign-in.test.ts and github.test.ts cover them. */
+const outside = [
+  "GET /connections/github/callback",
+  "GET /me",
+  "POST /invitations/preview",
+  "POST /invitations/accept",
+];
 
 async function seesNothing(path: string) {
   const res = await a.call("GET", path);

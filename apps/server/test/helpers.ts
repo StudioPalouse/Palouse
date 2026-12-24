@@ -1,16 +1,19 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { newInvitationToken } from "@palouse/core";
 import { createDb, schema } from "@palouse/db";
+import { createGitHub } from "@palouse/ingest";
 import type { Role } from "@palouse/schemas";
 import { createServer } from "../src/app.ts";
 import { createAuth } from "../src/auth.ts";
 import { config } from "../src/config.ts";
+import { startFakeGitHub } from "./fake-github.ts";
 
 export const db = createDb(config.databaseUrl);
 /** Connects as the database owner. Only for setting up tests and simulating tampering. */
 export const ownerDb = createDb(process.env.TEST_OWNER_URL ?? "", 2);
 export const auth = createAuth(db, config);
-export const server = createServer({ db, auth, config });
+export const github = await startFakeGitHub();
+export const server = createServer({ db, auth, config, github: createGitHub(github.config) });
 
 export const PASSWORD = "correct horse battery";
 export const uniqueEmail = () => `p${randomBytes(5).toString("hex")}@example.com`;

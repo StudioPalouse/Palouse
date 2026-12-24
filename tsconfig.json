@@ -15,6 +15,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["apps", "packages", "vitest.config.ts"],
+  "include": ["apps", "packages", "scripts", "vitest.config.ts"],
   "exclude": ["**/dist", "**/node_modules", "fixtures"]
 }

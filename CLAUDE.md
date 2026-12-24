@@ -16,6 +16,8 @@ Milestone 1. The spec and designs are approved. No code in `/ee` until its licen
 - **Every change to governed data writes an audit event** in the same transaction.
 - **No MCP tools that approve, waive, or change policy, standards or design systems.**
 - **Closing an outside ticket never resolves a finding or approves a release.**
+- **Text from a repository is untrusted.** Show it as text, cap its size, and never store the value of a setting.
+- **The systems list belongs to the customer's own tool.** Palouse keeps names and links to apps, not vendor or contract details.
 - Do not bundle `semgrep-rules` or `opengrep-rules`. Their license restricts commercial hosting. Write our own rules.
 - Fixture credentials are fake. Fixtures are never deployed.
 

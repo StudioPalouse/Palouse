@@ -1,3 +1,4 @@
+import type { Detected } from "@palouse/schemas";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   bigint,
@@ -7,6 +8,7 @@ import {
   index,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -182,20 +184,92 @@ export const app = pgTable(
   ],
 );
 
-export const appDataSource = pgTable(
-  "app_data_source",
+/**
+ * A system that apps connect to, such as NetSuite. Palouse keeps only its name:
+ * vendor, contract and support details stay in the customer's own system list.
+ */
+export const system = pgTable(
+  "system",
   {
     id: id(),
     organizationId: org(),
-    appId: uuid("app_id").notNull(),
     name: text("name").notNull(),
+    /** The name without case, spaces or punctuation, so "Net Suite" and "NetSuite" are one system. */
+    nameKey: text("name_key").notNull(),
+    externalRefs: jsonb("external_refs").$type<Record<string, string>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.organizationId, t.id), unique().on(t.organizationId, t.nameKey)],
+);
+
+export const appSystem = pgTable(
+  "app_system",
+  {
+    organizationId: org(),
+    appId: uuid("app_id").notNull(),
+    systemId: uuid("system_id").notNull(),
+    /** The most sensitive data the app handles in this system. */
     classification: text("classification", { enum: ["public", "internal", "confidential", "regulated"] }).notNull(),
-    origin: text("origin", { enum: ["declared", "detected"] })
-      .notNull()
-      .default("declared"),
+    /** Where it was found in the code. Empty when a person added it. */
+    evidence: jsonb("evidence").$type<string[]>().notNull().default([]),
   },
   (t) => [
-    index().on(t.organizationId, t.appId),
+    primaryKey({ columns: [t.organizationId, t.appId, t.systemId] }),
+    index().on(t.organizationId, t.systemId),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
+      "cascade",
+    ),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
+/** A GitHub account that Palouse is installed on. Tokens are made when needed and never stored. */
+export const sourceConnection = pgTable(
+  "source_connection",
+  {
+    id: id(),
+    organizationId: org(),
+    provider: text("provider", { enum: ["github"] }).notNull(),
+    installationId: text("installation_id").notNull(),
+    accountLogin: text("account_login").notNull(),
+    accountType: text("account_type", { enum: ["User", "Organization"] }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.organizationId, t.provider, t.installationId)],
+);
+
+const repoColumns = () => ({
+  provider: text("provider", { enum: ["github"] }).notNull(),
+  /** The provider's own id, which survives renames. */
+  repoId: text("repo_id").notNull(),
+  fullName: text("full_name").notNull(),
+  private: boolean("private").notNull(),
+  branch: text("branch").notNull(),
+  /** The app's folder, or "" when it's the whole repository. */
+  folder: text("folder").notNull(),
+  commit: text("commit").notNull(),
+  detected: jsonb("detected").$type<Detected>().notNull(),
+});
+
+/** What reading a repository found, kept for a day until someone confirms it. */
+export const repoInspection = pgTable(
+  "repo_inspection",
+  {
+    id: id(),
+    organizationId: org(),
+    createdBy: text("created_by").notNull(),
+    ...repoColumns(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.organizationId, t.createdAt)],
+);
+
+export const appSource = pgTable(
+  "app_source",
+  { appId: uuid("app_id").notNull(), organizationId: org(), ...repoColumns(), readAt: at("read_at").notNull() },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.appId] }),
+    unique().on(t.organizationId, t.provider, t.repoId, t.folder),
     foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
       "cascade",
     ),

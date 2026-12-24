@@ -16,8 +16,9 @@ export function Shell() {
   const inApps = useLocation({ select: (l) => l.pathname.startsWith("/apps/") });
   /** App pages belong to Apps, though their address doesn't start with its "/". */
   const current = (to: string) => (to === "/" && inApps ? { "aria-current": "page" as const } : {});
-  const items: { to: "/" | "/members" | "/activity" | "/account"; icon: IconName; label: string }[] = [
+  const items: { to: "/" | "/systems" | "/members" | "/activity" | "/account"; icon: IconName; label: string }[] = [
     { to: "/", icon: "apps", label: "Apps" },
+    { to: "/systems", icon: "systems", label: "Systems" },
     { to: "/members", icon: "members", label: "Members" },
     ...(org.role === "member" ? [] : [{ to: "/activity", icon: "activity", label: "Activity" } as const]),
     { to: "/account", icon: "account", label: "Account" },

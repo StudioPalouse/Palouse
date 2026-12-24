@@ -4,8 +4,9 @@ import {
   type AppStatus,
   type BuilderTool,
   type CreateAppInput,
-  type DataSourceInput,
+  type Detected,
   RISK_TIERS,
+  systemKey,
   type UpdateAppInput,
 } from "@palouse/schemas";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
@@ -13,8 +14,10 @@ import { audit, diff } from "./audit.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { freeSlug, slugify } from "./slug.ts";
+import { attachSource, sourceView } from "./sources.ts";
+import { setSystems } from "./systems.ts";
 
-const { app, appDataSource, person, team } = schema;
+const { app, appSource, appSystem, person, system, team } = schema;
 type Row = typeof app.$inferSelect;
 
 /** Status is always worked out from facts, never set by hand. Scans and approvals will add to it. */
@@ -28,21 +31,23 @@ const canEdit = (ctx: Context, row: Row, ownerUserId: string | null) =>
 
 async function load(tx: Tx, ctx: Context, id?: string) {
   const rows = await tx
-    .select({ app, owner: person, team })
+    .select({ app, owner: person, team, source: appSource })
     .from(app)
     .leftJoin(person, and(eq(person.organizationId, app.organizationId), eq(person.id, app.ownerId)))
     .leftJoin(team, and(eq(team.organizationId, app.organizationId), eq(team.id, app.teamId)))
+    .leftJoin(appSource, and(eq(appSource.organizationId, app.organizationId), eq(appSource.appId, app.id)))
     .where(and(eq(app.organizationId, ctx.organizationId), id ? eq(app.id, id) : undefined))
     .orderBy(asc(app.name), asc(app.id));
   const ids = rows.map((r) => r.app.id);
-  const sources = ids.length
+  const systems = ids.length
     ? await tx
-        .select()
-        .from(appDataSource)
-        .where(and(eq(appDataSource.organizationId, ctx.organizationId), inArray(appDataSource.appId, ids)))
-        .orderBy(asc(appDataSource.name))
+        .select({ link: appSystem, name: system.name })
+        .from(appSystem)
+        .innerJoin(system, and(eq(system.organizationId, appSystem.organizationId), eq(system.id, appSystem.systemId)))
+        .where(and(eq(appSystem.organizationId, ctx.organizationId), inArray(appSystem.appId, ids)))
+        .orderBy(asc(system.name))
     : [];
-  return rows.map(({ app: row, owner, team: t }) => ({
+  return rows.map(({ app: row, owner, team: t, source }) => ({
     row,
     view: {
       id: row.id,
@@ -57,9 +62,15 @@ async function load(tx: Tx, ctx: Context, id?: string) {
       deployedAt: row.deployedAt,
       riskTier: row.riskTier,
       status: deriveStatus(row),
-      dataSources: sources
-        .filter((s) => s.appId === row.id)
-        .map((s) => ({ name: s.name, classification: s.classification })),
+      systems: systems
+        .filter(({ link }) => link.appId === row.id)
+        .map(({ link, name }) => ({
+          id: link.systemId,
+          name,
+          classification: link.classification,
+          evidence: link.evidence,
+        })),
+      source: source && sourceView(source, row.builderTool),
       canEdit: canEdit(ctx, row, owner?.userId ?? null),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
@@ -95,22 +106,8 @@ async function checkRefs(tx: Tx, ctx: Context, refs: { ownerId?: string | null; 
   }
 }
 
-async function setDataSources(tx: Tx, ctx: Context, appId: string, sources: DataSourceInput[]) {
-  await tx
-    .delete(appDataSource)
-    .where(
-      and(
-        eq(appDataSource.organizationId, ctx.organizationId),
-        eq(appDataSource.appId, appId),
-        eq(appDataSource.origin, "declared"),
-      ),
-    );
-  if (sources.length) {
-    await tx
-      .insert(appDataSource)
-      .values(sources.map((s) => ({ ...s, organizationId: ctx.organizationId, appId, origin: "declared" as const })));
-  }
-}
+const evidenceByKey = (detected: Detected | null) =>
+  detected && new Map(detected.systems.map((s) => [systemKey(s.name), s.evidence]));
 
 /** What the audit log records about an app. */
 const facts = (a: App) => ({
@@ -122,13 +119,14 @@ const facts = (a: App) => ({
   deployedUrl: a.deployedUrl,
   deployedAt: a.deployedAt,
   riskTier: a.riskTier,
-  dataSources: a.dataSources,
+  systems: a.systems.map(({ name, classification }) => ({ name, classification })),
+  source: a.source && [a.source.fullName, a.source.folder].filter(Boolean).join("/"),
   retired: a.status === "retired",
 });
 
 export function createApp(ctx: Context, input: CreateAppInput): Promise<App> {
   return inTenant(ctx, async (tx) => {
-    const { dataSources = [], urlAuthorized, ...fields } = input;
+    const { systems = [], inspectionId, urlAuthorized, ...fields } = input;
     await checkRefs(tx, ctx, fields);
     const taken = await tx
       .select({ slug: app.slug })
@@ -151,7 +149,8 @@ export function createApp(ctx: Context, input: CreateAppInput): Promise<App> {
       .returning({ id: app.id });
     // Two people adding the same name at once can pick the same slug.
     if (!row) throw new AppError(409, "Someone just added an app with that name. Try again.");
-    await setDataSources(tx, ctx, row.id, dataSources);
+    const detected = inspectionId ? await attachSource(tx, ctx, row.id, inspectionId) : null;
+    await setSystems(tx, ctx, row.id, systems, evidenceByKey(detected));
     const [created] = await load(tx, ctx, row.id);
     if (!created) throw notFound("App");
     await audit(tx, ctx, {
@@ -174,7 +173,7 @@ export function updateApp(ctx: Context, id: string, input: UpdateAppInput): Prom
     const [current] = await load(tx, ctx, id);
     if (!current) throw notFound("App");
     if (!current.view.canEdit) throw new AppError(403, "Only the app's owner, a reviewer or an admin can change it");
-    const { dataSources, retired, urlAuthorized, ...fields } = input;
+    const { systems, inspectionId, retired, urlAuthorized, ...fields } = input;
     if (
       fields.riskTier &&
       ctx.role === "member" &&
@@ -197,7 +196,8 @@ export function updateApp(ctx: Context, id: string, input: UpdateAppInput): Prom
         updatedAt: new Date(),
       })
       .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, id)));
-    if (dataSources) await setDataSources(tx, ctx, id, dataSources);
+    const detected = inspectionId ? await attachSource(tx, ctx, id, inspectionId) : null;
+    if (systems) await setSystems(tx, ctx, id, systems, evidenceByKey(detected));
     const [updated] = await load(tx, ctx, id);
     if (!updated) throw notFound("App");
     const change = diff(facts(current.view), facts(updated.view));
