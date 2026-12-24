@@ -1,0 +1,159 @@
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { join, relative } from "node:path";
+import { extract } from "./extract.ts";
+import { addExcerpts, redactAll, type Sarif, secretsIn } from "./excerpts.ts";
+
+/**
+ * One scan, run inside the isolation: node job.ts <archive> <result file> <folder>
+ * It reads files and never runs, installs or builds them.
+ */
+type Tool = { name: string; version: string[]; run: string[]; ok: number[]; data?: string };
+export type ToolResult = {
+  name: string;
+  version: string;
+  ok: boolean;
+  ms: number;
+  error: string | null;
+  sarif: Sarif | null;
+};
+
+const WORK = process.env.WORK_DIR ?? "/work";
+const DATA = process.env.DATA_DIR ?? "/data";
+const RULES = process.env.RULES_DIR ?? "/rules";
+const src = join(WORK, "src");
+const raw = join(WORK, "raw");
+const empty = join(WORK, "empty");
+const TOOL_TIMEOUT = 4 * 60_000;
+const MAX_SARIF = 25_000_000;
+
+const TOOLS: Tool[] = [
+  {
+    name: "gitleaks",
+    version: ["version"],
+    // The values are needed once, to remove them from every tool's output. They never leave this process.
+    run: ["dir", src, "--report-format=sarif", `--report-path=${raw}/gitleaks.sarif`, "--no-banner", "--exit-code=0", "--ignore-gitleaks-allow", "--max-target-megabytes=5"],
+    ok: [0],
+  },
+  {
+    name: "opengrep",
+    version: ["--version"],
+    run: ["scan", `--config=${RULES}`, `--sarif-output=${raw}/opengrep.sarif`, "--disable-nosem", "--no-git-ignore", "--disable-version-check", "--timeout=20", "--max-target-bytes=2000000", "--jobs=2", "--quiet", src],
+    ok: [0],
+  },
+  {
+    name: "trivy",
+    version: ["--version"],
+    run: ["filesystem", "--scanners=vuln,misconfig", "--format=sarif", `--output=${raw}/trivy.sarif`, `--cache-dir=${DATA}/trivy`, "--skip-db-update", "--skip-java-db-update", "--skip-check-update", "--skip-version-check", "--offline-scan", "--include-dev-deps", "--disable-telemetry", "--quiet", "--timeout=4m", src],
+    ok: [0],
+    data: "trivy/db/trivy.db",
+  },
+  {
+    name: "osv-scanner",
+    version: ["--version"],
+    run: ["scan", "source", "--recursive", "--offline", "--no-ignore", "--format=sarif", `--output-file=${raw}/osv-scanner.sarif`, src],
+    // 1 means it found something, 128 that there was nothing for it to read.
+    ok: [0, 1, 128],
+    data: "osv-scalibr/npm/all.zip",
+  },
+];
+
+const env = {
+  PATH: "/usr/local/bin:/usr/bin:/bin",
+  HOME: join(WORK, "home"),
+  TMPDIR: join(WORK, "tmp"),
+  XDG_CACHE_HOME: join(WORK, "home"),
+  LANG: "C.UTF-8",
+  OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY: DATA,
+};
+
+function exec(command: string, args: string[], timeout: number) {
+  return new Promise<{ code: number; output: string; timedOut: boolean }>((resolve) => {
+    execFile(
+      command,
+      args,
+      { cwd: empty, env, timeout, killSignal: "SIGKILL", maxBuffer: 5_000_000 },
+      (error, stdout, stderr) =>
+        resolve({
+          code: typeof error?.code === "number" ? error.code : error ? -1 : 0,
+          output: `${stdout}\n${stderr}`,
+          timedOut: !!error?.killed,
+        }),
+    );
+  });
+}
+
+async function runTool(tool: Tool): Promise<ToolResult> {
+  const start = performance.now();
+  const version = (await exec(tool.name, tool.version, 60_000)).output.match(/\d+\.\d+\.\d+/)?.[0] ?? "unknown";
+  const done = (error: string | null, sarif: Sarif | null): ToolResult => ({
+    name: tool.name,
+    version,
+    ok: !error,
+    ms: Math.round(performance.now() - start),
+    error,
+    sarif,
+  });
+  if (tool.data && !existsSync(join(DATA, tool.data))) return done("The vulnerability data hasn't been downloaded", null);
+  const { code, output, timedOut } = await exec(tool.name, tool.run, TOOL_TIMEOUT);
+  if (timedOut) return done("It ran out of time", null);
+  if (!tool.ok.includes(code)) {
+    console.error(`[${tool.name}] exit ${code}\n${output.slice(-3_000)}`);
+    return done(`It stopped with an error (${code})`, null);
+  }
+  const file = join(raw, `${tool.name}.sarif`);
+  if (code === 128) return done(null, { version: "2.1.0", runs: [] });
+  try {
+    if ((await stat(file)).size > MAX_SARIF) return done("It reported more than Palouse can read", null);
+    const sarif = JSON.parse(await readFile(file, "utf8")) as Sarif;
+    // Files a tool couldn't read are normal in real repos. A rule that didn't load isn't.
+    const broken = sarif.runs.some((r) =>
+      r.invocations?.some((i) => i.toolConfigurationNotifications?.some((n) => n.level === "error")),
+    );
+    return broken ? done("Some of its rules didn't load", null) : done(null, sarif);
+  } catch {
+    return done("Its results couldn't be read", null);
+  }
+}
+
+const LOCKFILES: [manifest: string, locks: string[], label: string][] = [
+  ["package.json", ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock"], "npm"],
+  ["pyproject.toml", ["poetry.lock", "uv.lock", "pdm.lock", "pylock.toml", "requirements.txt"], "Python"],
+];
+/** Without a lockfile nobody can say which versions are installed, so say what wasn't checked. */
+async function notes(files: Awaited<ReturnType<typeof extract>>) {
+  const names = new Set((await readdir(src, { recursive: true })).map((f) => f.split("/").at(-1)));
+  return [
+    ...LOCKFILES.filter(([manifest, locks]) => names.has(manifest) && !locks.some((l) => names.has(l))).map(
+      ([, , label]) => `There's no lockfile, so ${label} packages weren't checked for known vulnerabilities.`,
+    ),
+    ...(files.tooLarge ? [`${files.tooLarge} files over 5MB weren't scanned.`] : []),
+  ];
+}
+
+const [archive = "", output = "", folder = ""] = process.argv.slice(2);
+let result: object;
+try {
+  await Promise.all([src, raw, empty, env.HOME, env.TMPDIR].map((d) => mkdir(d, { recursive: true })));
+  const files = await extract(archive, src, folder);
+  // Two at a time, so the slowest pair decides how long a scan takes without needing a large machine.
+  const [quick, slow] = await Promise.all([
+    (async () => [await runTool(TOOLS[0] as Tool), await runTool(TOOLS[2] as Tool)])(),
+    (async () => [await runTool(TOOLS[1] as Tool), await runTool(TOOLS[3] as Tool)])(),
+  ]);
+  const tools = [...quick, ...slow];
+  const secrets = secretsIn(tools.find((t) => t.name === "gitleaks")?.sarif);
+  for (const t of tools) if (t.sarif) await addExcerpts(t.sarif, src);
+  const dataAt = await readFile(join(DATA, "updated.json"), "utf8").then(
+    (s) => JSON.parse(s).at as string,
+    () => null,
+  );
+  result = redactAll({ version: 1, error: null, files, notes: await notes(files), vulnerabilityDataAt: dataAt, tools }, secrets);
+} catch (error) {
+  console.error(error);
+  result = { version: 1, error: error instanceof Error ? error.message : "The scan failed", tools: [] };
+}
+await writeFile(`${output}.part`, JSON.stringify(result));
+await rename(`${output}.part`, output);
+console.log(`Done: ${relative("/", output)}`);

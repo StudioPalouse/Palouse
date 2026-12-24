@@ -1,0 +1,41 @@
+rules:
+  - id: palouse-sql-from-strings
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A database query is built by joining text, so someone can change what it does. Pass the values as query parameters instead.
+    metadata: { title: SQL query built from text, category: code, confidence: medium, cwe: CWE-89 }
+    patterns:
+      - pattern-either:
+          - pattern: $DB.query(`...${$X}...`, ...)
+          - pattern: $DB.query("..." + $X, ...)
+          - pattern: $DB.query("..." + $X + "...", ...)
+          - pattern: $DB.$queryRawUnsafe(`...${$X}...`, ...)
+          - pattern: $DB.$executeRawUnsafe(`...${$X}...`, ...)
+  - id: palouse-command-from-strings
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A system command is built by joining text, so someone could run their own. Use execFile with a list of arguments instead.
+    metadata: { title: System command built from text, category: code, confidence: medium, cwe: CWE-78 }
+    patterns:
+      - pattern-either:
+          - pattern: exec(`...${$X}...`, ...)
+          - pattern: exec("..." + $X, ...)
+          - pattern: execSync(`...${$X}...`, ...)
+          - pattern: execSync("..." + $X, ...)
+          - pattern: $CP.execSync(`...${$X}...`, ...)
+          - pattern: $CP.execSync("..." + $X, ...)
+  - id: palouse-certificate-checks-off
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Certificate checks are turned off, so someone on the network could read or change this traffic. Remove rejectUnauthorized, or trust your own certificate authority.
+    metadata: { title: Certificate checks turned off, category: config, confidence: high, cwe: CWE-295 }
+    pattern: "{..., rejectUnauthorized: false, ...}"
+  - id: palouse-raw-html
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: This puts HTML straight on the page. If any of it comes from a person or another system, they can run code in your users' browsers. Show it as text, or clean it first.
+    metadata: { title: HTML added to the page without cleaning, category: code, confidence: low, cwe: CWE-79 }
+    patterns:
+      - pattern: "<$EL dangerouslySetInnerHTML={{__html: $X}} />"
+      - pattern-not: '<$EL dangerouslySetInnerHTML={{__html: "..."}} />'
+      - pattern-not: "<$EL dangerouslySetInnerHTML={{__html: DOMPurify.sanitize(...)}} />"
