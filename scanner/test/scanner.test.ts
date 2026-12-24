@@ -97,10 +97,10 @@ const sarifWith = (ruleId: string, text: string): Sarif => ({
     },
   ],
 });
-const jwt = (role: string) =>
-  [{ alg: "HS256" }, { iss: "supabase", role }]
-    .map((o) => Buffer.from(JSON.stringify(o)).toString("base64url"))
-    .join(".") + ".c2lnbmF0dXJl";
+const jwt = (role: string) => {
+  const part = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  return `${part({ alg: "HS256" })}.${part({ iss: "supabase", role })}.c2lnbmF0dXJl`;
+};
 
 describe("secrets", () => {
   it("are taken out of everything, every line of them", () => {

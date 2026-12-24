@@ -44,13 +44,13 @@ const trivy = (id: string, name: string, version: string, fixed = "") =>
   `Package: ${name}\nInstalled Version: ${version}\nVulnerability ${id}\nSeverity: HIGH\nFixed Version: ${fixed}\nLink: x`;
 
 describe("following a finding from scan to scan", () => {
-  const at = (line: number, code = "db.query(`x ${y}`)") =>
+  const at = (line: number, code = "db.query(a + b)") =>
     readScan(scan({ opengrep: run([{ ruleId: "rules.palouse-sql", line, code }]) })).findings[0]?.fingerprint;
 
   it("survives code moving and being reindented, but not a change to the code itself", () => {
     expect(at(90)).toBe(at(10));
-    expect(at(10, "    db.query(`x ${y}`)")).toBe(at(10));
-    expect(at(10, "db.query(`z ${y}`)")).not.toBe(at(10));
+    expect(at(10, "    db.query(a + b)")).toBe(at(10));
+    expect(at(10, "db.query(a + c)")).not.toBe(at(10));
   });
 
   it("counts the same line twice in one file as two", () => {

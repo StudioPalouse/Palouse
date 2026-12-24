@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { access, readdir, readFile, rename, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { access, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { join } from "node:path";
 
@@ -44,6 +45,12 @@ for (;;) {
       timeout: 12 * 60_000,
       killSignal: "SIGKILL",
     });
+    // Killed for time or memory. Say so, or the server would wait for an answer that never comes.
+    if (!existsSync(done)) {
+      const error = "The scan ran out of time or memory. Try linking a smaller folder.";
+      await writeFile(`${done}.new`, JSON.stringify({ version: 1, error, tools: [] }));
+      await rename(`${done}.new`, done);
+    }
     process.exit(0);
   }
   await new Promise((r) => setTimeout(r, 1_000));

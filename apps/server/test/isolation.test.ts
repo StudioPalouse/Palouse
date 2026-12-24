@@ -25,6 +25,44 @@ beforeAll(async () => {
   });
   ids.connection = (await b.call("GET", "/connections")).body.connections[0].id;
   ids.inspection = (await b.call("POST", "/repo-inspections", { repo: "ridgeline/invoice-matcher" })).body.id;
+  // Already running, so that no other test file's worker takes it.
+  const [scan] = await ownerDb
+    .insert(schema.scan)
+    .values({
+      organizationId: b.id,
+      appId: ids.app ?? "",
+      status: "running",
+      trigger: "manual",
+      attempts: 1,
+      leaseUntil: new Date(Date.now() + 600_000),
+      repoId: "101",
+      fullName: "ridgeline/secret-b",
+      branch: "main",
+      folder: "",
+    })
+    .returning({ id: schema.scan.id });
+  ids.scan = scan?.id ?? "";
+  const [finding] = await ownerDb
+    .insert(schema.finding)
+    .values({
+      organizationId: b.id,
+      appId: ids.app ?? "",
+      fingerprint: "f",
+      category: "code",
+      severity: "high",
+      confidence: "high",
+      ruleId: "r",
+      title: "Secret B finding",
+      message: "m",
+      path: "a.ts",
+      tools: ["opengrep"],
+      state: "open",
+      firstSeenAt: new Date(),
+      lastSeenAt: new Date(),
+      lastScanId: ids.scan,
+    })
+    .returning({ id: schema.finding.id });
+  ids.finding = finding?.id ?? "";
   ids.person = (await b.call("POST", "/people", { name: "Secret B person" })).body.id;
   ids.team = (await b.call("POST", "/teams", { name: "Secret B team" })).body.id;
   ids.member = (await b.call("GET", "/members")).body[0].id;
@@ -55,6 +93,27 @@ const cases: Record<string, () => Promise<void>> = {
     for (const ref of [{ ownerId: ids.person }, { teamId: ids.team }]) {
       expect((await a.call("POST", "/apps", { name: "X", riskTier: "team", ...ref })).status).toBe(400);
     }
+  },
+  "GET /apps/:id/scans": async () => {
+    expect((await b.call("GET", `/apps/${ids.app}/scans`)).body).toHaveLength(1);
+    expect((await a.call("GET", `/apps/${ids.app}/scans`)).status).toBe(404);
+  },
+  "POST /apps/:id/scans": async () => {
+    expect((await a.call("POST", `/apps/${ids.app}/scans`)).status).toBe(404);
+    expect((await b.call("GET", `/apps/${ids.app}/scans`)).body).toHaveLength(1);
+  },
+  "GET /scans/:id": async () => {
+    expect((await b.call("GET", `/scans/${ids.scan}`)).status).toBe(200);
+    expect((await a.call("GET", `/scans/${ids.scan}`)).status).toBe(404);
+  },
+  "GET /findings": async () => {
+    expect((await b.call("GET", "/findings")).body.findings).toHaveLength(1);
+    await seesNothing("/findings");
+    await seesNothing(`/findings?appId=${ids.app}`);
+  },
+  "GET /findings/:id": async () => {
+    expect((await b.call("GET", `/findings/${ids.finding}`)).status).toBe(200);
+    expect((await a.call("GET", `/findings/${ids.finding}`)).status).toBe(404);
   },
   "GET /systems": () => seesNothing("/systems"),
   "PATCH /systems/:id": async () =>
@@ -171,6 +230,17 @@ describe("the database enforces it without the app's help", () => {
     );
     const counts = await Promise.all(Array.from({ length: 20 }, () => db.select().from(schema.app)));
     expect(counts.flat()).toEqual([]);
+  });
+
+  it("lets the scan queue see that work is waiting, and nothing else", async () => {
+    await withScope(db, { worker: true }, async (tx) => {
+      const waiting = await tx.select({ id: schema.scan.id }).from(schema.scan);
+      expect(waiting.map((s) => s.id)).toContain(ids.scan);
+      expect(await tx.select().from(schema.finding)).toEqual([]);
+      expect(await tx.select().from(schema.app)).toEqual([]);
+      expect(await tx.update(schema.scan).set({ status: "failed" }).returning()).toEqual([]);
+    });
+    expect(await db.select().from(schema.scan)).toEqual([]);
   });
 
   it("refuses writes into another tenant", async () => {
