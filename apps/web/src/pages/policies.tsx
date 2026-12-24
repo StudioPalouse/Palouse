@@ -107,7 +107,7 @@ export function AiPolicy() {
           You can copy a prompt that asks your own coding agent to fix findings. Palouse doesn't send it anywhere. It
           goes to whichever agent you paste it into, under your agreement with that company.
         </li>
-        <li>We don't use your code or findings to train AI.</li>
+        <li>We don't train AI on your data, including your code and findings.</li>
         <li>Nothing in Palouse is approved by AI. A person makes that decision.</li>
       </ul>
       <h2>How we build Palouse</h2>
