@@ -8,6 +8,7 @@ COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
+COPY packages/ingest/package.json packages/ingest/
 COPY packages/schemas/package.json packages/schemas/
 COPY packages/ui/package.json packages/ui/
 
@@ -27,6 +28,7 @@ COPY apps/server/src apps/server/src
 COPY packages/core/src packages/core/src
 COPY packages/db/src packages/db/src
 COPY packages/db/drizzle packages/db/drizzle
+COPY packages/ingest/src packages/ingest/src
 COPY packages/schemas/src packages/schemas/src
 COPY design/tokens.json design/tokens.json
 COPY --from=build /app/apps/web/dist apps/web/dist

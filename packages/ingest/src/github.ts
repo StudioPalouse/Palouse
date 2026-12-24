@@ -1,0 +1,321 @@
+import { createSign } from "node:crypto";
+import { filesToRead, type RepoFacts } from "./detect.ts";
+
+export type GitHubApp = { slug: string; clientId: string; clientSecret: string; privateKey: string };
+export type GitHubConfig = {
+  /** Without an app, only public repositories can be read. */
+  app?: GitHubApp | undefined;
+  apiUrl?: string | undefined;
+  rawUrl?: string | undefined;
+  webUrl?: string | undefined;
+};
+export type RepoSummary = {
+  id: string;
+  fullName: string;
+  description: string | null;
+  private: boolean;
+  archived: boolean;
+};
+export type Installation = { id: string; login: string; type: "User" | "Organization" };
+export type RepoSnapshot = {
+  repo: RepoSummary & { url: string; branch: string; commit: string };
+  facts: RepoFacts;
+};
+
+/** A message that's safe to show to the person who asked. */
+export class GitHubError extends Error {
+  readonly reason: "not_found" | "limited" | "removed" | "unavailable";
+  constructor(reason: GitHubError["reason"], message: string) {
+    super(message);
+    this.reason = reason;
+  }
+}
+
+const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const REPO = /^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
+const TIMEOUT = 15_000;
+const MAX_JSON = 20_000_000;
+const MAX_TEXT = 250_000;
+
+/** Accepts a link to a repository or one of its folders, a git address, or owner/name. */
+export function parseRepo(input: string): { owner: string; repo: string; ref?: string; folder: string } | null {
+  const text = input
+    .trim()
+    .replace(/^git@github\.com:/, "https://github.com/")
+    .replace(/^(?:www\.)?github\.com\//i, "https://github.com/");
+  let path = text;
+  if (text.includes("://")) {
+    const url = URL.parse(text);
+    if (!url || !/^(www\.)?github\.com$/i.test(url.hostname)) return null;
+    path = url.pathname;
+  }
+  let parts: string[];
+  try {
+    parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return null;
+  }
+  const [owner = "", name = "", kind, ref, ...folder] = parts;
+  const repo = name.replace(/\.git$/, "");
+  if (!OWNER.test(owner) || !REPO.test(repo)) return null;
+  // Anything but a folder link, such as an issue, still points at the repository.
+  return kind === "tree" && ref ? { owner, repo, ref, folder: folder.join("/") } : { owner, repo, folder: "" };
+}
+
+async function readCapped(res: Response, max: number): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of res.body ?? []) {
+    size += chunk.length;
+    if (size > max) throw new GitHubError("unavailable", "That repository is too large to read");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+export function createGitHub(config: GitHubConfig = {}) {
+  const api = config.apiUrl ?? "https://api.github.com";
+  const raw = config.rawUrl ?? "https://raw.githubusercontent.com";
+  const web = config.webUrl ?? "https://github.com";
+
+  async function request(url: string, init: RequestInit & { token?: string | undefined; accept?: string } = {}) {
+    const { token, accept, ...rest } = init;
+    const res = await fetch(url, {
+      ...rest,
+      signal: AbortSignal.timeout(TIMEOUT),
+      headers: {
+        accept: accept ?? "application/vnd.github+json",
+        "user-agent": "Palouse",
+        "x-github-api-version": "2022-11-28",
+        ...(rest.body ? { "content-type": "application/json" } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+    }).catch(() => {
+      throw new GitHubError("unavailable", "Can't reach GitHub right now. Try again in a minute.");
+    });
+    if (res.ok) return res;
+    await res.body?.cancel();
+    if (res.status === 429 || (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0")) {
+      throw new GitHubError(
+        "limited",
+        token
+          ? "GitHub is limiting requests. Try again in a few minutes."
+          : "GitHub limits how many public repositories can be read without a connection. Try again in an hour, or have an admin connect GitHub.",
+      );
+    }
+    if ([403, 404, 451].includes(res.status)) throw new GitHubError("not_found", "GitHub can't find that");
+    throw new GitHubError("unavailable", `GitHub had a problem (${res.status}). Try again in a minute.`);
+  }
+  async function json<T>(path: string, init?: Parameters<typeof request>[1]): Promise<T> {
+    const text = await readCapped(await request(`${api}${path}`, init), MAX_JSON);
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new GitHubError("unavailable", "GitHub sent something unexpected. Try again in a minute.");
+    }
+  }
+
+  function needApp(): GitHubApp {
+    if (!config.app) throw new GitHubError("unavailable", "GitHub isn't set up on this Palouse yet");
+    return config.app;
+  }
+  function appToken() {
+    const { clientId, privateKey } = needApp();
+    const now = Math.floor(Date.now() / 1000);
+    const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const unsigned = `${part({ alg: "RS256", typ: "JWT" })}.${part({ iat: now - 60, exp: now + 300, iss: clientId })}`;
+    return `${unsigned}.${createSign("RSA-SHA256").update(unsigned).sign(privateKey, "base64url")}`;
+  }
+
+  /** A token for one job. It lasts an hour, can only read, and is never stored. */
+  async function installationToken(installationId: string): Promise<string> {
+    try {
+      const { token } = await json<{ token: string }>(
+        `/app/installations/${encodeURIComponent(installationId)}/access_tokens`,
+        {
+          method: "POST",
+          token: appToken(),
+          body: JSON.stringify({ permissions: { contents: "read", metadata: "read" } }),
+        },
+      );
+      return token;
+    } catch (error) {
+      if (error instanceof GitHubError && error.reason === "not_found") {
+        throw new GitHubError(
+          "removed",
+          "Palouse no longer has access to that GitHub account. Disconnect it, then connect it again.",
+        );
+      }
+      throw error;
+    }
+  }
+
+  type ApiRepo = {
+    id: number;
+    name: string;
+    full_name: string;
+    description: string | null;
+    homepage: string | null;
+    private: boolean;
+    archived: boolean;
+    default_branch: string;
+  };
+  const summary = (r: ApiRepo): RepoSummary => ({
+    id: String(r.id),
+    fullName: r.full_name,
+    description: r.description,
+    private: r.private,
+    archived: r.archived,
+  });
+
+  return {
+    configured: !!config.app,
+
+    installUrl: (state: string) =>
+      `${web}/apps/${encodeURIComponent(needApp().slug)}/installations/new?${new URLSearchParams({ state })}`,
+    /** For an app that's already installed, where the install page would have nothing to do. */
+    authorizeUrl: (state: string) =>
+      `${web}/login/oauth/authorize?${new URLSearchParams({ client_id: needApp().clientId, state })}`,
+    settingsUrl: (i: Installation) =>
+      `${web}/${i.type === "Organization" ? `organizations/${encodeURIComponent(i.login)}/` : ""}settings/installations/${encodeURIComponent(i.id)}`,
+
+    /**
+     * The installations this person administers. The installation id in GitHub's
+     * redirect can be made up, so this is what decides who may connect what.
+     */
+    async administeredInstallations(code: string): Promise<Installation[]> {
+      const { clientId, clientSecret } = needApp();
+      const res = await request(`${web}/login/oauth/access_token`, {
+        method: "POST",
+        accept: "application/json",
+        body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code }),
+      });
+      const { access_token: token } = (await res.json()) as { access_token?: string };
+      if (!token) throw new GitHubError("not_found", "GitHub didn't confirm who you are. Start again.");
+      type Raw = { id: number; account: { id: number; login: string; type: string } | null };
+      const me = await json<{ id: number }>("/user", { token });
+      const { installations } = await json<{ installations: Raw[] }>("/user/installations?per_page=100", { token });
+      const checked = await Promise.all(
+        installations.map(async ({ id, account }): Promise<Installation[]> => {
+          if (!account) return [];
+          if (account.type === "User") {
+            return account.id === me.id ? [{ id: String(id), login: account.login, type: "User" }] : [];
+          }
+          const membership = await json<{ state: string; role: string }>(
+            `/user/memberships/orgs/${encodeURIComponent(account.login)}`,
+            { token },
+          ).catch((error) => {
+            if (error instanceof GitHubError && error.reason === "not_found") return null;
+            throw error;
+          });
+          return membership?.state === "active" && membership.role === "admin"
+            ? [{ id: String(id), login: account.login, type: "Organization" }]
+            : [];
+        }),
+      );
+      return checked.flat();
+    },
+
+    async listRepositories(installationId: string): Promise<{ repositories: RepoSummary[]; more: boolean }> {
+      const token = await installationToken(installationId);
+      const repositories: RepoSummary[] = [];
+      for (let page = 1; page <= 10; page++) {
+        const { total_count, repositories: batch } = await json<{ total_count: number; repositories: ApiRepo[] }>(
+          `/installation/repositories?per_page=100&page=${page}`,
+          { token },
+        );
+        repositories.push(...batch.map(summary));
+        if (batch.length < 100 || repositories.length >= total_count) return { repositories, more: false };
+      }
+      return { repositories, more: true };
+    },
+
+    /** Reads a few text files at one commit. Nothing is cloned, unpacked or run. */
+    async readRepo(
+      target: { owner: string; repo: string; ref?: string; folder: string },
+      installationId?: string,
+    ): Promise<RepoSnapshot> {
+      const token = installationId ? await installationToken(installationId) : undefined;
+      const repo = await json<ApiRepo>(`/repos/${target.owner}/${target.repo}`, { token }).catch((error) => {
+        if (error instanceof GitHubError && error.reason === "not_found") {
+          throw new GitHubError(
+            "not_found",
+            installationId
+              ? "Palouse can't see that repository. Check the link, or give Palouse access to it on GitHub."
+              : "Can't find a public repo there. For a private one, an admin has to connect GitHub first, and an admin or reviewer has to add it.",
+          );
+        }
+        throw error;
+      });
+      // GitHub follows renames, so use the name it answered with.
+      const [owner = "", name = ""] = repo.full_name.split("/");
+      if (!OWNER.test(owner) || !REPO.test(name)) throw new GitHubError("not_found", "GitHub can't find that");
+      const base = `/repos/${owner}/${name}`;
+      const branch = target.ref ?? repo.default_branch;
+      const query = new URLSearchParams({
+        sha: branch,
+        per_page: "100",
+        ...(target.folder ? { path: target.folder } : {}),
+      });
+      type Commit = {
+        sha: string;
+        commit: { message: string; author: { name?: string; email?: string } | null };
+        author: { login?: string } | null;
+      };
+      const [commits, head] = await Promise.all([
+        json<Commit[]>(`${base}/commits?${query}`, { token }),
+        json<{ sha: string; commit: { tree: { sha: string } } }>(`${base}/commits/${encodeURIComponent(branch)}`, {
+          token,
+        }),
+      ]).catch((error) => {
+        if (error instanceof GitHubError && error.reason === "not_found") {
+          throw new GitHubError("not_found", `There's no branch called "${branch.slice(0, 100)}" with code in it`);
+        }
+        throw error;
+      });
+      const tree = await json<{ tree: { path: string; type: string; mode: string; size?: number }[] }>(
+        `${base}/git/trees/${encodeURIComponent(head.commit.tree.sha)}?recursive=1`,
+        { token },
+      );
+      // Ordinary files only: a symlink's content is a path, not text.
+      const files = tree.tree
+        .filter((f) => f.type === "blob" && f.mode.startsWith("100"))
+        .map((f) => ({ path: f.path, size: f.size ?? 0 }));
+      if (target.folder && !files.some((f) => f.path.startsWith(`${target.folder}/`))) {
+        throw new GitHubError(
+          "not_found",
+          `There's no folder called "${target.folder.slice(0, 100)}" in that repository`,
+        );
+      }
+      const contents = new Map<string, string>();
+      await Promise.all(
+        filesToRead(files, target.folder).map(async (path) => {
+          const encoded = path.split("/").map(encodeURIComponent).join("/");
+          const url = token
+            ? `${api}${base}/contents/${encoded}?ref=${head.sha}`
+            : `${raw}/${owner}/${name}/${head.sha}/${encoded}`;
+          const res = await request(url, { token, accept: "application/vnd.github.raw+json" });
+          contents.set(path, await readCapped(res, MAX_TEXT));
+        }),
+      );
+      return {
+        repo: { ...summary(repo), url: `${web}/${repo.full_name}`, branch, commit: head.sha },
+        facts: {
+          repoName: name,
+          repoDescription: repo.description,
+          homepage: repo.homepage,
+          folder: target.folder,
+          files,
+          contents,
+          commits: commits.map((c) => ({
+            name: c.commit.author?.name ?? "",
+            email: c.commit.author?.email ?? "",
+            login: c.author?.login ?? null,
+            message: c.commit.message.slice(0, 5_000),
+          })),
+        },
+      };
+    },
+  };
+}
+export type GitHub = ReturnType<typeof createGitHub>;

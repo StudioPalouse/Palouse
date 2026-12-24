@@ -1,0 +1,202 @@
+import { createPublicKey, createVerify, generateKeyPairSync } from "node:crypto";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+
+/**
+ * A stand-in for the parts of GitHub that Palouse calls. The unit tests use it
+ * in process, and the browser tests run it as a container (see scripts/e2e.yml).
+ */
+type Repo = {
+  id: number;
+  description?: string;
+  homepage?: string;
+  private?: boolean;
+  files: Record<string, string>;
+  symlinks?: string[];
+  commits?: { name: string; email: string; login?: string; message?: string }[];
+};
+const tomas = { name: "Tomas Reyes", email: "tomas@ridgeline.example", login: "treyes" };
+const lovable = { name: "lovable-dev[bot]", email: "1+lovable-dev[bot]@users.noreply.github.com" };
+
+export const repos: Record<string, Repo> = {
+  "ridgeline/invoice-matcher": {
+    id: 101,
+    private: true,
+    description: "Matches carrier invoices to loads",
+    homepage: "https://invoices.ridgeline.example",
+    files: {
+      "README.md": "# Welcome to your Lovable project\n\nhttps://lovable.dev/projects/1\n",
+      "package.json": JSON.stringify({
+        name: "vite_react_shadcn_ts",
+        dependencies: { "@supabase/supabase-js": "^2", stripe: "^17", react: "^19" },
+        devDependencies: { "lovable-tagger": "^1" },
+      }),
+      ".env": "NETSUITE_TOKEN=do-not-read-this",
+      ".env.example": "VITE_SUPABASE_URL=\nNETSUITE_ACCOUNT_ID=paste-secret-value-here\n",
+      "supabase/config.toml": 'project_id = "x"',
+    },
+    symlinks: ["CNAME"],
+    commits: [lovable, tomas, tomas, { name: "Ana Diaz", email: "ana@ridgeline.example" }],
+  },
+  "ridgeline/tools": {
+    id: 102,
+    private: true,
+    files: {
+      "apps/rate-lookup/pyproject.toml":
+        '[project]\nname = "rate-lookup"\ndependencies = [\n  "fastapi>=0.1",\n  "snowflake-connector-python",\n]\n',
+      "apps/rate-lookup/README.md":
+        "# Rate lookup\n\nLooks up **contract rates** for a lane before dispatch books a carrier.\n",
+      "apps/other/package.json": '{"dependencies":{"twilio":"5"}}',
+    },
+    commits: [{ ...tomas, message: "Add lookup\n\nCo-Authored-By: Claude <noreply@anthropic.com>" }],
+  },
+  "acme/public-app": { id: 201, files: { "requirements.txt": "openai==1\n# stripe\n" }, commits: [tomas] },
+  "acme/secret-app": { id: 202, private: true, description: "Acme only", files: { "README.md": "x" } },
+};
+/** Installation id to account. Acme's belongs to somebody else. */
+const installations: Record<string, { login: string; type: string; id: number }> = {
+  "7001": { login: "ridgeline", type: "Organization", id: 1 },
+  "7002": { login: "acme", type: "Organization", id: 2 },
+};
+/** Sign-in codes, and the role each person has in the account that installed Palouse. */
+const people: Record<string, { sees: string[]; admin: string[] }> = {
+  "admin-code": { sees: ["7001", "7002"], admin: ["ridgeline"] },
+  "member-code": { sees: ["7001"], admin: [] },
+};
+
+const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const defaultKey = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+
+export async function startFakeGitHub(options: { port?: number; privateKey?: string; host?: string } = {}) {
+  const key = options.privateKey ?? defaultKey;
+  const publicKey = createPublicKey(key);
+  const requests: { method: string; url: string; authorization: string | undefined }[] = [];
+  let limited = false;
+  const removed = new Set<string>();
+
+  async function answer(req: IncomingMessage, res: ServerResponse) {
+    const url = new URL(req.url ?? "/", "http://fake");
+    const authorization = req.headers.authorization;
+    requests.push({ method: req.method ?? "", url: req.url ?? "", authorization });
+    const token = authorization?.replace("Bearer ", "");
+    const send = (status: number, body: unknown, headers = {}) => {
+      res.writeHead(status, { "content-type": "application/json", ...headers });
+      res.end(typeof body === "string" ? body : JSON.stringify(body));
+    };
+    const missing = () => send(404, { message: "Not Found" });
+    const path = decodeURIComponent(url.pathname);
+    if (limited) return send(403, {}, { "x-ratelimit-remaining": "0" });
+
+    // The pages a person would see, which here send them straight back.
+    if (path.endsWith("/installations/new") || path === "/login/oauth/authorize") {
+      const query = new URLSearchParams({ state: url.searchParams.get("state") ?? "", code: "admin-code" });
+      if (path.endsWith("/new")) query.set("installation_id", "7001");
+      const back = process.env.PALOUSE_BASE_URL ?? "http://localhost:3100";
+      res.writeHead(302, { location: `${back}/api/v1/connections/github/callback?${query}` });
+      return res.end();
+    }
+    if (path === "/login/oauth/access_token") {
+      let text = "";
+      for await (const chunk of req) text += chunk;
+      const { code, client_secret } = JSON.parse(text);
+      return send(200, people[code] && client_secret === "fake-secret" ? { access_token: code } : { error: "bad" });
+    }
+    const minted = path.match(/^\/app\/installations\/(\d+)\/access_tokens$/)?.[1];
+    if (minted) {
+      const [head = "", payload = "", signature = ""] = (token ?? "").split(".");
+      const good = createVerify("RSA-SHA256").update(`${head}.${payload}`).verify(publicKey, signature, "base64url");
+      if (!good) return send(401, {});
+      if (!installations[minted] || removed.has(minted)) return missing();
+      return send(201, { token: `installation-${minted}` });
+    }
+
+    const person = people[token ?? ""];
+    if (path === "/user") return person ? send(200, { id: 9 }) : send(401, {});
+    if (path === "/user/installations") {
+      const sees = (person?.sees ?? []).map((id) => ({ id: Number(id), account: installations[id] }));
+      return send(200, { total_count: sees.length, installations: sees });
+    }
+    const org = path.match(/^\/user\/memberships\/orgs\/(.+)$/)?.[1];
+    if (org) return send(200, { state: "active", role: person?.admin.includes(org) ? "admin" : "member" });
+
+    const account = installations[token?.replace("installation-", "") ?? ""]?.login;
+    const view = (name: string, r: Repo) => ({
+      id: r.id,
+      name: name.split("/")[1],
+      full_name: name,
+      description: r.description ?? null,
+      homepage: r.homepage ?? null,
+      private: !!r.private,
+      archived: false,
+      default_branch: "main",
+    });
+    if (path === "/installation/repositories") {
+      const list = Object.entries(repos).filter(([name]) => name.startsWith(`${account}/`));
+      return send(200, { total_count: list.length, repositories: list.map(([name, r]) => view(name, r)) });
+    }
+    const [, api, owner = "", name = "", rest = ""] = path.match(/^(\/repos)?\/([^/]+)\/([^/]+)\/?(.*)$/) ?? [];
+    const fullName = `${owner}/${name}`.toLowerCase();
+    const repo = repos[fullName];
+    if (!repo || (repo.private && account !== owner.toLowerCase())) return missing();
+    if (!api) {
+      const file = repo.files[rest.split("/").slice(1).join("/")];
+      return file === undefined ? missing() : send(200, file);
+    }
+    if (!rest) return send(200, view(fullName, repo));
+    if (rest === "commits") {
+      return send(
+        200,
+        (repo.commits ?? []).map((c) => ({
+          sha: "c0",
+          commit: { message: c.message ?? "Update", author: { name: c.name, email: c.email } },
+          author: c.login ? { login: c.login } : null,
+        })),
+      );
+    }
+    if (rest === "commits/main") return send(200, { sha: "c0ffee", commit: { tree: { sha: "7ree" } } });
+    if (rest === "git/trees/7ree") {
+      return send(200, {
+        tree: [
+          ...Object.entries(repo.files).map(([p, text]) => ({
+            path: p,
+            type: "blob",
+            mode: "100644",
+            size: text.length,
+          })),
+          ...(repo.symlinks ?? []).map((p) => ({ path: p, type: "blob", mode: "120000", size: 9 })),
+        ],
+      });
+    }
+    const file = rest.startsWith("contents/") && repo.files[rest.slice("contents/".length)];
+    return typeof file === "string" ? send(200, file) : missing();
+  }
+
+  const http = createServer((req, res) => {
+    answer(req, res).catch((error) => {
+      console.error(error);
+      res.writeHead(500).end();
+    });
+  });
+  await new Promise<void>((ready) => http.listen(options.port ?? 0, options.host ?? "127.0.0.1", ready));
+  http.unref();
+  const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  return {
+    requests,
+    limit: (on: boolean) => {
+      limited = on;
+    },
+    /** What happens when someone uninstalls Palouse on GitHub. */
+    uninstall: (id: string) => removed.add(id),
+    config: {
+      app: { slug: "palouse-fake", clientId: "fake-client", clientSecret: "fake-secret", privateKey: key },
+      apiUrl: url,
+      rawUrl: url,
+      webUrl: url,
+    },
+  };
+}
+
+if (import.meta.main) {
+  const key = Buffer.from(process.env.GITHUB_APP_PRIVATE_KEY ?? "", "base64").toString("utf8");
+  await startFakeGitHub({ port: 8090, host: "0.0.0.0", privateKey: key }).then(() => setInterval(() => {}, 60_000));
+}

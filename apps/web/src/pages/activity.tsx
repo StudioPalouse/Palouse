@@ -10,6 +10,10 @@ const ACTIONS: Record<string, string> = {
   "app.updated": "changed",
   "app.retired": "retired",
   "app.restored": "brought back",
+  "system.renamed": "renamed a system to",
+  "system.combined": "combined a system into",
+  "connection.added": "connected",
+  "connection.removed": "disconnected",
   "person.created": "listed",
   "team.created": "created the team",
   "member.invited": "invited",
@@ -23,6 +27,9 @@ const FIELDS: Record<string, string> = {
   deployedUrl: "Web address",
   deployedAt: "Deployed on",
   riskTier: "Risk tier",
+  systems: "Systems",
+  source: "Repo",
+  // Entries from before systems were records of their own.
   dataSources: "Data",
 };
 const label = (field: string) => FIELDS[field] ?? field.charAt(0).toUpperCase() + field.slice(1);

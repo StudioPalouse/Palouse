@@ -25,7 +25,8 @@ export function Apps() {
         a.owner?.name,
         a.team?.name,
         BUILDER_TOOLS[a.builderTool],
-        ...a.dataSources.map((s) => s.name),
+        a.source?.fullName,
+        ...a.systems.map((s) => s.name),
       ]
         .join(" ")
         .toLowerCase()
@@ -48,8 +49,7 @@ export function Apps() {
         <section className="card flex flex-col items-start gap-3 p-6">
           <h2>Add your first app</h2>
           <p className="max-w-[60ch]">
-            Start with one your team already uses. You need its name and who owns it, and you can fill in the rest
-            later.
+            Start with one your team already uses. Point Palouse at its repo and it fills in most of the details.
           </p>
           <Link to="/apps/new" className="btn btn-primary">
             Add app
@@ -74,7 +74,7 @@ export function Apps() {
             <input
               type="search"
               aria-label="Search apps"
-              placeholder="Search apps, owners, data"
+              placeholder="Search apps, owners, systems"
               className="input sm:ml-auto sm:max-w-[280px]"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -91,6 +91,9 @@ export function Apps() {
   );
 }
 
+const sourceLabel = (a: App) =>
+  a.source ? [a.source.fullName, a.source.folder].filter(Boolean).join("/") : "URL only";
+
 function AppList({ apps }: { apps: App[] }) {
   return (
     <>
@@ -98,7 +101,7 @@ function AppList({ apps }: { apps: App[] }) {
         <table className="table" aria-label="Apps">
           <thead>
             <tr>
-              {["App", "Owner", "Built with", "Data", "Risk tier", "Status"].map((h) => (
+              {["App", "Owner", "Built with", "Systems", "Risk tier", "Status"].map((h) => (
                 <th key={h} scope="col">
                   {h}
                 </th>
@@ -112,14 +115,14 @@ function AppList({ apps }: { apps: App[] }) {
                   <Link to="/apps/$id" params={{ id: a.id }} className="row-link">
                     {a.name}
                   </Link>
-                  <div className="small muted">URL only</div>
+                  <div className="small muted [overflow-wrap:anywhere]">{sourceLabel(a)}</div>
                 </th>
                 <td>
                   {a.owner?.name ?? "No owner"}
                   <div className="small muted">{a.team?.name}</div>
                 </td>
                 <td>{BUILDER_TOOLS[a.builderTool]}</td>
-                <td>{a.dataSources.map((s) => s.name).join(", ") || <span className="muted">None listed</span>}</td>
+                <td>{a.systems.map((s) => s.name).join(", ") || <span className="muted">None listed</span>}</td>
                 <td>{TIER_LABEL[a.riskTier]}</td>
                 <td>
                   <Status status={a.status} />
@@ -142,7 +145,9 @@ function AppList({ apps }: { apps: App[] }) {
                 <Status status={a.status} />
               </span>
               <span>{[a.owner?.name ?? "No owner", a.team?.name].filter(Boolean).join(", ")}</span>
-              <span className="small muted">{TIER_LABEL[a.riskTier]}, URL only</span>
+              <span className="small muted">
+                {TIER_LABEL[a.riskTier]}, {sourceLabel(a)}
+              </span>
             </Link>
           </li>
         ))}
@@ -183,8 +188,15 @@ export function AppDetail() {
           <p className="max-w-[70ch]">
             {retired
               ? "This app is no longer in use. Its record and history stay here."
-              : "Palouse hasn't checked this app yet. It's registered by URL only, so nobody has looked at its source."}
+              : app.source
+                ? "Palouse knows where this app's code is but hasn't scanned it yet. Scanning is coming soon."
+                : "Palouse hasn't checked this app yet. It's registered by URL only, so nobody has looked at its source."}
           </p>
+          {!retired && !app.source && app.canEdit && (
+            <Link to="/apps/$id/repo" params={{ id }} className="btn self-start">
+              Link its repo
+            </Link>
+          )}
         </section>
         <aside className="flex flex-col gap-4">
           <section className="card flex flex-col gap-3.5 p-5">
@@ -195,11 +207,22 @@ export function AppDetail() {
               <dt>Team</dt>
               <dd>{app.team?.name ?? "Not set"}</dd>
               <dt>Built with</dt>
-              <dd>{BUILDER_TOOLS[app.builderTool]}</dd>
+              <dd>
+                {BUILDER_TOOLS[app.builderTool]}
+                <Evidence items={app.source?.builderEvidence} />
+              </dd>
               <dt>Risk tier</dt>
               <dd>{TIER_LABEL[app.riskTier]}</dd>
               <dt>Source</dt>
-              <dd>URL only</dd>
+              <dd>
+                {app.source ? (
+                  <a href={app.source.url} target="_blank" rel="noreferrer">
+                    {sourceLabel(app)}
+                  </a>
+                ) : (
+                  "URL only"
+                )}
+              </dd>
               <dt>Live at</dt>
               <dd>
                 {app.deployedUrl ? (
@@ -217,12 +240,13 @@ export function AppDetail() {
             </dl>
           </section>
           <section className="card flex flex-col gap-2.5 p-5">
-            <h2>Data it touches</h2>
-            {app.dataSources.length === 0 && <p>None listed.</p>}
-            {app.dataSources.map((s) => (
-              <div key={`${s.name}-${s.classification}`}>
+            <h2>Systems it uses</h2>
+            {app.systems.length === 0 && <p>None listed.</p>}
+            {app.systems.map((s) => (
+              <div key={s.id}>
                 {s.name}
-                <div className="small muted">{CLASS_LABEL[s.classification]}</div>
+                <div className="small muted">{CLASS_LABEL[s.classification]} data</div>
+                <Evidence items={s.evidence} />
               </div>
             ))}
           </section>
@@ -230,4 +254,9 @@ export function AppDetail() {
       </div>
     </>
   );
+}
+
+/** Where Palouse found something in the code. */
+export function Evidence({ items = [] }: { items?: string[] | undefined }) {
+  return items.length ? <div className="small muted [overflow-wrap:anywhere]">Found: {items.join(", ")}</div> : null;
 }

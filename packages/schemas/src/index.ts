@@ -53,8 +53,29 @@ export const webUrl = z
     return !!url && !url.username && !url.password;
   }, "Remove the username and password from the address");
 
-export const dataSourceInput = z.strictObject({ name, classification: z.enum(CLASSIFICATIONS) });
-export type DataSourceInput = z.infer<typeof dataSourceInput>;
+/** "Net Suite", "NetSuite" and "netsuite" are the same system. */
+export const systemKey = (value: string) =>
+  value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+const systemName = name.refine((v) => systemKey(v) !== "", "Use at least one letter or number");
+export const appSystemInput = z.strictObject({ name: systemName, classification: z.enum(CLASSIFICATIONS) });
+export type AppSystemInput = z.infer<typeof appSystemInput>;
+/** With combine, taking the name of another system merges the two. */
+export const updateSystemInput = z.strictObject({ name: systemName, combine: z.boolean().optional() });
+export type UpdateSystemInput = z.infer<typeof updateSystemInput>;
+
+export const inspectRepoInput = z.strictObject({
+  repo: z.string().trim().min(1, "Paste a link to the repo").max(500),
+  folder: z
+    .string()
+    .trim()
+    .max(300)
+    .transform((v) => v.replace(/^[./]+|\/+$/g, ""))
+    .optional(),
+});
+export type InspectRepoInput = z.infer<typeof inspectRepoInput>;
 
 const appFields = z.strictObject({
   name,
@@ -65,7 +86,9 @@ const appFields = z.strictObject({
   deployedUrl: webUrl.nullable(),
   deployedAt: z.iso.date().nullable(),
   riskTier: z.enum(RISK_TIERS),
-  dataSources: z.array(dataSourceInput).max(50),
+  systems: z.array(appSystemInput).max(50),
+  /** The result of reading a repository. Links the app to that repository. */
+  inspectionId: z.uuid(),
   /** The person confirms they're allowed to have this address checked. */
   urlAuthorized: z.literal(true),
 });
@@ -118,10 +141,51 @@ export type App = {
   deployedAt: string | null;
   riskTier: RiskTier;
   status: AppStatus;
-  dataSources: { name: string; classification: Classification }[];
+  systems: (PersonRef & { classification: Classification; evidence: string[] })[];
+  source: AppSource | null;
   canEdit: boolean;
   createdAt: string;
   updatedAt: string;
+};
+export type Found<T> = { value: T; evidence: string[] };
+/** What a repository's files say about the app. Suggestions until a person confirms them. */
+export type Detected = {
+  name: string;
+  description: string;
+  builder: Found<BuilderTool>;
+  deployedUrl: Found<string> | null;
+  systems: { name: string; evidence: string[] }[];
+};
+export type RepoRef = {
+  fullName: string;
+  url: string;
+  private: boolean;
+  branch: string;
+  folder: string;
+  commit: string;
+};
+/** builderEvidence is empty when a person chose something other than what was found. */
+export type AppSource = RepoRef & { readAt: string; builderEvidence: string[] };
+export type Inspection = {
+  id: string;
+  repo: RepoRef;
+  detected: Detected;
+  /** Whoever made most of the recent commits. The id is set when they're already in Palouse. */
+  suggestedOwner: { id: string | null; name: string; commits: number; of: number } | null;
+  /** An app already registered from the same place. */
+  existing: PersonRef | null;
+};
+export type System = PersonRef & {
+  apps: (PersonRef & { classification: Classification; riskTier: RiskTier; detected: boolean })[];
+};
+export type Connection = { id: string; account: string; settingsUrl: string; createdAt: string };
+export type Connections = { available: boolean; connections: Connection[] };
+export type Repository = {
+  id: string;
+  fullName: string;
+  description: string | null;
+  private: boolean;
+  archived: boolean;
 };
 export type Person = PersonRef & { email: string | null; hasLogin: boolean };
 export type Team = PersonRef;

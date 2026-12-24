@@ -2,7 +2,7 @@
 
 A control plane for the apps your company builds with AI app builders, coding agents and low-code tools. IT and security teams use it to see what exists, scan it and decide what can be released. Builders and their agents use it to learn how your company builds before they start.
 
-**Status:** early development. Today you can register apps, invite people with roles, and see a tamper-evident activity log. Scanning comes next. See [the milestones](docs/milestones.md) and [the specification](SPEC.md).
+**Status:** early development. Today you can add an app by pointing at its GitHub repo, see which systems your apps depend on, invite people with roles, and see a tamper-evident activity log. Scanning comes next. See [the milestones](docs/milestones.md) and [the specification](SPEC.md).
 
 ## Quickstart
 
@@ -22,6 +22,16 @@ Before other people can reach it, copy `.env.example` to `.env` and set:
 - `PALOUSE_BASE_URL` to the `https://` address people will use, and `PALOUSE_ADMIN_EMAIL` to yours
 - `PALOUSE_CLIENT_IP_HEADER` to the header your reverse proxy puts the visitor's address in
 - `RESEND_API_KEY` to send email. Without it, you pass invitation links on yourself
+
+### Private repos
+
+Public GitHub repos work straight away. To read private ones, create a GitHub App for your install, then restart. It needs Node 24 or later:
+
+```bash
+node scripts/github-app.ts --org your-company
+```
+
+GitHub shows what the app can do before you agree, and the settings go in `.env`. Then open Palouse, choose **Add app** and **Connect GitHub**.
 
 ## Development
 

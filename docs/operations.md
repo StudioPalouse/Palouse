@@ -32,6 +32,7 @@ Check with `fly certs check test.palouse.ai -a palouse-test`.
 | App      | `DATABASE_URL`                            | Restricted login `palouse_app`. The release step creates it with this password                                |
 | App      | `BETTER_AUTH_SECRET`                      | Changing it signs everyone out                                                                                |
 | App      | `RESEND_API_KEY`                          | A key for this environment only, limited to sending from `palouse.ai`. Without it, emails go to the app's log |
+| App      | `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | Reads private repos. See [GitHub](#github). Without them, only public repos work |
 | App      | `PALOUSE_ORG_NAME`, `PALOUSE_ADMIN_EMAIL` | Used once, to create the organization and invite its first admin                                              |
 
 The app machine holds the owner login too, because Fly gives the release step the same secrets as the app. The server refuses to start on it, but someone who took over the machine could use it.
@@ -41,6 +42,16 @@ Set secrets from your own terminal, so keys don't end up in chat or shell histor
 ```bash
 fly secrets import -a palouse-test   # paste NAME=value lines, then press Ctrl-D
 ```
+
+## GitHub
+
+Each environment has its own GitHub App, so test can't reach what production can. This opens GitHub to create one, then saves its settings straight to Fly without showing them:
+
+```bash
+node scripts/github-app.ts --url https://test.palouse.ai --org StudioPalouse --fly palouse-test
+```
+
+You need to be an owner of the GitHub organization. The app can read contents, metadata and organization membership, and only in the repos you choose when you connect it. For production, add `--public` so customers can install it on their own accounts.
 
 ## Deploying
 

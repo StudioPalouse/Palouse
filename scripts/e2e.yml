@@ -1,0 +1,18 @@
+# Added to docker-compose.yml by e2e.sh: a stand-in for GitHub that shares the server's network,
+# so "localhost" is the same place for the server and for the browser running the tests.
+services:
+  server:
+    ports: ["127.0.0.1:8090:8090"]
+    environment:
+      GITHUB_API_URL: http://localhost:8090
+      GITHUB_RAW_URL: http://localhost:8090
+      GITHUB_WEB_URL: http://localhost:8090
+  github:
+    image: node:24-slim
+    network_mode: service:server
+    command: ["node", "/fake-github.ts"]
+    init: true
+    volumes: ["./apps/server/test/fake-github.ts:/fake-github.ts:ro"]
+    environment:
+      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY}
+      PALOUSE_BASE_URL: ${PALOUSE_BASE_URL}

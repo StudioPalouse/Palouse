@@ -2,14 +2,20 @@ import type {
   App,
   AuditCheck,
   AuditEvent,
+  Connections,
   CreateAppInput,
+  Inspection,
+  InspectRepoInput,
   Invitation,
   Me,
   Member,
   Person,
+  Repository,
   Role,
+  System,
   Team,
   UpdateAppInput,
+  UpdateSystemInput,
 } from "@palouse/schemas";
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 
@@ -62,6 +68,13 @@ export const queries = {
   app: (id: string) => get<App>(["apps", id], `/v1/apps/${encodeURIComponent(id)}`),
   people: get<Person[]>(["people"], "/v1/people"),
   teams: get<Team[]>(["teams"], "/v1/teams"),
+  systems: get<System[]>(["systems"], "/v1/systems"),
+  connections: get<Connections>(["connections"], "/v1/connections"),
+  repositories: (id: string) =>
+    get<{ repositories: Repository[]; more: boolean }>(
+      ["connections", id, "repositories"],
+      `/v1/connections/${id}/repositories`,
+    ),
   members: get<Member[]>(["members"], "/v1/members"),
   invitations: get<Invitation[]>(["invitations"], "/v1/invitations"),
   auditCheck: get<AuditCheck>(["audit", "check"], "/v1/audit/verify"),
@@ -82,6 +95,10 @@ export const api = {
     call<{ organizationId: string }>("POST", "/v1/invitations/accept", input),
   createApp: (input: CreateAppInput) => call<App>("POST", "/v1/apps", input),
   updateApp: (id: string, input: UpdateAppInput) => call<App>("PATCH", `/v1/apps/${id}`, input),
+  inspectRepo: (input: InspectRepoInput) => call<Inspection>("POST", "/v1/repo-inspections", input),
+  updateSystem: (id: string, input: UpdateSystemInput) => call<{ id: string }>("PATCH", `/v1/systems/${id}`, input),
+  connectGitHub: (installed: boolean) => call<{ url: string }>("POST", "/v1/connections/github", { installed }),
+  disconnect: (id: string) => call("DELETE", `/v1/connections/${id}`),
   createPerson: (name: string) => call<Person>("POST", "/v1/people", { name }),
   createTeam: (name: string) => call<Team>("POST", "/v1/teams", { name }),
   invite: (email: string, role: Role) =>
