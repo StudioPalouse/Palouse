@@ -1,0 +1,405 @@
+# Palouse v1 specification
+
+Palouse is an open-core control plane for the apps a company builds with AI app builders, coding agents and low-code tools. IT and security teams use it to inventory, scan and govern those apps. The people who build them, and their coding agents, use it to get the company's design system, building standards and rules before they start, so apps come out consistent and get approved faster.
+
+Palouse does not generate or host apps.
+
+Status: draft for review. The build order is in [docs/milestones.md](docs/milestones.md), and the visual language is in [docs/design-system.md](docs/design-system.md).
+
+## 1. Users
+
+| User | Needs |
+|---|---|
+| IT admin (primary) | Know what exists, who owns it, what data it touches and whether it is safe to run |
+| Security reviewer (primary) | Triage findings, decide on releases, and prove what was decided and why |
+| Builder | Know the rules before building, see what blocks a release and how to fix it |
+| Coding agent | One place to ask how we build here: design system, standards and policy. Register an app, fetch scan results |
+
+## 2. Palouse and Patch
+
+| | Palouse | Patch |
+|---|---|---|
+| Audience | IT and security | The whole business |
+| Scope | Internally developed apps, in depth | Everything the business runs, bought or built, in breadth |
+| Owns | Source links, scans, findings, policy, release approval, design conformance | Systems, vendors, owners, use cases, AI tool requests |
+
+An app has one governance record, in Palouse. Patch can show that app as an artifact with a link back.
+
+The two may merge later, so Palouse keeps that door open:
+
+- The same stack and auth library as Patch, and the same organization, team and person concepts.
+- `external_refs` on apps, teams and people, so records can be matched across products.
+- No shared database and no shared code package yet. Integration goes through public APIs and events.
+
+## 3. Architecture
+
+TypeScript end to end, with Postgres as the only stateful service. The one exception is the scanners, which are existing third-party binaries.
+
+| Layer | Choice | Why |
+|---|---|---|
+| Runtime | Node, pnpm workspaces | Same as Patch |
+| HTTP | Hono with Zod-validated routes, OpenAPI generated from the schemas | One schema for API, CLI, MCP and docs |
+| Database | Postgres, Drizzle, SQL migrations | Same as Patch |
+| Jobs | pg-boss | Queue in Postgres, so no Redis |
+| Auth | Better Auth: email and password, organizations, API tokens, OAuth for MCP clients | Same as Patch. SSO/SCIM added in `/ee` |
+| Web | React, Vite, TanStack Router and Query, Tailwind | Same as Patch |
+| Scanners | Opengrep, Gitleaks, Trivy, OSV-Scanner | Orchestrated, never reimplemented |
+
+### Layout
+
+```
+apps/
+  server/     Hono API, MCP endpoint, webhooks, serves the web build
+  worker/     job runner: ingest, scan orchestration, URL checks, webhook delivery
+  web/        React app
+  cli/        `palouse` CLI
+packages/
+  core/       domain services; the only code that touches tenant data
+  db/         schema, migrations, tenant-scoped client
+  schemas/    Zod schemas and event types, shared everywhere
+  policy/     policy parsing and evaluation (pure functions)
+  sarif/      SARIF parsing and normalization
+  rules/      Palouse rule pack for AI-built apps
+  design/     design token import, conformance check, agent file export
+  ui/         components built on design/tokens.json
+scanner/      scanner image and entry point
+ee/           commercial features
+design/       Palouse's own design tokens (W3C format)
+fixtures/     deliberately vulnerable apps; never deployed
+```
+
+Core never imports from `/ee`. The server loads `/ee` through a registration interface if it is present and licensed, and CI builds and tests core with `/ee` deleted.
+
+### Processes
+
+```
+ GitHub / GitLab ─┐
+ CLI / zip upload ┼─► server ──► Postgres ◄── worker ──► scanner (no network)
+ Manual URL ──────┘     ▲          (jobs)       │
+ Coding agents ─► /mcp ─┘                       ├──► URL checker (egress guarded)
+                                                ├──► status checks
+                                                └──► webhooks
+```
+
+## 4. Scanner isolation
+
+Scanned code is untrusted and is never executed: no package installs, no build steps, no lockfile resolution.
+
+1. The worker fetches source with a short-lived token and writes it to a job directory. Archive extraction rejects symlinks, absolute paths and `..`, and caps file count, file size and total size.
+2. The scanner reads the source read-only and writes raw results to a separate output directory.
+3. The worker treats that output as hostile: size limits, schema validation, and escaping on display.
+4. The source is deleted when the job ends, whether or not it succeeded. A sweeper removes leftovers.
+
+| | Self-hosted | Hosted on Fly.io |
+|---|---|---|
+| Runs as | `scanner` container with `network_mode: none` | One short-lived Fly Machine per scan |
+| Source | Read-only volume mount | Pushed over the private network |
+| Root filesystem | Read-only, with tmpfs scratch space | Destroyed after the scan |
+| Privileges | Non-root, all capabilities dropped, `no-new-privileges`, CPU, memory and PID limits | Own microVM, non-root |
+| Between scans | The process exits after every job and the container restarts clean | New machine every time |
+| Network | None | Network policy that denies egress |
+
+Self-hosted Palouse does not mount the Docker socket, because access to it is equivalent to root on the host. More scanner replicas give more parallel scans.
+
+**To prove in Milestone 1:** that a Fly network policy blocks all egress, DNS and private network included, while the worker can still push source and collect results. Fly documents that adding any egress rule makes egress deny-by-default, but shows no full-block example. If it cannot be proven, the scanner drops its own network before it reads any source, and hosted scanning does not launch until one of the two passes an automated escape test.
+
+**Vulnerability data.** Trivy and OSV-Scanner run offline against local databases. A separate `scanner-db` job, which has network access but never sees customer code, refreshes them daily. Every scan records the database version and age, and the UI warns when it is more than 7 days old.
+
+**Rule licensing.** The Opengrep engine is LGPL-2.1, but both the `semgrep-rules` and `opengrep-rules` collections restrict commercial hosting. Palouse bundles neither. We ship our own rules, and self-hosters can point at any rule directory they are licensed to use.
+
+## 5. Data model
+
+Every tenant table has `organization_id`, and every foreign key between tenant tables includes it, so a row cannot reference another tenant's row. Postgres row-level security enforces the same boundary using a per-transaction setting. The app connects as a role that neither owns the tables nor can bypass row-level security.
+
+| Entity | Key fields |
+|---|---|
+| `organization`, `member`, `invitation` | Managed by Better Auth. Roles: admin, reviewer, member |
+| `team` | name, external_refs |
+| `person` | name, email, linked user (optional). Owners need not have a login |
+| `app` | name, slug, owner, team, builder_tool, source_kind, deployed_url, deployed_at, risk_tier, status, last_scan_id, external_refs |
+| `app_data_source` | app, kind, name, classification (public, internal, confidential, regulated), detected or declared |
+| `source_connection` | provider (github, gitlab), installation id, encrypted credentials |
+| `app_source` | app, connection, repo, branch, subdirectory. Several apps can share a monorepo |
+| `scan` | app, trigger, commit or upload digest, status, scanner versions, database versions, timings, error |
+| `scan_run` | scan, tool, status, duration, SARIF document |
+| `finding` | app, fingerprint, rule, tool, severity, category, location, redacted snippet, first seen, last seen, state |
+| `finding_event` | finding, from state, to state, actor, reason |
+| `waiver` | finding, reason, approved by, expires_at (required) |
+| `policy`, `policy_version` | name, YAML, content hash, author, published_at. Versions are immutable |
+| `policy_evaluation` | app, scan, policy version, outcome, results per check |
+| `approval_request` | app, scan, commit, policy version, requested by, state |
+| `approval_decision` | request, reviewer, decision, note |
+| `design_system`, `design_system_version` | name, tokens JSON, npm package and version, component list |
+| `conformance_result` | app, scan, design system version, counts, violations |
+| `standard`, `standard_version` | topic, title, guidance, approved and avoided choices, applies-to, checks, owner. Published versions are immutable |
+| `comment` | app, finding or approval, author, body, mentions, resolved_at |
+| `notification`, `push_subscription` | person, event, channel, read_at |
+| `ticket_link` | finding, app or approval, provider, external id, URL, external status, synced_at |
+| `audit_event` | actor, action, entity, before and after, previous hash, hash |
+| `webhook_endpoint`, `event`, `webhook_delivery` | outbox and delivery log |
+| `api_token` | hash only, scope, expiry |
+
+**App status** is derived, never edited by hand: `not_scanned`, `scanning`, `blocked`, `needs_review`, `approved`, `scan_failed`, `retired`. A failed scan never counts as a pass.
+
+**Finding state:** `open`, `resolved`, `waived`, `false_positive`. A finding resolves itself only when the tool that reported it runs successfully and no longer reports it. It reopens if it returns.
+
+**Fingerprints** come from the rule, the file path and the normalized code around the match, not the line number, so findings survive unrelated edits. The same secret found by two tools becomes one finding with two sources.
+
+**Audit log.** The app role can only insert and read. Each event stores the hash of the one before it for that organization, so tampering is detectable. This does not stop a database superuser who rewrites the whole chain, and we say so in the docs.
+
+## 6. Ingestion
+
+1. **GitHub App** (GitLab later in v1). Least privilege: read contents and metadata, write checks. An admin picks which repositories become apps, and nothing is scanned until then.
+2. **CLI or zip.** `palouse push` packs the working tree, respects `.gitignore` and prints what it will send. `.env` files are excluded, but their presence is reported.
+3. **Manual registration.** For apps with no exportable source, such as Power Apps, Retool or ServiceNow. Takes a URL, a builder, an owner and data sources. These apps get the external check and a policy questionnaire, and the UI always labels them "URL only", so nobody mistakes that for a source scan.
+
+The builder tool is detected from repository evidence and can be corrected by hand.
+
+## 7. Security analysis
+
+Each scanner's output is normalized to SARIF 2.1.0 and then to `finding` rows. The raw SARIF is kept, with secrets redacted before storage.
+
+### Rule pack for AI-built apps
+
+| Rule | Detected from source | Detected from the URL |
+|---|---|---|
+| `palouse/unauthenticated-route` | Next.js, Express, Hono, FastAPI and Flask handlers with no recognized auth check | No |
+| `palouse/supabase-rls-disabled` | Tables created in migrations without row-level security, or with an always-true policy | No |
+| `palouse/firebase-open-rules` | Firestore, Realtime Database or Storage rules that allow public access | No |
+| `palouse/service-key-in-client` | Service-role or admin keys reachable from client code | Keys in served JavaScript |
+| `palouse/wildcard-cors` | Wildcard or reflected origins, worse with credentials | Response headers |
+| `palouse/missing-security-headers` | Framework configuration | Response headers |
+
+"No auth" is a judgment, so those findings carry a confidence level. Low-confidence findings never block a release. Supabase publishable and anon keys are public by design and are not reported as leaks.
+
+### External check
+
+- Ordinary GET and HEAD requests to the registered origin only, rate limited, with an identifying user agent.
+- It never submits forms, guesses paths, uses credentials it finds or queries a discovered Supabase or Firebase project.
+- Requests to private, loopback, link-local and cloud metadata addresses are refused. The resolved address is pinned for the request and rechecked on every redirect.
+- The person registering a URL confirms they are authorized to have it checked.
+
+## 8. Policy
+
+Policies are YAML, validated against a published JSON Schema and versioned. Teams edit them in the UI or sync them from a repository.
+
+```yaml
+version: 1
+name: Company baseline
+tiers:
+  personal:
+    block: []
+    warn: [secrets, "severity>=high"]
+  team:
+    block: [secrets, "severity>=critical"]
+    warn: ["severity>=high", standards, design-conformance]
+  business-critical:
+    block: [secrets, "severity>=high", standards, stale-scan]
+    warn: ["severity>=medium", design-conformance]
+    approval:
+      required: true
+      reviewers: [security]
+      count: 1
+      expires_after: 90d
+settings:
+  stale_scan_after: 30d
+  waiver_max_age: 90d
+```
+
+- Evaluation is a pure function of policy version, findings and app facts, so any past decision can be reproduced.
+- The conditions are a small fixed grammar. Policies cannot run code.
+- An unknown check name is an error, not a skip.
+- Approval applies to one commit. A new commit needs a new evaluation, and a new approval if the policy requires one.
+- Nobody approves their own request. Lowering an app's risk tier needs a reviewer.
+- Publishing shows which apps would change outcome first.
+
+**Enforcement.** Palouse posts a "Palouse policy" check on each commit. It only stops a merge if the repository requires that check, so Palouse shows whether it is required and links to the setting. For apps with no repository, enforcement is the approval queue and events.
+
+## 9. Design systems
+
+A company sets up its design system once in Palouse, then points every build agent at it. Agents get the same tokens, components and usage rules whichever tool they run in.
+
+**Set it up** from any mix of:
+
+- W3C design tokens JSON.
+- An npm component package. Palouse reads the tarball's type declarations to list components and never installs or runs it.
+- A built Storybook, by URL or upload. Palouse reads its component and docs manifests for props, examples and usage notes, and links each component back to its story.
+- A starter set, for companies that don't have a design system yet. It has accessible tokens and usage rules that can be edited in Palouse.
+
+Published versions are immutable. Teams can follow the latest version or pin one.
+
+**Storybook.** It stays the place where components are documented and tested, and Palouse doesn't copy that. Storybook's manifest format isn't a public API, so the reader sits behind an adapter, is tested against pinned Storybook versions, and falls back to the npm package when it meets a format it doesn't know. If a team runs Storybook's own MCP server, Palouse can include its address in the build context so agents use both. Storybook URLs go through the same guarded client as section 7.
+
+**Deliver it** in two ways:
+
+- **MCP**, for agents that support it. Agents look up only the tokens or components they need.
+- **Files**, for tools that don't: `CLAUDE.md`, `AGENTS.md`, Cursor rules, and a block of text to paste into a hosted builder's project instructions.
+
+**Check it:**
+
+- **Conformance:** flags hardcoded colors and spacing that should be tokens, and components that duplicate or bypass the library. Suggests the nearest token.
+- **File export:** generated from the design system, building standards and policy for the app. Generated text sits between markers, so hand-written content is preserved. The same inputs always give the same output, and Palouse flags repositories whose copy is out of date.
+
+## 10. Building standards
+
+Standards tell builders and their agents how things are done here: which sign-in service to use, how to connect to internal systems, how to manage users. Policies decide what can ship. The two work together but are edited separately.
+
+```yaml
+id: authentication
+title: Sign-in and sessions
+applies_to:
+  tiers: [team, business-critical]
+use:
+  - name: Microsoft Entra ID
+    package: "@azure/msal-react"
+avoid:
+  - name: Homemade password login
+guidance: |
+  Use Entra ID for anyone inside the company. Don't create a users table with passwords.
+  Ask IT for an app registration before you start.
+owner: identity-team
+checks:
+  - forbid_package: [passport-local, bcrypt]
+```
+
+- Starter topics: authentication, user management, internal integrations, data storage, secrets, hosting, logging, and email. Companies can add their own.
+- `applies_to` narrows a standard by risk tier, team, builder tool or data classification.
+- **Checks are optional.** A small fixed set (require or forbid a package, import or host) turns a standard into findings with the category `standards`. Policy then decides whether those findings warn or block. Standards without a check are guidance only, and the UI says so.
+- Members can propose a change. An admin publishes it, with a diff, and it goes in the audit log.
+- Guidance can name internal systems, but the editor refuses to save anything that looks like a secret.
+
+### Build context
+
+An agent makes one connection and asks one question: what should I know before building this? `get_build_context` returns the design system, standards and policy that apply to an app, or to a tier and team when the app isn't registered yet. It is short, names the version of each part, and points to the other tools for detail.
+
+## 11. Collaboration and mobile
+
+Reviewers and builders work together in Palouse, often from a phone.
+
+- Every review task works on a phone from 360px wide: see what needs you, read a finding, comment, approve or decline, and check an app or standard. Tables become lists, and nothing scrolls sideways except code.
+- On a phone the sidebar becomes a glass bar at the bottom. Touch targets are at least 44px and text inputs are 16px.
+- Policy, standards and design system editing is built for larger screens. Phones can read them and approve changes.
+- Comments on findings, apps and approvals, with mentions. Builders can ask a question or say a fix is ready without leaving the page.
+- Notifications by email first, then web push. Palouse is an installable web app, and there is no native app in v1. Messages say what needs attention and link in, but leave out secrets and code.
+- Approving a business-critical release needs a recent sign-in, on any device.
+- Every milestone demo includes the phone layout, and CI runs the main flows at phone size.
+
+## 12. IT tool integrations
+
+IT teams already run their work in Zendesk, ServiceNow and similar tools, so Palouse feeds those queues.
+
+- **Open a ticket** from a finding, app or approval, or automatically by rule, for example for every critical finding on a business-critical app.
+- **Stay in sync.** Ticket status and assignee show in Palouse. When a finding resolves or an approval is decided, Palouse updates the ticket.
+- **Palouse stays the record for decisions.** Closing a ticket never resolves a finding, grants a waiver or approves a release.
+- One finding has at most one open ticket per provider, and retries don't create duplicates.
+- Tickets carry the title, severity, app, owner and a link. They never contain secrets or code.
+
+All providers use one interface: create, update, read status, receive webhook. Zendesk comes first, then ServiceNow, then Jira Service Management. Core includes ticket links, rules and webhooks, so a team can connect any tool itself. The managed two-way connectors are proposed for `/ee`.
+
+## 13. API
+
+REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or bearer token. Tokens are read-only unless write scope is requested.
+
+| Area | Routes |
+|---|---|
+| Apps | `GET, POST /apps`, `GET, PATCH, DELETE /apps/:id`, `POST /apps/:id/source` (upload) |
+| Scans | `POST /apps/:id/scans`, `GET /scans/:id`, `GET /scans/:id/sarif` |
+| Findings | `GET /findings`, `GET /findings/:id`, `POST /findings/:id/waivers`, `POST /findings/:id/state` |
+| Policies | `GET, POST /policies`, `POST /policies/:id/preview`, `POST /policies/:id/publish` |
+| Approvals | `GET, POST /approvals`, `POST /approvals/:id/decisions` |
+| Design systems | `GET, POST /design-systems`, `GET /design-systems/:id/export/:format` |
+| Standards | `GET, POST /standards`, `POST /standards/:id/publish`, `GET /build-context` |
+| Comments | `GET, POST /comments`, `PATCH /comments/:id` |
+| Tickets | `GET, POST /tickets`, `POST /hooks/tickets/:provider` |
+| Connections | `GET, POST, DELETE /connections`, `POST /hooks/github`, `POST /hooks/gitlab` |
+| Events | `GET /events`, `GET, POST, DELETE /webhooks`, `POST /webhooks/:id/test` |
+| Audit | `GET /audit`, `GET /audit/verify` |
+
+### Events
+
+`app.registered`, `app.updated`, `scan.completed`, `scan.failed`, `finding.opened`, `finding.resolved`, `policy.violated`, `approval.requested`, `approval.decided`, `comment.created`, `design_system.published`, `standard.published`.
+
+Events are written in the same transaction as the change they describe, then delivered at least once with retries. Payloads are versioned and signed with HMAC-SHA256 over a timestamp and the body. They never contain secrets or source code.
+
+### MCP server
+
+At `/mcp`, streamable HTTP, calling the same core services as REST.
+
+| Tool | Scope |
+|---|---|
+| `register_app`, `request_scan` | write |
+| `get_app`, `list_apps`, `get_scan_results`, `get_finding` | read |
+| `get_policy` (rules for a tier, in plain language) | read |
+| `get_build_context` (start here: design system, standards and policy that apply) | read |
+| `list_components`, `get_component`, `get_tokens` | read |
+| `list_standards`, `get_standard` | read |
+| `add_comment` | write |
+
+Builders can connect with a **build context** scope that reads only design systems, standards and policy, not findings or the app list.
+
+There are deliberately no tools to approve, waive or change policy, standards or design systems, so an agent cannot approve its own work or rewrite its own rules. Text from scanned code is returned as marked, untrusted data, because it may contain prompt injection.
+
+## 14. Threat model
+
+| Threat | Mitigation |
+|---|---|
+| Malicious repository exploits a scanner | Isolation in section 4, pinned scanner versions and digests, no credentials in the scanner |
+| Archive attack (zip bomb, path traversal, symlink) | Limits and path checks before anything is written |
+| Scanned code leaves the scanner | No network. An automated test tries HTTP, DNS and the private network |
+| One tenant reads another's data | Scoped core services, composite foreign keys, row-level security, a cross-tenant test for every route |
+| URL check used to reach internal services (SSRF) | Address blocking, DNS pinning, redirect rechecks. The checker runs without database credentials |
+| Webhook URL used for SSRF | Same guarded client |
+| Stolen Git credentials | GitHub App tokens are short-lived and minted per job. Stored secrets are encrypted with a key held outside the database |
+| Forged inbound webhooks | Signature check and replay protection |
+| A leaked secret is leaked again by Palouse | Redaction before storage, logs, events and MCP. Only a keyed hash is kept for matching |
+| XSS from code snippets or SARIF | Rendered as text, never HTML. Strict content security policy |
+| Prompt injection through findings | Untrusted text marked, no approval tools in MCP, write scope opt-in |
+| A tampered standard or design system misleads every build agent | Only admins publish, with a diff, immutable versions and an audit entry. Text imported from Storybook or npm is marked as untrusted until an admin publishes it |
+| Ticket tool account is over-privileged or leaked | Narrow OAuth scopes, encrypted credentials, signed inbound webhooks. Inbound data can only change ticket status |
+| Lost or borrowed phone | Recent sign-in for approvals, sessions can be revoked, notifications leave out sensitive detail |
+| Builder evades policy | Approval tied to a commit, tier changes audited, no self-approval, failed scans never pass |
+| Insider edits the audit log | Insert-only role, hash chain, verification endpoint |
+| Compromised dependency or scanner release | Lockfile, pinned digests, updates reviewed by pull request |
+
+**Out of scope for v1:** runtime monitoring, penetration testing, discovering apps nobody registered or connected, and a compromised host or database superuser.
+
+## 15. Hosting
+
+The same image runs in both places, and only configuration differs.
+
+- **Self-hosted:** `docker compose up` starts `postgres`, `server`, `worker`, `scanner` and `scanner-db`.
+- **Hosted:** Fly.io organization `palouse`, region `sjc`, following Patch. One app machine that stops when idle, one small self-managed Postgres machine, nightly backups that are test-restored, and scan machines that exist only while scanning. Production at `app.palouse.ai`, by invitation only.
+
+The worker runs inside the app machine at first, to save cost. The machine must not stop while jobs are active, and scheduled work needs something to wake it. Both are Milestone 6 acceptance criteria.
+
+## 16. Licensing
+
+- Everything outside `/ee` is AGPL-3.0. `/ee` is source-available under a commercial license, drafted in [ee/LICENSE](ee/LICENSE) and not in force until counsel approves it. Copyright Studio Palouse.
+- Outside contributors sign a contributor license agreement, as in Patch.
+- `/ee` in v1: SSO/SCIM, fine-grained RBAC, compliance report export, the Patch adapter. Managed ticket connectors are proposed.
+- License tiers are checked offline with a signed license file. An expired license turns `/ee` features off and never blocks core or hides data.
+- Core is useful alone: registry, scans, policy, approvals, audit log, design systems, building standards, comments, MCP and webhooks.
+
+## 17. Assumptions
+
+Change any of these by commenting on this file.
+
+1. English-only UI in v1. Light and dark themes.
+2. Core has three fixed roles. Custom roles are `/ee`.
+3. Source is never stored after a scan. Findings keep at most a few redacted lines.
+4. Scans run on push to the default branch, on pull requests, on demand and nightly for dependency data.
+5. Default policy is the YAML in section 8.
+6. The hosted version is not multi-region, and carries no compliance claims in v1.
+7. No telemetry from self-hosted installs.
+8. Email goes through Resend when hosted and SMTP when self-hosted.
+9. Billing is not part of v1.
+10. No native mobile apps in v1.
+
+## 18. Open questions
+
+| Question | Needed by |
+|---|---|
+| Legal review of the draft `/ee` license | Before `/ee` has any code |
+| Should the managed Zendesk and ServiceNow connectors be in core or `/ee`? | Milestone 7 |
+| Should Palouse apps appear in Patch automatically, or only when approved? | Milestone 6 |
+| Shared sign-in between Palouse and Patch | After v1 |
