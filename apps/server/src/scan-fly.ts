@@ -39,7 +39,10 @@ export function flyScanner(config: FlyConfig, pause = 1_000): Scanner {
   async function api<T>(method: string, path: string, body?: object): Promise<T> {
     const res = await fetch(`${base}${path}`, {
       method,
-      headers: { authorization: config.token.startsWith("FlyV1 ") ? config.token : `Bearer ${config.token}`, "content-type": "application/json" },
+      headers: {
+        authorization: config.token.startsWith("FlyV1 ") ? config.token : `Bearer ${config.token}`,
+        "content-type": "application/json",
+      },
       signal: AbortSignal.timeout(70_000),
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
