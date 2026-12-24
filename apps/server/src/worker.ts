@@ -1,4 +1,4 @@
-import { claimScan, failScan, finishScan, type ScanJob } from "@palouse/core";
+import { claimScan, failScan, finishScan, releaseScan, type ScanJob } from "@palouse/core";
 import type { Db } from "@palouse/db";
 import { type GitHub, GitHubError } from "@palouse/ingest";
 import { readScan } from "@palouse/sarif";
@@ -12,17 +12,18 @@ const MAX_TIME = 20 * 60_000;
 export function createWorker(deps: { db: Db; github: GitHub; scanner: Scanner }) {
   const { db, github, scanner } = deps;
   let running: Promise<void> | null = null;
-  let stopped = false;
+  const stopping = new AbortController();
 
   async function run(job: ScanJob) {
-    const signal = AbortSignal.timeout(MAX_TIME);
+    const signal = AbortSignal.any([stopping.signal, AbortSignal.timeout(MAX_TIME)]);
     try {
-      const { commit, body } = await github.archive(job, job.installationId, signal);
-      const raw = await scanner({ id: job.id, archive: body, folder: job.folder, signal }).finally(() =>
+      const { body, ...code } = await github.archive(job, job.installationId, signal);
+      const raw = await scanner({ archive: body, folder: job.folder, signal }).finally(() =>
         body.locked ? undefined : body.cancel(),
       );
-      await finishScan(db, job, commit, readScan(raw));
+      await finishScan(db, job, code, readScan(raw));
     } catch (error) {
+      if (stopping.signal.aborted) return releaseScan(db, job);
       const known = error instanceof ScanError || error instanceof GitHubError;
       if (!known) logError("scan", error);
       const message = known
@@ -34,7 +35,7 @@ export function createWorker(deps: { db: Db; github: GitHub; scanner: Scanner })
     }
   }
   async function drain() {
-    while (!stopped) {
+    while (!stopping.signal.aborted) {
       const job = await claimScan(db);
       if (!job) return;
       await run(job);
@@ -42,7 +43,7 @@ export function createWorker(deps: { db: Db; github: GitHub; scanner: Scanner })
   }
   /** Starts on whatever is waiting. Call it when a scan is added. */
   function wake() {
-    if (stopped) return;
+    if (stopping.signal.aborted) return;
     running ??= drain()
       .catch((error) => logError("scan-queue", error))
       .finally(() => {
@@ -51,6 +52,7 @@ export function createWorker(deps: { db: Db; github: GitHub; scanner: Scanner })
   }
   return {
     wake,
+    busy: () => running !== null,
     /** Resolves when there's nothing left to do. */
     idle: async () => {
       while (running) await running;
@@ -60,9 +62,9 @@ export function createWorker(deps: { db: Db; github: GitHub; scanner: Scanner })
       // Picks up scans left behind by a server that stopped.
       setInterval(wake, 60_000).unref();
     },
-    /** Takes no more scans, and waits for the one that's running. */
+    /** Gives up the scan that's running, so the next server can start it again. */
     async stop() {
-      stopped = true;
+      stopping.abort();
       await running;
     },
   };

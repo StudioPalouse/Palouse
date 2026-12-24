@@ -185,6 +185,8 @@ export type ScanSummary = {
   branch: string;
   commit: string | null;
   error: string | null;
+  /** What wasn't checked, and why. */
+  notes: string[];
   counts: ScanCounts | null;
   createdAt: string;
   finishedAt: string | null;
@@ -192,7 +194,6 @@ export type ScanSummary = {
 export type Scan = ScanSummary & {
   app: PersonRef;
   repo: { fullName: string; url: string; folder: string };
-  notes: string[];
   files: number | null;
   vulnerabilityDataAt: string | null;
   runs: { tool: string; version: string; ok: boolean; ms: number; error: string | null }[];

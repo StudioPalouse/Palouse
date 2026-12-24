@@ -147,7 +147,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 
 **App status** is derived, never edited by hand: `not_scanned`, `scanning`, `blocked`, `needs_review`, `approved`, `scan_failed`, `retired`. A failed scan never counts as a pass.
 
-**Finding state:** `open`, `resolved`, `waived`, `false_positive`. A finding resolves itself only when the tool that reported it runs successfully and no longer reports it. It reopens if it returns.
+**Finding state:** `open`, `resolved`, `waived`, `false_positive`. A finding resolves itself only when the tool that reported it runs successfully, could read the file, and no longer reports it. If the repo keeps files out of the download, the scan fails. It reopens if it returns.
 
 **Fingerprints** come from the rule, the file path and the normalized code around the match, not the line number, so findings survive unrelated edits. The same secret found by two tools becomes one finding with two sources.
 

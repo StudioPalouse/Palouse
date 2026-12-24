@@ -43,11 +43,16 @@ export type ScanReport = {
   findings: ScanFinding[];
   notes: string[];
   files: number;
+  /** Ordinary files the scanner was given, whether or not it could read them. */
+  seen: number;
+  /** Files that weren't read, or not completely. Something missing there doesn't mean it's fixed. */
+  skipped: string[];
   vulnerabilityDataAt: Date | null;
 };
 
 export const TOOLS = ["gitleaks", "opengrep", "trivy", "osv-scanner"] as const;
 const MAX_FINDINGS = 3_000;
+const MAX_SKIPPED = 5_000;
 
 // Control characters, except tab and new line, and marks that hide or reorder text.
 const HIDDEN = /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufffe\uffff]/gu;
@@ -110,7 +115,13 @@ const sarif = z.object({
 const output = z.object({
   version: z.literal(1),
   error: z.string().nullable(),
-  files: z.object({ files: z.number().int().nonnegative() }).optional(),
+  files: z
+    .object({
+      files: z.number().int().nonnegative(),
+      seen: z.number().int().nonnegative().default(0),
+      skipped: z.array(z.string()).default([]),
+    })
+    .default({ files: 0, seen: 0, skipped: [] }),
   notes: z.array(z.string()).max(50).default([]),
   vulnerabilityDataAt: z.iso.datetime().nullable().optional(),
   tools: z
@@ -288,6 +299,8 @@ export function readScan(raw: unknown): ScanReport {
     findings: [],
     notes: [],
     files: 0,
+    seen: 0,
+    skipped: [],
     vulnerabilityDataAt: null,
   });
   const parsed = output.safeParse(raw);
@@ -316,10 +329,15 @@ export function readScan(raw: unknown): ScanReport {
     return { ...run, ok: true, error: null };
   });
 
-  // Gitleaks finds the secrets that are taken out of everyone's results. If it didn't, show no code at all.
+  const notes = data.notes.map((n) => clean(n, 1_000));
+  // Gitleaks finds the secrets that are taken out of everyone's results. Without it, what the others say about
+  // the code could hold one, and wouldn't match what's stored from other scans. So only packages are kept.
   const safe = runs.find((r) => r.tool === "gitleaks")?.ok;
   const seen = new Map<string, number>();
-  const all = [...drafts.filter((d) => !d.package), ...mergePackages(drafts)]
+  if (!safe && drafts.some((d) => !d.package)) {
+    notes.push("Gitleaks didn't finish, so new problems in the code aren't shown. They could contain secrets.");
+  }
+  const all = [...(safe ? drafts.filter((d) => !d.package) : []), ...mergePackages(drafts)]
     .sort(
       (a, b) =>
         SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) ||
@@ -331,19 +349,21 @@ export function readScan(raw: unknown): ScanReport {
       const nth = seen.get(base) ?? 0;
       seen.set(base, nth + 1);
       // The same line can appear twice in a file. Each copy is its own finding.
-      return { ...d, snippet: safe ? d.snippet : null, fingerprint: nth ? hash(base, String(nth)) : base };
+      return { ...d, fingerprint: nth ? hash(base, String(nth)) : base };
     });
   const findings = all.slice(0, MAX_FINDINGS);
-  const notes = data.notes.map((n) => clean(n, 300));
   if (all.length > findings.length || runs.some((r) => r.ok && !r.complete)) {
     notes.push(`There were too many findings to keep them all, so this shows ${findings.length} of them.`);
   }
+  const cut = all.length > findings.length || !safe || data.files.skipped.length > MAX_SKIPPED;
   return {
     error: null,
-    runs: all.length > findings.length ? runs.map((r) => ({ ...r, complete: false })) : runs,
+    runs: cut ? runs.map((r) => ({ ...r, complete: false })) : runs,
     findings,
     notes,
-    files: data.files?.files ?? 0,
+    files: data.files.files,
+    seen: data.files.seen,
+    skipped: data.files.skipped.slice(0, MAX_SKIPPED).map((p) => clean(p, 1_000)),
     vulnerabilityDataAt: data.vulnerabilityDataAt ? new Date(data.vulnerabilityDataAt) : null,
   };
 }

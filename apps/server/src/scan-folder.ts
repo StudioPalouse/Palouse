@@ -1,5 +1,6 @@
-import { createWriteStream } from "node:fs";
-import { access, open, rename, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { constants, createWriteStream } from "node:fs";
+import { access, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -11,7 +12,19 @@ import { capped, MAX_RESULT, ScanError, type Scanner } from "./scanner.ts";
  * container has no network. See scanner/src/watch.ts for the other side.
  */
 export function folderScanner(root: string, opts = { startWithin: 120_000, every: 500 }): Scanner {
-  return async ({ id, archive, folder, signal }) => {
+  /** Clears out what an earlier server left behind, such as code or a result nobody is waiting for. Scans run one at a time. */
+  const sweep = async () => {
+    for (const dir of ["in", "out"]) {
+      const names = await readdir(join(root, dir)).catch(() => []);
+      await Promise.all(names.map((name) => rm(join(root, dir, name), { force: true })));
+    }
+  };
+  const swept = sweep();
+  return async ({ archive, folder, signal }) => {
+    await swept;
+    await sweep();
+    // New for every try, so an old result can't be taken for this one.
+    const id = randomUUID();
     const input = (name: string) => join(root, "in", `${id}${name}`);
     const output = join(root, "out", `${id}.json`);
     const there = (path: string) =>
@@ -31,9 +44,14 @@ export function folderScanner(root: string, opts = { startWithin: 120_000, every
         }
         await sleep(opts.every, undefined, { signal });
       }
-      const file = await open(output, "r");
+      // The scanner read hostile code, so what it left here may not be an ordinary file.
+      const file = await open(output, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => {
+        throw new ScanError("The scanner's results couldn't be read");
+      });
       try {
-        if ((await file.stat()).size > MAX_RESULT) throw new ScanError("The scanner found more than Palouse can read");
+        const info = await file.stat();
+        if (!info.isFile()) throw new ScanError("The scanner's results couldn't be read");
+        if (info.size > MAX_RESULT) throw new ScanError("The scanner found more than Palouse can read");
         return JSON.parse(await file.readFile("utf8"));
       } finally {
         await file.close();

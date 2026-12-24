@@ -28,9 +28,12 @@ const app = createServer({
   ...(worker ? { onScan: worker.wake } : {}),
   ...(existsSync(webRoot) ? { webRoot } : {}),
 });
-const server = serve({ fetch: app.fetch, port: config.port }, () =>
-  console.log(`Palouse is running at ${config.baseUrl}`),
-);
+let lastRequest = Date.now();
+const fetch: typeof app.fetch = (req, ...rest) => {
+  if (!req.url.endsWith("/healthz")) lastRequest = Date.now();
+  return app.fetch(req, ...rest);
+};
+const server = serve({ fetch, port: config.port }, () => console.log(`Palouse is running at ${config.baseUrl}`));
 
 worker?.start();
 
@@ -39,15 +42,24 @@ const cleanUp = () => void deleteExpired(db).catch((error) => logError("clean-up
 cleanUp();
 setInterval(cleanUp, 24 * 60 * 60_000).unref();
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => {
-    // A scan that's running gets to finish. If it's cut off, the next server runs it again.
-    const scans = worker?.stop();
-    server.close(async () => {
-      await scans;
-      await db.close();
-      process.exit(0);
-    });
-    void Promise.resolve(scans).then(() => setTimeout(() => process.exit(0), 5_000).unref());
-  });
+let stopping = false;
+async function stop() {
+  if (stopping) return;
+  stopping = true;
+  // If something hangs. A scan that isn't handed back is picked up again when its time runs out.
+  setTimeout(() => process.exit(0), 15_000).unref();
+  const closed = new Promise((resolve) => server.close(resolve));
+  // A scan that's running goes back in the queue, for the next server.
+  await worker?.stop().catch((error) => logError("scan-queue", error));
+  await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 5_000))]);
+  await db.close();
+  process.exit(0);
+}
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, stop);
+
+// Hosted: stops when nobody is using it, to save money. The host would do this too, but not wait for a scan.
+if (config.idleMinutes) {
+  setInterval(() => {
+    if (!worker?.busy() && Date.now() - lastRequest > config.idleMinutes * 60_000) void stop();
+  }, 15_000).unref();
 }

@@ -239,10 +239,10 @@ export function createGitHub(config: GitHubConfig = {}) {
      * The caller has to read the stream or cancel it.
      */
     async archive(
-      target: { repoId: string; branch: string; private: boolean },
+      target: { repoId: string; branch: string; folder: string; private: boolean },
       installationId: string | null,
       signal: AbortSignal,
-    ): Promise<{ commit: string; body: ReadableStream<Uint8Array> }> {
+    ): Promise<{ commit: string; files: number; body: ReadableStream<Uint8Array> }> {
       const token = installationId ? await installationToken(installationId) : undefined;
       const gone = (message: string) => (error: unknown) => {
         if (error instanceof GitHubError && error.reason === "not_found") throw new GitHubError("not_found", message);
@@ -259,13 +259,25 @@ export function createGitHub(config: GitHubConfig = {}) {
       const [owner = "", name = ""] = repo.full_name.split("/");
       if (!OWNER.test(owner) || !REPO.test(name)) throw new GitHubError("not_found", "GitHub can't find that");
       const base = `/repos/${owner}/${name}`;
-      const head = await json<{ sha: string }>(`${base}/commits/${encodeURIComponent(target.branch)}`, { token }).catch(
-        gone(`There's no branch called "${target.branch.slice(0, 100)}" anymore. Link the repo again.`),
-      );
+      const head = await json<{ sha: string; commit: { tree: { sha: string } } }>(
+        `${base}/commits/${encodeURIComponent(target.branch)}`,
+        { token },
+      ).catch(gone(`There's no branch called "${target.branch.slice(0, 100)}" anymore. Link the repo again.`));
       if (!/^[0-9a-f]{6,64}$/.test(head.sha)) throw new GitHubError("unavailable", "GitHub sent something unexpected.");
+      // A repo can tell git to leave files out of downloads, so count what should be there.
+      const { tree, truncated } = await json<{
+        tree: { path: string; type: string; mode: string }[];
+        truncated?: boolean;
+      }>(`${base}/git/trees/${encodeURIComponent(head.commit.tree.sha)}?recursive=1`, { token });
+      if (truncated)
+        throw new GitHubError("unavailable", "The repo has too many files to scan. Link one folder of it.");
+      const files = tree.filter(
+        (f) =>
+          f.type === "blob" && f.mode.startsWith("100") && (!target.folder || f.path.startsWith(`${target.folder}/`)),
+      ).length;
       const res = await request(`${api}${base}/tarball/${head.sha}`, { token, signal });
       if (!res.body) throw new GitHubError("unavailable", "GitHub sent no code. Try again in a minute.");
-      return { commit: head.sha, body: res.body };
+      return { commit: head.sha, files, body: res.body };
     },
 
     /** Reads a few text files at one commit. Nothing is cloned, unpacked or run. */

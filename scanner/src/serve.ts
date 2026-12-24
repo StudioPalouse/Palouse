@@ -15,7 +15,7 @@ import { pipeline } from "node:stream/promises";
 const KEY_HASH = Buffer.from(process.env.SCAN_KEY_SHA256 ?? "", "hex");
 const MAX_ARCHIVE = 200_000_000;
 /** Matches what the Palouse server accepts. */
-const MAX_RESULT = 20_000_000;
+const MAX_RESULT = 10_000_000;
 const LIFETIME = 12 * 60_000;
 setTimeout(() => process.exit(1), LIFETIME);
 

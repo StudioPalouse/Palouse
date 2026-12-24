@@ -67,5 +67,7 @@ export const config = {
     webUrl: env.GITHUB_WEB_URL || undefined,
   },
   scan: scanConfig(env),
+  /** Stops after this long without visitors or scans. 0 keeps it running. */
+  idleMinutes: Number(env.PALOUSE_STOP_WHEN_IDLE_MINUTES) || 0,
   ...mailConfig(env),
 };

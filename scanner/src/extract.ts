@@ -8,7 +8,15 @@ import { createGunzip } from "node:zlib";
  * devices and anything that points outside the target are left behind.
  */
 export type Limits = { files: number; fileBytes: number; totalBytes: number };
-export type Extracted = { files: number; bytes: number; tooLarge: number; links: number };
+export type Extracted = {
+  files: number;
+  bytes: number;
+  links: number;
+  /** Every ordinary file the archive holds in this folder, so the server can tell if GitHub left some out. */
+  seen: number;
+  /** Files that were too large to scan. */
+  skipped: string[];
+};
 export const LIMITS: Limits = { files: 50_000, fileBytes: 5_000_000, totalBytes: 500_000_000 };
 
 /** Files a repository could use to tell a scanner to look away. */
@@ -53,7 +61,7 @@ export function safePath(name: string, folder: string): string | null {
 }
 
 export async function extract(archive: string, target: string, folder = "", limits = LIMITS): Promise<Extracted> {
-  const result: Extracted = { files: 0, bytes: 0, tooLarge: 0, links: 0 };
+  const result: Extracted = { files: 0, bytes: 0, links: 0, seen: 0, skipped: [] };
   const source = createReadStream(archive).pipe(createGunzip());
   const chunks = source[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
   let buffer: Buffer = Buffer.alloc(0);
@@ -102,10 +110,12 @@ export async function extract(archive: string, target: string, folder = "", limi
     const short = text(header.subarray(0, 100));
     const name = longName ?? (prefix ? `${prefix}/${short}` : short);
     longName = undefined;
-    const path = type === "0" || type === "\0" ? safePath(name, folder) : null;
+    const ordinary = type === "0" || type === "\0";
+    const path = ordinary ? safePath(name, folder) : null;
+    if (ordinary && (!folder || name.slice(name.indexOf("/") + 1).startsWith(`${folder}/`))) result.seen++;
     if (type === "1" || type === "2") result.links++;
     const fits = bytes <= limits.fileBytes;
-    if (path && !fits) result.tooLarge++;
+    if (path && !fits) result.skipped.push(path);
     const body = await take(bytes, !!path && fits);
     await take(padding, false);
     if (!path || !fits) continue;

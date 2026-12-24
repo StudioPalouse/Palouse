@@ -132,10 +132,12 @@ describe("output that can't be trusted", () => {
     expect(findings[0]?.snippet?.text).toBe("one\n\ttwo");
   });
 
-  it("shows no code when the tool that finds secrets failed", () => {
+  it("says nothing about the code when the tool that finds secrets failed", () => {
     const by = { opengrep: run([{ ruleId: "r", code: 'key = "hunter2hunter2"' }]) };
     const broken = readScan(scan(by, { gitleaks: { ok: false, error: "x", sarif: null } }));
-    expect(broken.findings).toHaveLength(1);
+    expect(broken.findings).toEqual([]);
+    expect(broken.runs.some((r) => r.complete)).toBe(false);
+    expect(broken.notes[0]).toContain("Gitleaks didn't finish");
     expect(JSON.stringify(broken)).not.toContain("hunter2");
   });
 

@@ -63,11 +63,12 @@ const TOOLS: Tool[] = [
       "scan",
       `--config=${RULES}`,
       `--sarif-output=${raw}/opengrep.sarif`,
+      `--json-output=${raw}/opengrep.json`,
       "--disable-nosem",
       "--no-git-ignore",
       "--disable-version-check",
       "--timeout=20",
-      "--max-target-bytes=2000000",
+      "--max-target-bytes=5000000",
       "--jobs=2",
       "--quiet",
       src,
@@ -155,10 +156,11 @@ async function runTool(tool: Tool): Promise<ToolResult> {
   });
   if (tool.data && !existsSync(join(DATA, tool.data)))
     return done("The vulnerability data hasn't been downloaded", null);
-  const { code, output, timedOut } = await exec(tool.name, tool.run, TOOL_TIMEOUT);
+  const { code, timedOut } = await exec(tool.name, tool.run, TOOL_TIMEOUT);
   if (timedOut) return done("It ran out of time", null);
   if (!tool.ok.includes(code)) {
-    console.error(`[${tool.name}] exit ${code}\n${output.slice(-3_000)}`);
+    // Not what it printed, which can hold code and secrets.
+    console.error(`[${tool.name}] exit ${code}`);
     return done(`It stopped with an error (${code})`, null);
   }
   const file = join(raw, `${tool.name}.sarif`);
@@ -176,18 +178,29 @@ async function runTool(tool: Tool): Promise<ToolResult> {
   }
 }
 
+/** Files Opengrep gave up on, or couldn't read all of. It still reports success. */
+async function halfRead(): Promise<string[]> {
+  const file = join(raw, "opengrep.json");
+  if ((await stat(file)).size > MAX_SARIF) throw new Error("Opengrep reported more than Palouse can read");
+  const { errors = [] } = JSON.parse(await readFile(file, "utf8")) as { errors?: { path?: string }[] };
+  return errors.flatMap(({ path }) => (path?.startsWith(`${src}/`) ? [path.slice(src.length + 1)] : []));
+}
+
 const LOCKFILES: [manifest: string, locks: string[], label: string][] = [
   ["package.json", ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock"], "npm"],
   ["pyproject.toml", ["poetry.lock", "uv.lock", "pdm.lock", "pylock.toml", "requirements.txt"], "Python"],
 ];
+const some = (paths: string[]) =>
+  paths.slice(0, 5).join(", ") + (paths.length > 5 ? ` and ${paths.length - 5} more` : "");
 /** Without a lockfile nobody can say which versions are installed, so say what wasn't checked. */
-async function notes(files: Awaited<ReturnType<typeof extract>>) {
+async function notes(tooLarge: string[], partly: string[]) {
   const names = new Set((await readdir(src, { recursive: true })).map((f) => f.split("/").at(-1)));
   return [
     ...LOCKFILES.filter(([manifest, locks]) => names.has(manifest) && !locks.some((l) => names.has(l))).map(
       ([, , label]) => `There's no lockfile, so ${label} packages weren't checked for known vulnerabilities.`,
     ),
-    ...(files.tooLarge ? [`${files.tooLarge} files over 5MB weren't scanned.`] : []),
+    ...(tooLarge.length ? [`These files are over 5MB, so they weren't scanned: ${some(tooLarge)}.`] : []),
+    ...(partly.length ? [`These files couldn't be read completely, so check them yourself: ${some(partly)}.`] : []),
   ];
 }
 
@@ -212,15 +225,26 @@ try {
   }
   for (const t of tools) {
     if (!t.sarif) continue;
-    await addExcerpts(t.sarif, src);
+    // Secrets go first. After text is cut short, part of one could be left that no longer matches.
+    t.sarif = redactAll(t.sarif, secrets);
+    await addExcerpts(t.sarif, src, secrets);
     Object.assign(t, compact(t.sarif, names));
   }
+  const opengrep = tools.find((t) => t.name === "opengrep");
+  const partly = opengrep?.ok ? [...new Set(await halfRead())].sort() : [];
   const dataAt = await readFile(join(DATA, "updated.json"), "utf8").then(
     (s) => JSON.parse(s).at as string,
     () => null,
   );
   result = redactAll(
-    { version: 1, error: null, files, notes: await notes(files), vulnerabilityDataAt: dataAt, tools },
+    {
+      version: 1,
+      error: null,
+      files: { ...files, skipped: [...files.skipped, ...partly] },
+      notes: await notes(files.skipped, partly),
+      vulnerabilityDataAt: dataAt,
+      tools,
+    },
     secrets,
   );
 } catch (error) {

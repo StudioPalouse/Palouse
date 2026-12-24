@@ -12,6 +12,7 @@ export {
   getScan,
   listFindings,
   listScans,
+  releaseScan,
   requestScan,
   type ScanJob,
 } from "./scans.ts";

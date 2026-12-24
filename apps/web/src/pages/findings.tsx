@@ -306,6 +306,17 @@ export function useScan(id: string) {
   });
 }
 
+/** What a scan didn't check, so a short list of findings isn't taken for more than it is. */
+const Notes = ({ notes }: { notes: string[] }) =>
+  notes.map((n) => (
+    <p key={n} className="flex max-w-[70ch] gap-2">
+      <span className="pt-0.5 text-(--medium)">
+        <Icon name="warn" />
+      </span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{n}</span>
+    </p>
+  ));
+
 /** Where an app stands, in words, and what its last scan found. */
 export function ReleaseStatus({ app }: { app: App }) {
   const last = app.lastScan;
@@ -332,6 +343,7 @@ export function ReleaseStatus({ app }: { app: App }) {
         <Status status={app.status} />
       </div>
       <p className="max-w-[70ch]">{text}</p>
+      {app.status !== "retired" && last && <Notes notes={last.notes} />}
       {app.status === "scan_failed" && counts && <p>Open findings: {counts}.</p>}
       {last?.finishedAt && app.status !== "retired" && (
         <p className="small muted">
@@ -426,14 +438,7 @@ export function ScanDetail() {
                 ? `${s.counts.opened} new and ${s.counts.resolved} fixed. After this scan, the app had ${countsText(s.counts) || "no"} open findings.`
                 : "This usually takes a minute or two.")}
           </p>
-          {s.notes.map((n) => (
-            <p key={n} className="flex max-w-[70ch] gap-2">
-              <span className="pt-0.5 text-(--medium)">
-                <Icon name="warn" />
-              </span>
-              {n}
-            </p>
-          ))}
+          <Notes notes={s.notes} />
           {s.runs.length > 0 && (
             <ul>
               {s.runs.map((r) => (

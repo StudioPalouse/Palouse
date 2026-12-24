@@ -1,7 +1,13 @@
 {
   "version": 1,
   "error": null,
-  "files": { "files": 5, "bytes": 2257, "tooLarge": 0, "links": 0 },
+  "files": {
+    "files": 5,
+    "bytes": 2257,
+    "links": 0,
+    "seen": 1000,
+    "skipped": []
+  },
   "notes": [],
   "vulnerabilityDataAt": "2026-12-24T15:56:56.337Z",
   "tools": [
@@ -25,7 +31,9 @@
                       "text": "Uncovered a JSON Web Token, which may lead to unauthorized access to web applications and sensitive user data."
                     },
                     "deprecatedIds": [],
-                    "properties": { "tags": [] }
+                    "properties": {
+                      "tags": []
+                    }
                   }
                 ]
               }
@@ -33,15 +41,21 @@
             "results": [
               {
                 "ruleId": "jwt",
-                "message": { "text": "jwt has detected secret for file /work/src/src/lib/supabase.ts." },
+                "message": {
+                  "text": "jwt has detected secret for file /work/src/src/lib/supabase.ts."
+                },
                 "locations": [
                   {
                     "physicalLocation": {
-                      "artifactLocation": { "uri": "src/lib/supabase.ts" },
+                      "artifactLocation": {
+                        "uri": "src/lib/supabase.ts"
+                      },
                       "region": {
                         "startLine": 4,
                         "endLine": 4,
-                        "snippet": { "text": "const SERVICE_KEY = \"[secret removed]\";" }
+                        "snippet": {
+                          "text": "const SERVICE_KEY = \"[secret removed]\";"
+                        }
                       },
                       "contextRegion": {
                         "startLine": 2,
@@ -79,17 +93,29 @@
                       "text": "The marked module is vulnerable to a regular expression denial of serv ..."
                     },
                     "helpUri": "https://avd.aquasec.com/nvd/cve-2017-16114",
-                    "defaultConfiguration": { "level": "error" },
+                    "defaultConfiguration": {
+                      "level": "error"
+                    },
                     "deprecatedIds": [],
-                    "properties": { "security-severity": "7.5", "tags": ["vulnerability", "security", "HIGH"] }
+                    "properties": {
+                      "security-severity": "7.5",
+                      "tags": ["vulnerability", "security", "HIGH"]
+                    }
                   },
                   {
                     "id": "CVE-2022-21680",
-                    "shortDescription": { "text": "marked: regular expression block.def may lead Denial of Service" },
+                    "shortDescription": {
+                      "text": "marked: regular expression block.def may lead Denial of Service"
+                    },
                     "helpUri": "https://avd.aquasec.com/nvd/cve-2022-21680",
-                    "defaultConfiguration": { "level": "error" },
+                    "defaultConfiguration": {
+                      "level": "error"
+                    },
                     "deprecatedIds": [],
-                    "properties": { "security-severity": "7.5", "tags": ["vulnerability", "security", "HIGH"] }
+                    "properties": {
+                      "security-severity": "7.5",
+                      "tags": ["vulnerability", "security", "HIGH"]
+                    }
                   },
                   {
                     "id": "CVE-2022-21681",
@@ -97,9 +123,14 @@
                       "text": "marked: regular expression inline.reflinkSearch may lead Denial of Service"
                     },
                     "helpUri": "https://avd.aquasec.com/nvd/cve-2022-21681",
-                    "defaultConfiguration": { "level": "error" },
+                    "defaultConfiguration": {
+                      "level": "error"
+                    },
                     "deprecatedIds": [],
-                    "properties": { "security-severity": "7.5", "tags": ["vulnerability", "security", "HIGH"] }
+                    "properties": {
+                      "security-severity": "7.5",
+                      "tags": ["vulnerability", "security", "HIGH"]
+                    }
                   },
                   {
                     "id": "CVE-2016-10531",
@@ -107,9 +138,14 @@
                       "text": "marked is an application that is meant to parse and compile markdown.  ..."
                     },
                     "helpUri": "https://avd.aquasec.com/nvd/cve-2016-10531",
-                    "defaultConfiguration": { "level": "warning" },
+                    "defaultConfiguration": {
+                      "level": "warning"
+                    },
                     "deprecatedIds": [],
-                    "properties": { "security-severity": "6.1", "tags": ["vulnerability", "security", "MEDIUM"] }
+                    "properties": {
+                      "security-severity": "6.1",
+                      "tags": ["vulnerability", "security", "MEDIUM"]
+                    }
                   },
                   {
                     "id": "CVE-2017-1000427",
@@ -117,9 +153,14 @@
                       "text": "marked version 0.3.6 and earlier is vulnerable to an XSS attack in the ..."
                     },
                     "helpUri": "https://avd.aquasec.com/nvd/cve-2017-1000427",
-                    "defaultConfiguration": { "level": "warning" },
+                    "defaultConfiguration": {
+                      "level": "warning"
+                    },
                     "deprecatedIds": [],
-                    "properties": { "security-severity": "6.1", "tags": ["vulnerability", "security", "MEDIUM"] }
+                    "properties": {
+                      "security-severity": "6.1",
+                      "tags": ["vulnerability", "security", "MEDIUM"]
+                    }
                   },
                   {
                     "id": "CVE-2018-25110",
@@ -127,16 +168,28 @@
                       "text": "Marked prior to version 0.3.17 is vulnerable to a Regular Expression D ..."
                     },
                     "helpUri": "https://avd.aquasec.com/nvd/cve-2018-25110",
-                    "defaultConfiguration": { "level": "warning" },
+                    "defaultConfiguration": {
+                      "level": "warning"
+                    },
                     "deprecatedIds": [],
-                    "properties": { "security-severity": "5.5", "tags": ["vulnerability", "security", "MEDIUM"] }
+                    "properties": {
+                      "security-severity": "5.5",
+                      "tags": ["vulnerability", "security", "MEDIUM"]
+                    }
                   },
                   {
                     "id": "NSWG-ECO-101",
-                    "shortDescription": { "text": "Sanitization bypass using HTML Entities" },
-                    "defaultConfiguration": { "level": "warning" },
+                    "shortDescription": {
+                      "text": "Sanitization bypass using HTML Entities"
+                    },
+                    "defaultConfiguration": {
+                      "level": "warning"
+                    },
                     "deprecatedIds": [],
-                    "properties": { "security-severity": "5.5", "tags": ["vulnerability", "security", "MEDIUM"] }
+                    "properties": {
+                      "security-severity": "5.5",
+                      "tags": ["vulnerability", "security", "MEDIUM"]
+                    }
                   }
                 ]
               }
@@ -151,7 +204,9 @@
                 "locations": [
                   {
                     "physicalLocation": {
-                      "artifactLocation": { "uri": "package-lock.json" },
+                      "artifactLocation": {
+                        "uri": "package-lock.json"
+                      },
                       "region": {
                         "startLine": 19,
                         "endLine": 22,
@@ -179,7 +234,9 @@
                 "locations": [
                   {
                     "physicalLocation": {
-                      "artifactLocation": { "uri": "package-lock.json" },
+                      "artifactLocation": {
+                        "uri": "package-lock.json"
+                      },
                       "region": {
                         "startLine": 19,
                         "endLine": 22,
@@ -207,7 +264,9 @@
                 "locations": [
                   {
                     "physicalLocation": {
-                      "artifactLocation": { "uri": "package-lock.json" },
+                      "artifactLocation": {
+                        "uri": "package-lock.json"
+                      },
                       "region": {
                         "startLine": 19,
                         "endLine": 22,
@@ -235,7 +294,9 @@
                 "locations": [
                   {
                     "physicalLocation": {
-                      "artifactLocation": { "uri": "package-lock.json" },
+                      "artifactLocation": {
+                        "uri": "package-lock.json"
+                      },
                       "region": {
                         "startLine": 19,
                         "endLine": 22,
@@ -263,7 +324,9 @@
                 "locations": [
                   {
                     "physicalLocation": {
-                      "artifactLocation": { "uri": "package-lock.json" },
+                      "artifactLocation": {
+                        "uri": "package-lock.json"
+                      },
                       "region": {
                         "startLine": 19,
                         "endLine": 22,
@@ -291,7 +354,9 @@
                 "locations": [
                   {
                     "physicalLocation": {
-                      "artifactLocation": { "uri": "package-lock.json" },
+                      "artifactLocation": {
+                        "uri": "package-lock.json"
+                      },
                       "region": {
                         "startLine": 19,
                         "endLine": 22,
@@ -319,7 +384,9 @@
                 "locations": [
                   {
                     "physicalLocation": {
-                      "artifactLocation": { "uri": "package-lock.json" },
+                      "artifactLocation": {
+                        "uri": "package-lock.json"
+                      },
                       "region": {
                         "startLine": 19,
                         "endLine": 22,
@@ -359,8 +426,12 @@
                 "rules": [
                   {
                     "id": "rules.palouse-raw-html",
-                    "shortDescription": { "text": "Opengrep Finding: rules.palouse-raw-html" },
-                    "defaultConfiguration": { "level": "warning" },
+                    "shortDescription": {
+                      "text": "Opengrep Finding: rules.palouse-raw-html"
+                    },
+                    "defaultConfiguration": {
+                      "level": "warning"
+                    },
                     "deprecatedIds": [],
                     "properties": {
                       "tags": ["CWE-79", "low CONFIDENCE", "security"],
@@ -380,11 +451,15 @@
                 "locations": [
                   {
                     "physicalLocation": {
-                      "artifactLocation": { "uri": "src/Notes.tsx" },
+                      "artifactLocation": {
+                        "uri": "src/Notes.tsx"
+                      },
                       "region": {
                         "startLine": 5,
                         "endLine": 5,
-                        "snippet": { "text": "  return <div dangerouslySetInnerHTML={{ __html: marked(text) }} />;" }
+                        "snippet": {
+                          "text": "  return <div dangerouslySetInnerHTML={{ __html: marked(text) }} />;"
+                        }
                       },
                       "contextRegion": {
                         "startLine": 3,
@@ -418,21 +493,36 @@
                 "rules": [
                   {
                     "id": "CVE-2016-10531",
-                    "shortDescription": { "text": "CVE-2016-10531: Sanitization bypass using HTML Entities in marked" },
+                    "shortDescription": {
+                      "text": "CVE-2016-10531: Sanitization bypass using HTML Entities in marked"
+                    },
                     "deprecatedIds": ["CVE-2016-10531", "GHSA-vfvf-mqq8-rwqc"],
-                    "properties": { "security-severity": "6.1", "tags": [] }
+                    "properties": {
+                      "security-severity": "6.1",
+                      "tags": []
+                    }
                   },
                   {
                     "id": "CVE-2017-1000427",
-                    "shortDescription": { "text": "CVE-2017-1000427: Marked vulnerable to XSS from data URIs" },
+                    "shortDescription": {
+                      "text": "CVE-2017-1000427: Marked vulnerable to XSS from data URIs"
+                    },
                     "deprecatedIds": ["CVE-2017-1000427", "GHSA-7px7-7xjx-hxm8"],
-                    "properties": { "security-severity": "6.1", "tags": [] }
+                    "properties": {
+                      "security-severity": "6.1",
+                      "tags": []
+                    }
                   },
                   {
                     "id": "CVE-2017-16114",
-                    "shortDescription": { "text": "CVE-2017-16114: Regular Expression Denial of Service in marked" },
+                    "shortDescription": {
+                      "text": "CVE-2017-16114: Regular Expression Denial of Service in marked"
+                    },
                     "deprecatedIds": ["CVE-2017-16114", "GHSA-x5pg-88wf-qq4p"],
-                    "properties": { "security-severity": "7.5", "tags": [] }
+                    "properties": {
+                      "security-severity": "7.5",
+                      "tags": []
+                    }
                   },
                   {
                     "id": "CVE-2018-25110",
@@ -440,7 +530,10 @@
                       "text": "CVE-2018-25110: Marked allows Regular Expression Denial of Service (ReDoS) attacks"
                     },
                     "deprecatedIds": ["CVE-2018-25110", "GHSA-p9wx-2529-fp83"],
-                    "properties": { "security-severity": "6.9", "tags": [] }
+                    "properties": {
+                      "security-severity": "6.9",
+                      "tags": []
+                    }
                   },
                   {
                     "id": "CVE-2022-21680",
@@ -448,7 +541,10 @@
                       "text": "CVE-2022-21680: Inefficient Regular Expression Complexity in marked"
                     },
                     "deprecatedIds": ["CVE-2022-21680", "GHSA-rrrm-qjm4-v8hf"],
-                    "properties": { "security-severity": "7.5", "tags": [] }
+                    "properties": {
+                      "security-severity": "7.5",
+                      "tags": []
+                    }
                   },
                   {
                     "id": "CVE-2022-21681",
@@ -456,7 +552,10 @@
                       "text": "CVE-2022-21681: Inefficient Regular Expression Complexity in marked"
                     },
                     "deprecatedIds": ["CVE-2022-21681", "GHSA-5v2h-r2cx-5xgj"],
-                    "properties": { "security-severity": "7.5", "tags": [] }
+                    "properties": {
+                      "security-severity": "7.5",
+                      "tags": []
+                    }
                   }
                 ]
               }
@@ -468,7 +567,15 @@
                 "message": {
                   "text": "Package 'marked@0.3.5' is vulnerable to 'CVE-2016-10531' (also known as 'GHSA-vfvf-mqq8-rwqc')."
                 },
-                "locations": [{ "physicalLocation": { "artifactLocation": { "uri": "package-lock.json" } } }]
+                "locations": [
+                  {
+                    "physicalLocation": {
+                      "artifactLocation": {
+                        "uri": "package-lock.json"
+                      }
+                    }
+                  }
+                ]
               },
               {
                 "ruleId": "CVE-2017-1000427",
@@ -476,7 +583,15 @@
                 "message": {
                   "text": "Package 'marked@0.3.5' is vulnerable to 'CVE-2017-1000427' (also known as 'GHSA-7px7-7xjx-hxm8')."
                 },
-                "locations": [{ "physicalLocation": { "artifactLocation": { "uri": "package-lock.json" } } }]
+                "locations": [
+                  {
+                    "physicalLocation": {
+                      "artifactLocation": {
+                        "uri": "package-lock.json"
+                      }
+                    }
+                  }
+                ]
               },
               {
                 "ruleId": "CVE-2017-16114",
@@ -484,7 +599,15 @@
                 "message": {
                   "text": "Package 'marked@0.3.5' is vulnerable to 'CVE-2017-16114' (also known as 'GHSA-x5pg-88wf-qq4p')."
                 },
-                "locations": [{ "physicalLocation": { "artifactLocation": { "uri": "package-lock.json" } } }]
+                "locations": [
+                  {
+                    "physicalLocation": {
+                      "artifactLocation": {
+                        "uri": "package-lock.json"
+                      }
+                    }
+                  }
+                ]
               },
               {
                 "ruleId": "CVE-2018-25110",
@@ -492,7 +615,15 @@
                 "message": {
                   "text": "Package 'marked@0.3.5' is vulnerable to 'CVE-2018-25110' (also known as 'GHSA-p9wx-2529-fp83')."
                 },
-                "locations": [{ "physicalLocation": { "artifactLocation": { "uri": "package-lock.json" } } }]
+                "locations": [
+                  {
+                    "physicalLocation": {
+                      "artifactLocation": {
+                        "uri": "package-lock.json"
+                      }
+                    }
+                  }
+                ]
               },
               {
                 "ruleId": "CVE-2022-21680",
@@ -500,7 +631,15 @@
                 "message": {
                   "text": "Package 'marked@0.3.5' is vulnerable to 'CVE-2022-21680' (also known as 'GHSA-rrrm-qjm4-v8hf')."
                 },
-                "locations": [{ "physicalLocation": { "artifactLocation": { "uri": "package-lock.json" } } }]
+                "locations": [
+                  {
+                    "physicalLocation": {
+                      "artifactLocation": {
+                        "uri": "package-lock.json"
+                      }
+                    }
+                  }
+                ]
               },
               {
                 "ruleId": "CVE-2022-21681",
@@ -508,7 +647,15 @@
                 "message": {
                   "text": "Package 'marked@0.3.5' is vulnerable to 'CVE-2022-21681' (also known as 'GHSA-5v2h-r2cx-5xgj')."
                 },
-                "locations": [{ "physicalLocation": { "artifactLocation": { "uri": "package-lock.json" } } }]
+                "locations": [
+                  {
+                    "physicalLocation": {
+                      "artifactLocation": {
+                        "uri": "package-lock.json"
+                      }
+                    }
+                  }
+                ]
               }
             ]
           }

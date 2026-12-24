@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -17,10 +18,14 @@ import { type Client, db, githubClient, join, newOrganization, ownerDb, scans } 
 
 type Hit = { rule: string; path?: string; code?: string };
 /** What the scanner container sends back. */
-const answer = (hits: Partial<Record<(typeof TOOLS)[number], Hit[]>> = {}, broken: string[] = []) => ({
+const answer = (
+  hits: Partial<Record<(typeof TOOLS)[number], Hit[]>> = {},
+  broken: string[] = [],
+  files: object = { files: 4, seen: 100 },
+) => ({
   version: 1,
   error: null,
-  files: { files: 4 },
+  files,
   notes: [],
   vulnerabilityDataAt: new Date().toISOString(),
   tools: TOOLS.map((name) => ({
@@ -174,6 +179,34 @@ describe("scanning an app", () => {
     expect((await scan(id)).counts).toMatchObject({ high: 2, resolved: 0 });
   });
 
+  it("doesn't call something fixed in a file it couldn't read", async () => {
+    const id = await addApp(admin);
+    gives({ opengrep: [{ rule: "a", path: "big.ts" }, { rule: "b" }] });
+    await scan(id);
+    gives({}, [], { files: 1, seen: 2, skipped: ["big.ts"] });
+    expect(await scan(id)).toMatchObject({ status: "done", counts: { high: 1, resolved: 1 } });
+  });
+
+  it("fails when the repo keeps files out of the download", async () => {
+    const id = await addApp(admin);
+    gives({ opengrep: [{ rule: "a" }] });
+    await scan(id);
+    gives({}, [], { files: 0, seen: 0 });
+    const done = await scan(id);
+    expect(done).toMatchObject({ status: "failed", counts: { high: 1, resolved: 0 } });
+    expect(done.error).toContain("export-ignore");
+  });
+
+  it("keeps findings in the code as they were when Gitleaks fails", async () => {
+    const id = await addApp(admin);
+    gives({ opengrep: [{ rule: "a", code: "key = [secret removed]" }] });
+    await scan(id);
+    gives({ opengrep: [{ rule: "a", code: "key = hunter2hunter2" }] }, ["gitleaks"]);
+    const done = await scan(id);
+    expect(done).toMatchObject({ status: "failed", counts: { high: 1, opened: 0, resolved: 0 } });
+    expect(JSON.stringify([done, await findings(id)])).not.toContain("hunter2");
+  });
+
   it("keeps every finding when the scan gives no result at all", async () => {
     const id = await addApp(admin);
     gives({ opengrep: [{ rule: "a" }] });
@@ -290,6 +323,11 @@ describe("the code that's scanned", () => {
     expect(await findings(id)).toHaveLength(1);
     // Nothing is known about the new one yet.
     expect(await app(id)).toMatchObject({ status: "not_scanned", lastScan: null, openFindings: null });
+
+    const branched = await addApp(admin);
+    await scan(branched);
+    await ownerDb.update(schema.appSource).set({ branch: "dev" }).where(eq(schema.appSource.appId, branched));
+    expect((await app(branched)).status).toBe("not_scanned");
   });
 });
 
@@ -316,10 +354,31 @@ describe("a worker that disappears", () => {
     await expire(first.id);
     const second = await claimScan(db);
     expect(second).toMatchObject({ id: first.id, attempt: 2 });
-    await finishScan(db, first, "c0ffee", readScan(answer({ opengrep: [{ rule: "late" }] })));
+    await finishScan(db, first, { commit: "c0ffee", files: 1 }, readScan(answer({ opengrep: [{ rule: "late" }] })));
     expect(await findings(id)).toEqual([]);
-    if (second) await finishScan(db, second, "c0ffee", readScan(answer()));
+    if (second) await finishScan(db, second, { commit: "c0ffee", files: 1 }, readScan(answer()));
     expect((await app(id)).status).toBe("needs_review");
+  });
+
+  it("puts the scan back when it's told to stop, for the next one to run", async () => {
+    const id = await addApp(admin);
+    const leaving = createWorker({
+      db,
+      github: githubClient,
+      scanner: ({ signal }) =>
+        new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+    });
+    scans.onScan = leaving.wake;
+    const scanId = (await admin("POST", `/apps/${id}/scans`)).body.id;
+    scans.onScan = worker.wake;
+    const status = async () => (await admin("GET", `/scans/${scanId}`)).body.status;
+    await expect.poll(status).toBe("running");
+    expect(leaving.busy()).toBe(true);
+    await leaving.stop();
+    expect(await status()).toBe("queued");
+    worker.wake();
+    await worker.idle();
+    expect(await status()).toBe("done");
   });
 
   it("isn't replaced forever", async () => {
@@ -338,7 +397,6 @@ const code = async function* () {
   yield Buffer.from("code");
 };
 const jobOf = (signal = AbortSignal.timeout(10_000)) => ({
-  id: crypto.randomUUID(),
   archive: code(),
   folder: "apps/ünïcode",
   signal,
@@ -349,15 +407,32 @@ describe("handing code to the self-hosted scanner", () => {
     const root = await mkdtemp(path(tmpdir(), "palouse-jobs-"));
     await Promise.all(["in", "out"].map((d) => mkdir(path(root, d))));
     const scanner = folderScanner(root, { startWithin: 200, every: 10 });
-    const job = jobOf();
-    const result = scanner(job);
-    await expect.poll(() => readdir(path(root, "in"))).toContain(`${job.id}.json`);
-    expect(await readFile(path(root, "in", `${job.id}.tar.gz`), "utf8")).toBe("some code");
-    expect(JSON.parse(await readFile(path(root, "in", `${job.id}.json`), "utf8"))).toEqual({ folder: job.folder });
-    await rename(path(root, "in", `${job.id}.json`), path(root, "in", `${job.id}.taken`));
-    await writeFile(path(root, "out", "x"), '{"version":1}');
-    await rename(path(root, "out", "x"), path(root, "out", `${job.id}.json`));
+    const taken = async () => (await readdir(path(root, "in"))).find((f) => f.endsWith(".json"))?.slice(0, -5);
+    /** What the scanner container does with a job. */
+    const answers = async (leave: (out: string) => Promise<unknown>) => {
+      await expect.poll(taken).toBeTruthy();
+      const id = await taken();
+      expect(await readFile(path(root, "in", `${id}.tar.gz`), "utf8")).toBe("some code");
+      expect(JSON.parse(await readFile(path(root, "in", `${id}.json`), "utf8"))).toEqual({ folder: jobOf().folder });
+      await rename(path(root, "in", `${id}.json`), path(root, "in", `${id}.taken`));
+      await leave(path(root, "out", `${id}.json`));
+    };
+    // From a server that stopped halfway.
+    await writeFile(path(root, "in", "old.tar.gz"), "someone's code");
+    await writeFile(path(root, "out", "old.json"), '{"version":1,"old":true}');
+    const result = scanner(jobOf());
+    await answers((out) => writeFile(out, '{"version":1}'));
     expect(await result).toEqual({ version: 1 });
+
+    // Hostile code may have taken over the scanner, so what it leaves isn't always a file.
+    for (const trick of [
+      (out: string) => symlink("/dev/zero", out),
+      async (out: string) => execFileSync("mkfifo", [out]),
+    ]) {
+      const tricked = expect(scanner(jobOf())).rejects.toThrow("couldn't be read");
+      await answers(trick);
+      await tricked;
+    }
 
     await expect(scanner(jobOf())).rejects.toThrow("scanner isn't running");
     expect([...(await readdir(path(root, "in"))), ...(await readdir(path(root, "out")))]).toEqual([]);

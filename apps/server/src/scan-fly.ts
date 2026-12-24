@@ -154,7 +154,10 @@ export function flyScanner(config: FlyConfig, pause = 1_000): Scanner {
       if (box.age > 24 * HOUR) {
         await destroy(box.id);
         // If this fails, scan with the data there is. The scan says how old it was, or fails without any.
-        await refresh(signal).catch((error) => console.error("[scan-data]", String(error)));
+        await refresh(signal).catch((error) => {
+          signal.throwIfAborted();
+          console.error("[scan-data]", String(error));
+        });
         box = await open(signal);
       }
       return JSON.parse(

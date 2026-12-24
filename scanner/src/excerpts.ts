@@ -35,7 +35,7 @@ const MAX_LINE = 300;
  * so every tool's results look alike and match each other. Paths become
  * relative to the repository.
  */
-export async function addExcerpts(sarif: Sarif, root: string) {
+export async function addExcerpts(sarif: Sarif, root: string, secrets: string[] = []) {
   const files = new Map<string, string[] | null>();
   async function lines(path: string) {
     if (!files.has(path)) {
@@ -44,7 +44,8 @@ export async function addExcerpts(sarif: Sarif, root: string) {
         (s) => (s.isFile() && s.size < 5_000_000 ? readFile(file, "utf8") : null),
         () => null,
       );
-      files.set(path, text?.split(/\r?\n/) ?? null);
+      // Before lines are cut short, so that no part of a secret is left. A secret never spans lines here.
+      files.set(path, text === null ? null : redactAll(text, secrets).split(/\r?\n/));
     }
     return files.get(path) ?? null;
   }
@@ -130,7 +131,7 @@ export function redactAll<T>(value: T, secrets: string[]): T {
   return walk(value) as T;
 }
 
-const MAX_RESULTS = 2_000;
+const MAX_RESULTS = 1_000;
 const cut = (s: string | undefined, max: number) => (typeof s === "string" ? s.slice(0, max) : undefined);
 /** Titles and categories of our own rules, which Opengrep leaves out. The key is the rule's id. */
 export type RuleNames = Map<string, { title: string; category: string }>;

@@ -36,6 +36,7 @@ const summaryOf = (row: ScanRow, requestedBy: string | null): ScanSummary => ({
   branch: row.branch,
   commit: row.commit,
   error: row.error,
+  notes: row.notes,
   counts: row.counts,
   createdAt: row.createdAt.toISOString(),
   finishedAt: row.finishedAt?.toISOString() ?? null,
@@ -200,6 +201,16 @@ async function fail(tx: Tx, row: ScanRow, error: string) {
   await record(tx, row, { result: "failed", error });
 }
 
+/** Puts a scan back in the queue, for a server that has to stop before it's done. It doesn't count as a try. */
+export function releaseScan(db: Db, job: ScanJob): Promise<void> {
+  return withScope(db, { organizationId: job.organizationId }, async (tx) => {
+    await tx
+      .update(scan)
+      .set({ status: "queued", attempts: job.attempt - 1, startedAt: null, leaseUntil: null })
+      .where(held(job));
+  });
+}
+
 /** For a scan that gave no results. Findings stay as they were. */
 export function failScan(db: Db, job: ScanJob, error: string): Promise<void> {
   return withScope(db, { organizationId: job.organizationId }, async (tx) => {
@@ -231,7 +242,15 @@ async function openCounts(tx: Tx, organizationId: string, appIds: string[]) {
  * Stores what a scan found. A finding is resolved only when every tool that reported it ran and no longer
  * does, so a tool that failed can't make a problem disappear.
  */
-export function finishScan(db: Db, job: ScanJob, commit: string, report: ScanReport): Promise<void> {
+export function finishScan(
+  db: Db,
+  job: ScanJob,
+  /** The commit that was scanned, and how many files it has. */
+  code: { commit: string; files: number },
+  report: ScanReport,
+): Promise<void> {
+  const { commit } = code;
+  const hidden = Math.max(0, code.files - report.seen);
   if (report.error) return failScan(db, job, report.error);
   return withScope(db, { organizationId: job.organizationId }, async (tx) => {
     const [row] = await tx.select().from(scan).where(held(job)).for("update");
@@ -241,19 +260,26 @@ export function finishScan(db: Db, job: ScanJob, commit: string, report: ScanRep
       .select()
       .from(appSource)
       .where(and(eq(appSource.organizationId, organizationId), eq(appSource.appId, appId)));
-    if (source?.repoId !== row.repoId || source.folder !== row.folder) {
-      return fail(tx, row, "The app was linked to another repo during the scan. Scan it again.");
+    if (source?.repoId !== row.repoId || source.folder !== row.folder || source.branch !== row.branch) {
+      return fail(tx, row, "The app was linked to another repo or branch during the scan. Scan it again.");
     }
     const now = new Date();
     const before = new Map(
       (
         await tx
-          .select({ id: finding.id, fingerprint: finding.fingerprint, state: finding.state, tools: finding.tools })
+          .select({
+            id: finding.id,
+            fingerprint: finding.fingerprint,
+            state: finding.state,
+            tools: finding.tools,
+            path: finding.path,
+          })
           .from(finding)
           .where(and(eq(finding.organizationId, organizationId), eq(finding.appId, appId)))
       ).map((f) => [f.fingerprint, f]),
     );
-    const finished = new Set(report.runs.filter((r) => r.ok && r.complete).map((r) => r.tool));
+    const finished = new Set(hidden ? [] : report.runs.filter((r) => r.ok && r.complete).map((r) => r.tool));
+    const skipped = new Set(report.skipped);
     const values = (f: ScanFinding) => ({
       ...f,
       organizationId,
@@ -299,7 +325,11 @@ export function finishScan(db: Db, job: ScanJob, commit: string, report: ScanRep
     }
     const still = new Set(report.findings.map((f) => f.fingerprint));
     const gone = [...before.values()].filter(
-      (f) => f.state === "open" && !still.has(f.fingerprint) && f.tools.every((t) => finished.has(t)),
+      (f) =>
+        f.state === "open" &&
+        !still.has(f.fingerprint) &&
+        !skipped.has(f.path) &&
+        f.tools.every((t) => finished.has(t)),
     );
     for (const some of chunks(gone)) {
       const ids = some.map((f) => f.id);
@@ -317,7 +347,9 @@ export function finishScan(db: Db, job: ScanJob, commit: string, report: ScanRep
     const broken = report.runs.filter((r) => !r.ok).map((r) => TOOL_LABEL[r.tool] ?? r.tool);
     const error = broken.length
       ? `${broken.join(" and ")} didn't finish, so this scan doesn't count as a pass. You can still see what the others found.`
-      : null;
+      : hidden
+        ? `The repo keeps ${hidden === 1 ? "1 file" : `${hidden} files`} out of downloads, so nobody checked ${hidden === 1 ? "it" : "them"}. Remove "export-ignore" from its .gitattributes files, then scan again.`
+        : null;
     const days = report.vulnerabilityDataAt
       ? Math.floor((now.getTime() - report.vulnerabilityDataAt.getTime()) / 86_400_000)
       : 0;
@@ -363,10 +395,11 @@ export async function scansByApp(tx: Tx, organizationId: string, appIds: string[
         .orderBy(scan.appId, desc(scan.createdAt))
     : [];
   const counts = await openCounts(tx, organizationId, appIds);
-  return (appId: string, source: { repoId: string; folder: string } | null) => {
+  return (appId: string, source: { repoId: string; folder: string; branch: string } | null) => {
     const last = rows.find((r) => r.scan.appId === appId);
     // Results from a repo the app is no longer linked to say nothing about it now.
     if (!last || last.scan.repoId !== source?.repoId || last.scan.folder !== source.folder) return null;
+    if (last.scan.branch !== source.branch) return null;
     return { last: summaryOf(last.scan, last.name), open: counts(appId) };
   };
 }
@@ -405,12 +438,11 @@ export function getScan(ctx: Context, id: string): Promise<Scan> {
       .from(scanRun)
       .where(and(eq(scanRun.organizationId, ctx.organizationId), eq(scanRun.scanId, id)))
       .orderBy(asc(scanRun.tool));
-    const { fullName, folder, notes, files, vulnerabilityDataAt } = found.scan;
+    const { fullName, folder, files, vulnerabilityDataAt } = found.scan;
     return {
       ...summaryOf(found.scan, found.name),
       app: { id: found.app.id, name: found.app.name },
       repo: { fullName, url: `https://github.com/${fullName}`, folder },
-      notes,
       files,
       vulnerabilityDataAt: vulnerabilityDataAt?.toISOString() ?? null,
       runs: runs.map(({ tool, version, ok, ms, error }) => ({ tool, version, ok, ms, error })),

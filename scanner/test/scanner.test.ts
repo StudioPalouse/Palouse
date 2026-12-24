@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { compact, dropPublicKeys, readNames, redactAll, type Sarif, secretsIn } from "../src/excerpts.ts";
+import { addExcerpts, compact, dropPublicKeys, readNames, redactAll, type Sarif, secretsIn } from "../src/excerpts.ts";
 import { extract, LIMITS, safePath } from "../src/extract.ts";
 
 type Entry = { name: string; body?: string; type?: string; link?: string; size?: number };
@@ -45,6 +45,8 @@ describe("unpacking someone else's archive", () => {
     ]);
     expect(files).toEqual(["src/a.ts"]);
     expect(result.links).toBe(2);
+    // Counts what GitHub sent, even what isn't scanned.
+    expect(result.seen).toBe(4);
     expect(await readFile(join(out, "src/a.ts"), "utf8")).toBe("ok");
   });
 
@@ -109,6 +111,18 @@ describe("secrets", () => {
     expect(out).not.toMatch(/abcdefghij|klmnopqrst/);
   });
 
+  it("leave nothing behind where a long line is cut short", async () => {
+    const root = await mkdtemp(join(tmpdir(), "palouse-excerpt-"));
+    const secret = "abcdefghijklmnopqrstuvwxyz".repeat(4);
+    await writeFile(join(root, "a.ts"), `${" ".repeat(250)}${secret} after`);
+    const sarif = sarifWith("r", "");
+    const at = sarif.runs[0]?.results?.[0]?.locations?.[0]?.physicalLocation;
+    if (at) at.artifactLocation = { uri: "a.ts" };
+    await addExcerpts(sarif, root, [secret]);
+    expect(JSON.stringify(sarif)).not.toContain("abcdef");
+    expect(JSON.stringify(sarif)).toContain("secret removed");
+  });
+
   it("don't include keys that are public by design", () => {
     const left = (rule: string, text: string) => {
       const sarif = sarifWith(rule, text);
@@ -128,8 +142,8 @@ describe("what's sent back", () => {
   it("says when results were cut", () => {
     const one = sarifWith("r", "x").runs[0]?.results?.[0];
     if (!one) throw new Error("no result");
-    const { sarif, truncated } = compact({ version: "2.1.0", runs: [{ results: Array(2_500).fill(one) }] }, new Map());
-    expect([sarif.runs[0]?.results?.length, truncated]).toEqual([2_000, true]);
+    const { sarif, truncated } = compact({ version: "2.1.0", runs: [{ results: Array(1_500).fill(one) }] }, new Map());
+    expect([sarif.runs[0]?.results?.length, truncated]).toEqual([1_000, true]);
   });
 
   it("names every one of our rules", async () => {
