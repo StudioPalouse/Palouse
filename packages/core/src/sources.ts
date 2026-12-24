@@ -190,6 +190,8 @@ export async function attachSource(tx: Tx, ctx: Context, appId: string, inspecti
       ),
     );
   if (!found) throw new AppError(400, "It's been a while since Palouse read that repo. Start again from its link.");
+  // Their role may have changed since they read it.
+  if (found.private) requireRole(ctx, "admin", "reviewer");
   const { id: _, createdBy: __, createdAt, ...source } = found;
   await tx.delete(appSource).where(and(eq(appSource.organizationId, ctx.organizationId), eq(appSource.appId, appId)));
   const [row] = await tx

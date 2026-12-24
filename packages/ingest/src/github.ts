@@ -34,7 +34,10 @@ export class GitHubError extends Error {
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO = /^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
 const TIMEOUT = 15_000;
-const MAX_JSON = 20_000_000;
+/** Enough for a tree of about 50,000 files. Hosted servers are small, and several people share one. */
+const MAX_JSON = 8_000_000;
+/** A hundred ordinary commits come to about 0.5MB. */
+const MAX_COMMITS = 3_000_000;
 const MAX_TEXT = 250_000;
 
 /** Accepts a link to a repository or one of its folders, a git address, or owner/name. */
@@ -58,6 +61,7 @@ export function parseRepo(input: string): { owner: string; repo: string; ref?: s
   const [owner = "", name = "", kind, ref, ...folder] = parts;
   const repo = name.replace(/\.git$/, "");
   if (!OWNER.test(owner) || !REPO.test(repo)) return null;
+  if (ref === "." || ref === "..") return null;
   // Anything but a folder link, such as an issue, still points at the repository.
   return kind === "tree" && ref ? { owner, repo, ref, folder: folder.join("/") } : { owner, repo, folder: "" };
 }
@@ -106,8 +110,8 @@ export function createGitHub(config: GitHubConfig = {}) {
     if ([403, 404, 451].includes(res.status)) throw new GitHubError("not_found", "GitHub can't find that");
     throw new GitHubError("unavailable", `GitHub had a problem (${res.status}). Try again in a minute.`);
   }
-  async function json<T>(path: string, init?: Parameters<typeof request>[1]): Promise<T> {
-    const text = await readCapped(await request(`${api}${path}`, init), MAX_JSON);
+  async function json<T>(path: string, init?: Parameters<typeof request>[1], max = MAX_JSON): Promise<T> {
+    const text = await readCapped(await request(`${api}${path}`, init), max);
     try {
       return JSON.parse(text) as T;
     } catch {
@@ -263,7 +267,7 @@ export function createGitHub(config: GitHubConfig = {}) {
         author: { login?: string } | null;
       };
       const [commits, head] = await Promise.all([
-        json<Commit[]>(`${base}/commits?${query}`, { token }),
+        json<Commit[]>(`${base}/commits?${query}`, { token }, MAX_COMMITS),
         json<{ sha: string; commit: { tree: { sha: string } } }>(`${base}/commits/${encodeURIComponent(branch)}`, {
           token,
         }),

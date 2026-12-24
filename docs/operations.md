@@ -7,6 +7,7 @@ Everything is in the Fly.io organization `palouse`, region `sjc`.
 | Address  | https://test.palouse.ai                | https://app.palouse.ai             |
 | App      | `palouse-test`, stops when idle        | `palouse-prod`, stops when idle    |
 | Database | `palouse-test-db`, private, 1GB volume | `palouse-prod-db`, not created yet |
+| Release  | `palouse-test-release`, no address     | `palouse-prod-release`, not created yet |
 
 Production has its address and certificate reserved but isn't deployed. Before it holds real data it needs nightly backups that are test-restored (Milestone 6).
 
@@ -28,14 +29,14 @@ Check with `fly certs check test.palouse.ai -a palouse-test`.
 | App      | Secret                                    |                                                                                                               |
 | -------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Database | `POSTGRES_PASSWORD`                       | The database owner                                                                                            |
-| App      | `MIGRATION_DATABASE_URL`                  | Owner login, used by the release step                                                                         |
-| App      | `DATABASE_URL`                            | Restricted login `palouse_app`. The release step creates it with this password                                |
+| Release | `MIGRATION_DATABASE_URL` | Owner login. Only this app holds it, and it has no machine except during a deploy |
+| App, release | `DATABASE_URL` | Restricted login `palouse_app`. The release step creates it with this password |
 | App      | `BETTER_AUTH_SECRET`                      | Changing it signs everyone out                                                                                |
-| App      | `RESEND_API_KEY`                          | A key for this environment only, limited to sending from `palouse.ai`. Without it, emails go to the app's log |
+| App, release | `RESEND_API_KEY` | A key for this environment only, limited to sending from `palouse.ai`. The server won't start without it |
 | App      | `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | Reads private repos. See [GitHub](#github). Without them, only public repos work |
-| App      | `PALOUSE_ORG_NAME`, `PALOUSE_ADMIN_EMAIL` | Used once, to create the organization and invite its first admin                                              |
+| Release | `PALOUSE_ORG_NAME`, `PALOUSE_ADMIN_EMAIL` | Used once, to create the organization and invite its first admin |
 
-The app machine holds the owner login too, because Fly gives the release step the same secrets as the app. The server refuses to start on it, but someone who took over the machine could use it.
+The server refuses to start if it's given the owner login, either as `DATABASE_URL` or as `MIGRATION_DATABASE_URL`. Only people in the Fly organization can start a release.
 
 Set secrets from your own terminal, so keys don't end up in chat or shell history:
 
@@ -56,18 +57,30 @@ You need to be an owner of the GitHub organization. The app can read contents, m
 ## Deploying
 
 ```bash
-fly deploy . -c deploy/fly/test.toml --ha=false
+scripts/deploy.sh test
 ```
 
-The release step updates the database first. If it fails, the old version keeps running.
+This builds one image, runs it once in the release app to update the database, then deploys the same image. If the update fails, the old version keeps running.
 
 ## First admin
 
-After `PALOUSE_ADMIN_EMAIL` and `RESEND_API_KEY` are set, this creates the organization and emails the invitation. It does nothing once anyone has an account. Until then, running it again sends a fresh link.
+After `PALOUSE_ADMIN_EMAIL` and `RESEND_API_KEY` are set on the release app, a deploy creates the organization and emails the invitation. It does nothing once anyone has an account. Until then, running it again sends a fresh link.
 
 ```bash
-fly ssh console -a palouse-test -C "node apps/server/src/migrate.ts"
+scripts/deploy.sh test
 ```
+
+## Looking into a stolen account
+
+`security_event` records sign-ins, password changes and refused requests, with the address they came from. Records are deleted after a year. The app can add to it but can't read or change it, so use the owner login:
+
+```bash
+fly ssh console -a palouse-test-db -C "psql -U palouse palouse -c 'select at, type, ok, email, user_id, ip, detail from security_event order by at desc limit 50'"
+```
+
+After 10 wrong passwords in 15 minutes, an account can't sign in until the 15 minutes are up. To let someone in sooner, run `truncate attempt`, which starts every count again.
+
+To end all of one person's sessions, run `delete from session where user_id = '...'`. Changing `BETTER_AUTH_SECRET` signs everyone out.
 
 ## Useful commands
 

@@ -24,6 +24,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
+      # Known flaws in anything we install.
+      - run: pnpm audit
 
   # Core has to work without the commercial code, so this job deletes it first.
   test:

@@ -142,7 +142,15 @@ describe("the database enforces it without the app's help", () => {
       where t.table_schema = 'public' and t.table_type = 'BASE TABLE' and not exists (
         select 1 from information_schema.columns c
         where c.table_schema = 'public' and c.table_name = t.table_name and c.column_name = 'organization_id')`);
-    expect(tables.map((t) => t.name).sort()).toEqual(["account", "organization", "session", "user", "verification"]);
+    expect(tables.map((t) => t.name).sort()).toEqual([
+      "account",
+      "attempt",
+      "organization",
+      "security_event",
+      "session",
+      "user",
+      "verification",
+    ]);
   });
 
   it("returns only the current tenant for a query with no filter, and nothing with no tenant", async () => {

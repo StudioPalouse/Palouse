@@ -203,6 +203,12 @@ test("sign out, and get sent to sign in", async ({ browser }, info) => {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Apps", level: 1 })).toBeVisible();
   await page.goto("/account");
+  await check(page);
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-account.png`, fullPage: true });
+  await page.getByLabel("Current password").fill("the wrong password");
+  await page.getByLabel("New password").fill("a long test password");
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/sign-in$/);
   await context.close();

@@ -59,6 +59,19 @@ async function memberForChange(tx: Tx, ctx: Context, id: string, losesAdmin: boo
   return { ...found, name: who?.name ?? "" };
 }
 
+/** Someone who stops being an admin shouldn't leave a way back in. */
+const revokeInvitationsFrom = (tx: Tx, ctx: Context, userId: string) =>
+  tx
+    .update(invitation)
+    .set({ status: "revoked" })
+    .where(
+      and(
+        eq(invitation.organizationId, ctx.organizationId),
+        eq(invitation.invitedBy, userId),
+        eq(invitation.status, "pending"),
+      ),
+    );
+
 export function changeRole(ctx: Context, id: string, role: Role) {
   requireRole(ctx, "admin");
   return inTenant(ctx, async (tx) => {
@@ -68,6 +81,7 @@ export function changeRole(ctx: Context, id: string, role: Role) {
       .update(member)
       .set({ role })
       .where(and(eq(member.organizationId, ctx.organizationId), eq(member.id, id)));
+    if (target.role === "admin") await revokeInvitationsFrom(tx, ctx, target.userId);
     await audit(tx, ctx, {
       action: "member.role_changed",
       entity: { type: "member", id, name: target.name },
@@ -82,6 +96,7 @@ export function removeMember(ctx: Context, id: string) {
   return inTenant(ctx, async (tx) => {
     const target = await memberForChange(tx, ctx, id, true);
     await tx.delete(member).where(and(eq(member.organizationId, ctx.organizationId), eq(member.id, id)));
+    await revokeInvitationsFrom(tx, ctx, target.userId);
     // They stay in the directory as an owner, without a login.
     await tx
       .update(person)
@@ -136,7 +151,14 @@ export function createInvitation(ctx: Context, input: CreateInvitationInput) {
     const { token, tokenHash, expiresAt } = newInvitationToken();
     const [row] = await tx
       .insert(invitation)
-      .values({ organizationId: ctx.organizationId, email: input.email, role: input.role, tokenHash, expiresAt })
+      .values({
+        organizationId: ctx.organizationId,
+        email: input.email,
+        role: input.role,
+        tokenHash,
+        expiresAt,
+        invitedBy: ctx.user.id,
+      })
       .returning();
     const [org] = await tx.select().from(organization).where(eq(organization.id, ctx.organizationId));
     if (!row || !org) throw new Error("Invitation was not created");

@@ -23,9 +23,12 @@ import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
-import { type Auth, CLIENT_IP_HEADER, createAccount } from "./auth.ts";
+import { type Auth, createAccount } from "./auth.ts";
+import { handleAuth } from "./auth-routes.ts";
 import type { config as Config } from "./config.ts";
 import { openState, sealState } from "./github-state.ts";
+import { oneAtATime, perMinute } from "./limits.ts";
+import { logError } from "./log.ts";
 import { invitationEmail, invitationUrl, sendMail } from "./mail.ts";
 
 type User = core.Context["user"];
@@ -85,15 +88,12 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
     await next();
     c.header("cache-control", "no-store");
   });
-  app.on(["GET", "POST"], "/api/auth/*", (c) => {
-    const headers = new Headers(c.req.raw.headers);
-    headers.delete(CLIENT_IP_HEADER);
-    const ip = clientIp(c);
-    if (ip) headers.set(CLIENT_IP_HEADER, ip);
-    return auth.handler(new Request(c.req.raw, { headers }));
-  });
+  app.all("/api/auth/*", (c) => handleAuth(c.req.raw, clientIp(c), { db, auth }));
 
   const api = new Hono<Env>();
+  const allowed = perMinute(300);
+  // Reading a large repo takes a good part of a small server's memory, so only one is read at a time.
+  const reading = oneAtATime(5);
 
   // Requests that change something must come from our own pages, not another site using the visitor's cookie.
   api.use(async (c, next) => {
@@ -129,6 +129,8 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
     const user = await signedIn(c);
     if (!user) throw fail(401, "Sign in first");
     c.set("user", user);
+    if (!allowed(user.id))
+      throw new core.AppError(429, "That's a lot of requests at once. Wait a minute, then try again.");
     await next();
   });
 
@@ -150,7 +152,7 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
     if (c.req.query("setup_action") === "request") return back("requested");
     if (!code) return back("canceled");
     const mine = await github.administeredInstallations(code).catch((error) => {
-      console.error("[github]", error);
+      logError("github", error);
       return null;
     });
     if (!mine) return back("failed");
@@ -193,12 +195,21 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
     const target = parseRepo(input.repo);
     if (!target) throw new GitHubError("not_found", "Paste a GitHub link, like https://github.com/company/app");
     const installation = await core.installationFor(ctx, { owner: target.owner });
-    const snapshot = await github.readRepo(
-      { ...target, folder: input.folder || target.folder },
-      installation ?? undefined,
-    );
-    const { facts } = snapshot;
-    return c.json(await core.saveInspection(ctx, snapshot, detect(facts), mainAuthor(facts.commits)), 201);
+    await core.limit(db, `inspect:${ctx.user.id}`, {
+      max: 60,
+      minutes: 60,
+      message: "You've added a lot of repos in the last hour. Wait a while, then try again.",
+    });
+    const inspection = await reading(async () => {
+      const snapshot = await github.readRepo(
+        { ...target, folder: input.folder || target.folder },
+        installation ?? undefined,
+      );
+      const { facts } = snapshot;
+      return core.saveInspection(ctx, snapshot, detect(facts), mainAuthor(facts.commits));
+    });
+    if (!inspection) throw new core.AppError(429, "Palouse is busy reading other repos. Try again in a minute.");
+    return c.json(inspection, 201);
   });
 
   api.get("/connections", async (c) =>
@@ -243,10 +254,21 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
   api.get("/invitations", async (c) => c.json(await core.listInvitations(c.get("ctx"))));
   api.post("/invitations", async (c) => {
     const ctx = c.get("ctx");
-    const { token, organizationName, invitation } = await core.createInvitation(
-      ctx,
-      await body(c, createInvitationInput),
-    );
+    const input = await body(c, createInvitationInput);
+    // Only an admin's count, so nobody else can use up the limit.
+    if (ctx.role === "admin") {
+      await core.limit(db, `invite:${ctx.organizationId}:${input.email}`, {
+        max: 5,
+        minutes: 60,
+        message: "That person was just invited several times. Wait an hour before sending another.",
+      });
+      await core.limit(db, `invites:${ctx.organizationId}`, {
+        max: 200,
+        minutes: 24 * 60,
+        message: "Your organization has sent 200 invitations today. Try again tomorrow.",
+      });
+    }
+    const { token, organizationName, invitation } = await core.createInvitation(ctx, input);
     const url = invitationUrl(config.baseUrl, token);
     const mail = invitationEmail({
       to: invitation.email,
@@ -254,11 +276,13 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
       invitedBy: ctx.user.name,
       url,
     });
-    const { sent } = await sendMail(mail, config).catch((error) => {
-      console.error("[mail]", error);
-      return { sent: false };
+    const { sent } = await sendMail(mail, config).catch(async (error) => {
+      logError("mail", error);
+      await core.revokeInvitation(ctx, invitation.id);
+      throw new HTTPException(503, { message: "The email didn't go out. Try again in a few minutes." });
     });
-    // If the email didn't go out, give the admin the link to pass on.
+    // Without a mail service, the admin passes the link on. With one, only the mailbox gets it, which
+    // proves that whoever uses it owns the address.
     return c.json({ invitation, sent, link: sent ? null : url }, 201);
   });
   api.delete("/invitations/:id", async (c) => {
@@ -293,7 +317,20 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
 
   app.notFound((c) => c.json({ error: "Not found" }, 404));
   app.onError((error, c) => {
-    if (error instanceof core.AppError) return c.json({ error: error.message }, error.status);
+    if (error instanceof core.AppError) {
+      if (error.status === 403) {
+        const refused = {
+          type: "refused",
+          ok: false,
+          userId: (c.get("user") as User | undefined)?.id,
+          ip: clientIp(c),
+          userAgent: c.req.header("user-agent"),
+          detail: `${c.req.method} ${c.req.path}`,
+        } as const;
+        void core.recordSecurityEvent(db, refused).catch((e) => logError("security-event", e));
+      }
+      return c.json({ error: error.message }, error.status);
+    }
     if (error instanceof GitHubError) {
       return error.reason === "not_found"
         ? c.json({ error: error.message, field: "repo" }, 400)
@@ -304,7 +341,7 @@ export function createServer(deps: { db: Db; auth: Auth; config: typeof Config; 
       return c.json({ error: first?.message ?? "Check what you entered", field: first?.path.join(".") }, 400);
     }
     if (error instanceof HTTPException) return c.json({ error: error.message || "Request refused" }, error.status);
-    console.error(`[error] ${c.req.method} ${c.req.path}`, error);
+    logError(`${c.req.method} ${c.req.path}`, error);
     return c.json({ error: "Something went wrong on our side. Try again." }, 500);
   });
   return app;
