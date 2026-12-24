@@ -2,6 +2,9 @@
 # Secrets and setup are in docs/operations.md.
 app = "palouse-test"
 primary_region = "sjc"
+# Lets a running scan finish before the server stops.
+kill_signal = "SIGTERM"
+kill_timeout = "300s"
 
 [build]
   dockerfile = "../../Dockerfile"

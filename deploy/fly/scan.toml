@@ -1,0 +1,7 @@
+# Only used to build the scanner's image. The server starts and destroys its machines itself, one per scan.
+# Set up with scripts/scan-app.sh. See docs/operations.md.
+primary_region = "sjc"
+
+[build]
+  dockerfile = "../../scanner/Dockerfile"
+  build-target = "hosted"

@@ -2,7 +2,7 @@
 
 A control plane for the apps your company builds with AI app builders, coding agents and low-code tools. IT and security teams use it to see what exists, scan it and decide what can be released. Builders and their agents use it to learn how your company builds before they start.
 
-**Status:** early development. Today you can add an app by pointing at its GitHub repo, see which systems your apps depend on, invite people with roles, and see a tamper-evident activity log. Scanning comes next. See [the milestones](docs/milestones.md) and [the specification](SPEC.md).
+**Status:** early development. Today you can add an app by pointing at its GitHub repo, see which systems your apps depend on, invite people with roles, scan its code for leaked secrets, unsafe code and packages with known flaws, and see a tamper-evident activity log. Rules for AI-built apps come next. See [the milestones](docs/milestones.md) and [the specification](SPEC.md).
 
 ## Quickstart
 

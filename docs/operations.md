@@ -32,6 +32,7 @@ Check with `fly certs check test.palouse.ai -a palouse-test`.
 | Release | `MIGRATION_DATABASE_URL` | Owner login. Only this app holds it, and it has no machine except during a deploy |
 | App, release | `DATABASE_URL` | Restricted login `palouse_app`. The release step creates it with this password |
 | App      | `BETTER_AUTH_SECRET`                      | Changing it signs everyone out and breaks everyone's two-step sign-in. See [Two-step sign-in](#two-step-sign-in) |
+| App | `PALOUSE_SCAN_TOKEN` | Manages the scan app and nothing else. `scripts/scan-app.sh` sets it |
 | App, release | `RESEND_API_KEY` | A key for this environment only, limited to sending from `palouse.ai`. The server won't start without it |
 | App      | `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | Reads private repos. See [GitHub](#github). Without them, only public repos work |
 | Release | `PALOUSE_ORG_NAME`, `PALOUSE_ADMIN_EMAIL` | Used once, to create the organization and invite its first admin |
@@ -61,6 +62,23 @@ scripts/deploy.sh test
 ```
 
 This builds one image, backs up the database to `~/palouse-backups` on your computer, runs the image once in the release app to update the database, then deploys it. If the backup or the update fails, the old version keeps running.
+
+If `scripts/scan-app.sh` has been run, it also builds the scanner from the same code.
+
+## Scans
+
+Each scan runs on a Fly machine of its own, in `palouse-test-scan` or `palouse-prod-scan`. The server starts it, sends it the code, reads the result and destroys it. Nothing runs between scans. The app keeps one 6GB volume with the lists of known vulnerabilities. A scan refreshes them first if they're over a day old, which adds a few minutes. Volumes attach to one machine, so scans run one at a time.
+
+Set it up once, then deploy:
+
+```bash
+scripts/scan-app.sh test
+scripts/deploy.sh test
+```
+
+This gives the server a key that can only manage the scan app, and creates the network policy that cuts scan machines off. The key works for a year. Run both commands again to replace it. If the policy is missing, scan machines refuse to take any code. See [scanner isolation](scanner-isolation.md).
+
+If scans fail, look at `fly logs -a palouse-test` first, then `fly logs -a palouse-test-scan`. The server clears away scan machines that were left behind when the next scan starts.
 
 ## Backups
 

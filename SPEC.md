@@ -53,8 +53,7 @@ TypeScript end to end, with Postgres as the only stateful service. The one excep
 
 ```
 apps/
-  server/     Hono API, MCP endpoint, webhooks, serves the web build
-  worker/     job runner: ingest, scan orchestration, URL checks, webhook delivery
+  server/     Hono API, MCP endpoint, webhooks, serves the web build, and runs the jobs: scans, URL checks, webhook delivery
   web/        React app
   cli/        `palouse` CLI
 packages/
@@ -90,7 +89,7 @@ Core never imports from `/ee`. The server loads `/ee` through a registration int
 
 Scanned code is untrusted and is never executed: no package installs, no build steps, no lockfile resolution.
 
-1. The worker fetches source with a short-lived token and writes it to a job directory. Archive extraction rejects symlinks, absolute paths and `..`, and caps file count, file size and total size.
+1. The worker, part of the server, streams the source from GitHub to the scanner with a short-lived token. Archive extraction rejects symlinks, absolute paths and `..`, and caps file count, file size and total size.
 2. The scanner reads the source read-only and writes raw results to a separate output directory.
 3. The worker treats that output as hostile: size limits, schema validation, and escaping on display.
 4. The source is deleted when the job ends, whether or not it succeeded. A sweeper removes leftovers.
@@ -128,9 +127,9 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `repo_inspection` | What reading a repository found, kept for a day until someone confirms it. Only the person who asked can use it |
 | `app_source` | app, provider's repository id, name, branch, folder, commit, what was detected. Several apps can share a repository, and one place can't be registered twice |
 | `scan` | app, trigger, commit or upload digest, status, scanner versions, database versions, timings, error |
-| `scan_run` | scan, tool, status, duration, SARIF document |
+| `scan_run` | scan, tool, version, status, duration, error. The SARIF itself is read once and not kept: it is large, and could hold more of the customer's code than we need |
 | `finding` | app, fingerprint, rule, tool, severity, category, location, redacted snippet, first seen, last seen, state |
-| `finding_event` | finding, from state, to state, actor, reason |
+| `finding_event` | finding, scan, whether it opened, resolved or came back. Changes made by people add an actor and reason |
 | `waiver` | finding, reason, approved by, expires_at (required) |
 | `policy`, `policy_version` | name, YAML, content hash, author, published_at. Versions are immutable |
 | `policy_evaluation` | app, scan, policy version, outcome, results per check |
@@ -380,7 +379,7 @@ There are deliberately no tools to approve, waive or change policy, standards or
 | A repository written to mislead or slow the reader | Size and count limits, hidden characters removed, results are suggestions a person confirms |
 | Stolen Git credentials | GitHub App tokens are short-lived and minted per job. Stored secrets are encrypted with a key held outside the database |
 | Forged inbound webhooks | Signature check and replay protection |
-| A leaked secret is leaked again by Palouse | Redaction before storage, logs, events and MCP. Only a keyed hash is kept for matching |
+| A leaked secret is leaked again by Palouse | Taken out inside the scanner, before anything is stored, logged or sent. Findings are matched by rule, file and the code around the secret, never its value |
 | XSS from code snippets or SARIF | Rendered as text, never HTML. Strict content security policy |
 | Prompt injection through findings | Untrusted text marked, no approval tools in MCP, write scope opt-in |
 | A tampered standard or design system misleads every build agent | Only admins publish, with a diff, immutable versions and an audit entry. Text imported from Storybook or npm is marked as untrusted until an admin publishes it |
@@ -396,7 +395,7 @@ There are deliberately no tools to approve, waive or change policy, standards or
 
 The same image runs in both places, and only configuration differs.
 
-- **Self-hosted:** `docker compose up` starts `postgres`, `server`, `worker`, `scanner` and `scanner-db`.
+- **Self-hosted:** `docker compose up` starts `db`, `server`, `scanner` and `scanner-db`.
 - **Hosted:** Fly.io organization `palouse`, region `sjc`, following Patch. One app machine that stops when idle, one small self-managed Postgres machine, manual backups for now to keep costs down, and scan machines that exist only while scanning. Test at `test.palouse.ai` and production at `app.palouse.ai`, by invitation only. See [docs/operations.md](docs/operations.md).
 
 The worker runs inside the app machine at first, to save cost. The machine must not stop while jobs are active, and scheduled work needs something to wake it. Both are Milestone 6 acceptance criteria.

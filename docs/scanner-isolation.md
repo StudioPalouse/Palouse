@@ -20,10 +20,12 @@ Fly rejects a policy with no ports, so "allow nothing" is written as TCP port 0,
 ```json
 {
   "name": "no-egress",
-  "selector": { "all": true },
+  "selector": { "metadata": { "role": "scan" } },
   "rules": [{ "action": "allow", "direction": "egress", "ports": [{ "protocol": "tcp", "port": 0 }] }]
 }
 ```
+
+The test selected every machine in the app. The real scan app selects by label, so that a separate machine can download vulnerability data. The scan machine checks its own isolation before it accepts any code.
 
 This isn't enough alone. Fly's internal DNS stays open, and DNS lookups can carry data out. A machine has to restart after the policy is created. Port 0 isn't documented by Fly, so the escape test has to run against the real scan app and not only in CI.
 
