@@ -6,3 +6,6 @@ minimumReleaseAge: 1440
 # esbuild ships its binary as a dependency, so its install script isn't needed.
 allowBuilds:
   esbuild: false
+# drizzle-kit pulls in an old esbuild with a known flaw in its development server.
+overrides:
+  "@esbuild-kit/core-utils>esbuild": ^0.25.0

@@ -31,6 +31,8 @@ services:
       PALOUSE_ADMIN_EMAIL: ${PALOUSE_ADMIN_EMAIL:-admin@example.com}
       RESEND_API_KEY: &resend ${RESEND_API_KEY:-}
       MAIL_FROM: &from ${MAIL_FROM:-Palouse <palouse@example.com>}
+      # Without a mail key, links go to the log. Set this to false once other people can read your logs.
+      PALOUSE_PRINT_EMAILS: &print ${PALOUSE_PRINT_EMAILS:-true}
 
   server:
     image: palouse
@@ -50,6 +52,7 @@ services:
       PALOUSE_CLIENT_IP_HEADER: ${PALOUSE_CLIENT_IP_HEADER:-}
       RESEND_API_KEY: *resend
       MAIL_FROM: *from
+      PALOUSE_PRINT_EMAILS: *print
       # From `node scripts/github-app.ts`. Without them, only public repos can be read.
       GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
       GITHUB_APP_CLIENT_ID: ${GITHUB_APP_CLIENT_ID:-}
