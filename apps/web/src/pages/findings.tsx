@@ -366,9 +366,9 @@ export function ScanState({ status }: { status: ScanStatus }) {
 
 const STEPS: { label: string; is: ScanStep[] }[] = [
   { label: "Get a scanner ready", is: ["preparing", "updating"] },
-  { label: "Copy the code to it", is: ["reading"] },
+  { label: "Read the code", is: ["reading"] },
   { label: "Check the code and its packages", is: ["checking"] },
-  { label: "Save what it found", is: ["saving"] },
+  { label: "Save the findings", is: ["saving"] },
 ];
 const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1_000));
