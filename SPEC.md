@@ -413,7 +413,7 @@ There are deliberately no tools to approve, waive or change policy, standards or
 
 The same image runs in both places, and only configuration differs.
 
-- **Self-hosted:** `docker compose up` starts `db`, `server`, `scanner` and `scanner-db`.
+- **Self-hosted:** `scripts/setup.sh` makes the passwords, then `docker compose up` starts `db`, `server`, `scanner` and `scanner-db`. See [docs/self-hosting.md](docs/self-hosting.md).
 - **Hosted:** Fly.io organization `palouse`, region `sjc`, following Patch. One app machine that stops when idle, one small self-managed Postgres machine, manual backups for now to keep costs down, and scan machines that exist only while scanning. Test at `test.palouse.ai` and production at `app.palouse.ai`, open to anyone with a work email. The first person from a company creates its organization, and later ones ask to join. Self-hosted installs stay by invitation unless `PALOUSE_SIGN_UP=open`. See [docs/operations.md](docs/operations.md).
 
 The worker runs inside the app machine at first, to save cost. The machine must not stop while jobs are active, and scheduled work needs something to wake it. Both are Milestone 6 acceptance criteria.

@@ -10,3 +10,4 @@ fixtures
 **/test
 test-results
 playwright-report
+palouse-backup*

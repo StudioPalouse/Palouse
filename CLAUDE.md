@@ -27,7 +27,7 @@ Milestone 1. The spec and designs are approved. No code in `/ee` until its licen
 
 - `pnpm dev`: database, server and web app at http://localhost:3101
 - `pnpm dev:admin`: the admin portal at http://localhost:3103
-- `pnpm lint`, `pnpm typecheck`, `pnpm test` (needs `docker compose up -d db`)
+- `pnpm lint`, `pnpm typecheck`, `pnpm test` (needs `pnpm db:up`)
 - `pnpm e2e`: builds the real container and tests it on desktop and phone sizes
 - `pnpm db:generate`: new migration after changing `packages/db/src/schema.ts`. A sign-in table also has a copy in the `staff` schema to change. A new tenant table also needs row-level security and grants, as in `0001_row_level_security.sql`
 - `pnpm tokens`: rebuild CSS after changing `design/tokens.json`

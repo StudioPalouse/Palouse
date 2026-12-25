@@ -1,5 +1,5 @@
-# Self-hosted Palouse: `docker compose up`, then open the invitation link it prints.
-# Before other people can reach it, set real passwords and BETTER_AUTH_SECRET in .env (see .env.example).
+# Self-hosted Palouse: `scripts/setup.sh`, then `docker compose up`, and open the invitation link it prints.
+# It won't start without passwords in .env, because changing them later takes extra steps. See docs/self-hosting.md.
 name: palouse
 
 services:
@@ -8,12 +8,12 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: palouse
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-palouse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.sh first}
       POSTGRES_DB: palouse
     ports: ["127.0.0.1:${POSTGRES_PORT:-5434}:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U palouse"]
+      test: ["CMD-SHELL", "pg_isready -U palouse -h 127.0.0.1"]
       interval: 2s
       retries: 30
 
@@ -24,8 +24,8 @@ services:
     command: ["node", "apps/server/src/migrate.ts"]
     depends_on: { db: { condition: service_healthy } }
     environment:
-      MIGRATION_DATABASE_URL: postgres://palouse:${POSTGRES_PASSWORD:-palouse}@db:5432/palouse
-      DATABASE_URL: &database postgres://palouse_app:${APP_DB_PASSWORD:-palouse_app}@db:5432/palouse
+      MIGRATION_DATABASE_URL: postgres://palouse:${POSTGRES_PASSWORD:?Run scripts/setup.sh first}@db:5432/palouse
+      DATABASE_URL: &database postgres://palouse_app:${APP_DB_PASSWORD:?Run scripts/setup.sh first}@db:5432/palouse
       PALOUSE_BASE_URL: &url ${PALOUSE_BASE_URL:-http://localhost:3100}
       PALOUSE_ORG_NAME: ${PALOUSE_ORG_NAME:-My company}
       PALOUSE_ADMIN_EMAIL: ${PALOUSE_ADMIN_EMAIL:-admin@example.com}
@@ -48,8 +48,7 @@ services:
       PALOUSE_JOBS_DIR: /jobs
       DATABASE_URL: *database
       PALOUSE_BASE_URL: *url
-      # Only good for trying Palouse on your own machine.
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-local-only-secret-change-me-before-sharing}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Run scripts/setup.sh first}
       # "open" lets anyone with a work email create an organization. Otherwise people need an invitation.
       PALOUSE_SIGN_UP: ${PALOUSE_SIGN_UP:-invite}
       # If a reverse proxy sits in front, the header it puts the visitor's address in.
@@ -79,7 +78,7 @@ services:
     tmpfs: ["/tmp:size=16m", "/work:size=1500m,mode=1777,exec"]
     volumes: ["scanjobs:/jobs", "scandata:/data:ro"]
 
-  # Downloads the lists of known vulnerabilities every day, about 1GB. It never sees any code.
+  # Downloads the lists of known vulnerabilities every day. They take about 2GB of disk. It never sees any code.
   scanner-db:
     image: palouse-scanner
     pull_policy: never
