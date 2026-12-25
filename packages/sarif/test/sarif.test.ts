@@ -149,6 +149,30 @@ describe("several copies of one package", () => {
   });
 });
 
+describe("what may affect the live app", () => {
+  const origin = (live: boolean | null) => [
+    { path: "package-lock.json", name: "vite", version: "6.4.3", via: [], live },
+  ];
+  const flaw = { ruleId: "CVE-1", path: "package-lock.json", text: trivy("CVE-1", "vite", "6.4.3", "6.4.6") };
+  const reach = (extra: object) => readScan({ ...scan({ trivy: run([flaw]) }), ...extra }).findings.map((f) => f.reach);
+
+  it("comes from what the scanner worked out, and is unknown when it didn't", () => {
+    expect(reach({ origins: origin(true), notLive: [] })).toEqual(["live"]);
+    expect(reach({ origins: origin(false), notLive: [] })).toEqual(["dev"]);
+    expect(reach({ origins: origin(null), notLive: [] })).toEqual([null]);
+    expect(reach({ notLive: [] })).toEqual([null]);
+    expect(reach({})).toEqual([null]);
+  });
+
+  it("always counts a secret, even in a test", () => {
+    const secret = scan({ gitleaks: run([{ ruleId: "key", path: "test/a.ts" }]) });
+    expect(readScan({ ...secret, notLive: ["test/a.ts"] }).findings.map((f) => f.reach)).toEqual(["live"]);
+    const code = scan({ opengrep: run([{ ruleId: "r", path: "test/a.ts" }]) });
+    expect(readScan({ ...code, notLive: ["test/a.ts"] }).findings.map((f) => f.reach)).toEqual(["dev"]);
+    expect(readScan({ ...code, notLive: [] }).findings.map((f) => f.reach)).toEqual(["live"]);
+  });
+});
+
 describe("output that can't be trusted", () => {
   it("is never a clean scan when it's broken or missing", () => {
     for (const raw of [null, "", [], {}, { version: 2 }, { ...scan(), tools: "x" }]) {

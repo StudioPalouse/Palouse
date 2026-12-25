@@ -91,6 +91,7 @@ beforeAll(async () => {
   ids.person = (await b.call("POST", "/people", { name: "Secret B person" })).body.id;
   ids.team = (await b.call("POST", "/teams", { name: "Secret B team" })).body.id;
   ids.member = (await b.call("GET", "/members")).body[0].id;
+  ids.standard = (await b.call("POST", "/standards", { title: "Secret B policy", guidance: "Ask first." })).body.id;
   ids.invitation = (await b.call("POST", "/invitations", { email: uniqueEmail(), role: "member" })).body.invitation.id;
 });
 
@@ -160,6 +161,32 @@ const cases: Record<string, () => Promise<void>> = {
     expect(theirs.status).toBe(403);
     expect((await b.call("GET", "/me")).body.organizations[0].name).toBe("B");
   },
+  "POST /organization/onboarding": async () => {
+    await ownerDb.update(schema.organization).set({ onboardedAt: null }).where(eq(schema.organization.id, b.id));
+    const input = { requireTwoStep: true, standards: ["secrets"] };
+    const theirs = await a.call("POST", "/organization/onboarding", input, { "palouse-organization": b.id });
+    expect(theirs.status).toBe(403);
+    expect((await a.call("POST", "/organization/onboarding", input)).status).toBe(409);
+    expect((await b.call("GET", "/me")).body.organizations[0]).toMatchObject({
+      onboarded: false,
+      requireTwoStep: false,
+    });
+    expect((await b.call("GET", "/standards")).body).toHaveLength(1);
+  },
+  "GET /standards": async () => {
+    expect((await b.call("GET", "/standards")).body).toHaveLength(1);
+    await seesNothing("/standards");
+  },
+  "POST /standards": () => staysHome("/standards", { title: "Ours", guidance: "Do this." }),
+  "PATCH /standards/:id": async () => {
+    const res = await a.call("PATCH", `/standards/${ids.standard}`, { title: "Taken", guidance: "x" });
+    expect(res.status).toBe(404);
+    expect((await b.call("GET", "/standards")).body[0].title).toBe("Secret B policy");
+  },
+  "DELETE /standards/:id": async () => {
+    expect((await a.call("DELETE", `/standards/${ids.standard}`)).status).toBe(404);
+    expect((await b.call("GET", "/standards")).body).toHaveLength(1);
+  },
   "DELETE /organization": async () => {
     // B's name gets A nowhere, in its own organization or in B's.
     expect((await a.call("DELETE", "/organization", { name: "B" })).status).toBe(400);
@@ -203,13 +230,18 @@ const cases: Record<string, () => Promise<void>> = {
   "DELETE /invitations/:id": async () =>
     expect((await a.call("DELETE", `/invitations/${ids.invitation}`)).status).toBe(404),
 };
-/** Routes that aren't inside one organization. sign-in.test.ts and github.test.ts cover them. */
+/** Routes that aren't inside one organization. sign-in, sign-up and github.test.ts cover them. */
 const outside = [
   "GET /connections/github/callback",
   "GET /me",
   "POST /me/two-step-skip",
   "POST /invitations/preview",
   "POST /invitations/accept",
+  "GET /sign-up",
+  "POST /sign-up",
+  "POST /sign-up/preview",
+  "POST /sign-up/complete",
+  "POST /sign-up/ask",
 ];
 
 async function seesNothing(path: string) {
@@ -294,6 +326,20 @@ describe("the database enforces it without the app's help", () => {
       expect(await tx.update(schema.scan).set({ status: "failed" }).returning()).toEqual([]);
     });
     expect(await db.select().from(schema.scan)).toEqual([]);
+  });
+
+  it("shows someone signing up their own company, and nothing in it", async () => {
+    const domain = `secret-${a.id}.test`;
+    await ownerDb.update(schema.organization).set({ domain }).where(eq(schema.organization.id, b.id));
+    await withScope(db, { domain }, async (tx) => {
+      expect((await tx.select().from(schema.organization)).map((o) => o.id)).toEqual([b.id]);
+      expect(await tx.select().from(schema.app)).toEqual([]);
+      expect(await tx.select().from(schema.member)).toEqual([]);
+      expect(await tx.update(schema.organization).set({ name: "Taken" }).returning()).toEqual([]);
+    });
+    await withScope(db, { domain: "nobody.test" }, async (tx) =>
+      expect(await tx.select().from(schema.organization)).toEqual([]),
+    );
   });
 
   it("refuses writes into another tenant", async () => {

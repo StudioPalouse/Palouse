@@ -16,16 +16,24 @@ export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
  * What a transaction may see. Row-level security reads these settings, so a
  * query that forgets its organization filter still can't cross tenants.
  * userId and invitationHash only allow reading a person's own memberships and
- * the one invitation they hold the link for. worker only allows seeing which scans
+ * the one invitation they hold the link for. domain only allows reading the
+ * organization that signed up with it. worker only allows seeing which scans
  * are waiting.
  */
-export type Scope = { organizationId?: string; userId?: string; invitationHash?: string; worker?: true };
+export type Scope = {
+  organizationId?: string;
+  userId?: string;
+  invitationHash?: string;
+  domain?: string;
+  worker?: true;
+};
 
 export async function setScope(tx: Tx, scope: Scope) {
   await tx.execute(sql`select
     set_config('app.organization_id', ${scope.organizationId ?? ""}, true),
     set_config('app.user_id', ${scope.userId ?? ""}, true),
     set_config('app.invitation_hash', ${scope.invitationHash ?? ""}, true),
+    set_config('app.sign_up_domain', ${scope.domain ?? ""}, true),
     set_config('app.worker', ${scope.worker ? "on" : ""}, true)`);
 }
 

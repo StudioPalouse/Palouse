@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { compareVersions, type Package, packageAdvice } from "@palouse/schemas";
+import { compareVersions, type Package, packageAdvice, type Reach } from "@palouse/schemas";
 import { z } from "zod";
 
 /**
@@ -17,6 +17,7 @@ export type ScanFinding = {
   category: Category;
   severity: Severity;
   confidence: Confidence;
+  reach: Reach;
   ruleId: string;
   title: string;
   message: string;
@@ -126,9 +127,19 @@ const output = z.object({
   notes: z.array(z.string()).max(50).default([]),
   vulnerabilityDataAt: z.iso.datetime().nullable().optional(),
   origins: z
-    .array(z.object({ path: z.string(), name: z.string(), version: z.string(), via: z.array(z.string()).max(100) }))
+    .array(
+      z.object({
+        path: z.string(),
+        name: z.string(),
+        version: z.string(),
+        via: z.array(z.string()).max(100),
+        live: z.boolean().nullable().default(null),
+      }),
+    )
     .max(5_000)
     .default([]),
+  /** Reported files that aren't part of the running app. Missing from scanners that don't check. */
+  notLive: z.array(z.string()).max(10_000).optional(),
   tools: z
     .array(
       z.object({
@@ -208,6 +219,7 @@ function fromCode(tool: string, r: Result, about: Rule | undefined): Draft {
         ? "medium"
         : "high"
       : ((confidence?.toLowerCase() as Confidence | undefined) ?? "medium"),
+    reach: null,
     ruleId,
     title: secret
       ? secretName(ruleId)
@@ -241,6 +253,7 @@ function fromPackage(tool: string, r: Result, about: Rule | undefined): Draft | 
     category: "dependencies",
     severity: score ? byScore(score) : byLevel(r.level),
     confidence: "high",
+    reach: null,
     ruleId: ids[0] ?? "",
     title: about_ || (ids[0] ?? ""),
     message: "",
@@ -264,7 +277,7 @@ const major = (version: string) => /^v?(\d+)/.exec(version)?.[1] ?? version;
  * Two tools check packages and name the same flaw differently, so match them by any id they share.
  * An app can have several versions of one package. Each needs its own fix, so each is its own finding.
  */
-function mergePackages(drafts: Draft[], origins: Map<string, string[]>): Draft[] {
+function mergePackages(drafts: Draft[], origins: Map<string, { via: string[]; live: boolean | null }>): Draft[] {
   const merged: Draft[] = [];
   const known = new Map<string, Draft>();
   for (const d of drafts) {
@@ -291,10 +304,12 @@ function mergePackages(drafts: Draft[], origins: Map<string, string[]>): Draft[]
     .map((d) => {
       const pack = d.package as Package;
       pack.ids.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
-      pack.via = origins.get(originKey(d.path, pack.name, pack.version)) ?? null;
+      const origin = origins.get(originKey(d.path, pack.name, pack.version));
+      pack.via = origin?.via ?? null;
       const id = pack.ids[0] ?? "";
       return {
         ...d,
+        reach: origin?.live == null ? null : origin.live ? "live" : "dev",
         ruleId: id,
         key: [id, d.path, packageKey(pack.name, d.path), major(pack.version)],
         message: packageAdvice(pack, [pack.fixedIn]),
@@ -343,9 +358,18 @@ export function readScan(raw: unknown): ScanReport {
   const origins = new Map(
     data.origins.map((o) => [
       originKey(clean(o.path, 1_000), clean(o.name, 200), clean(o.version, 100)),
-      o.via.map((name) => clean(name, 200)).filter(Boolean),
+      { via: o.via.map((name) => clean(name, 200)).filter(Boolean), live: o.live },
     ]),
   );
+  const notLive = data.notLive && new Set(data.notLive.map((p) => clean(p, 1_000)));
+  const reachOf = (d: Draft): Reach => {
+    // Whoever can see the code can use a secret in it, wherever it is.
+    if (d.category === "secrets") return "live";
+    if (notLive?.has(d.path)) return "dev";
+    if (!d.package) return notLive ? "live" : null;
+    // A Python list of what to install, other than the ones for development.
+    return d.reach ?? (notLive && /(^|\/)requirements\.txt$/.test(d.path) ? "live" : null);
+  };
   const notes = data.notes.map((n) => clean(n, 1_000));
   // Gitleaks finds the secrets that are taken out of everyone's results. Without it, what the others say about
   // the code could hold one, and wouldn't match what's stored from other scans. So only packages are kept.
@@ -367,7 +391,7 @@ export function readScan(raw: unknown): ScanReport {
       const nth = seen.get(base) ?? 0;
       seen.set(base, nth + 1);
       // The same line can appear twice in a file. Each copy is its own finding.
-      return { ...d, fingerprint: nth ? hash(base, String(nth)) : base };
+      return { ...d, reach: reachOf({ ...d, tool, key }), fingerprint: nth ? hash(base, String(nth)) : base };
     });
   const findings = all.slice(0, MAX_FINDINGS);
   if (all.length > findings.length || runs.some((r) => r.ok && !r.complete)) {

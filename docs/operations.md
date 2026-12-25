@@ -99,7 +99,21 @@ docker exec palouse-db-1 dropdb -U palouse restore_check
 
 These files hold customer data, so keep them on an encrypted disk and out of the repo.
 
+## Signing up
+
+`PALOUSE_SIGN_UP = "open"` in `deploy/fly/*.toml` lets anyone with a work email create an organization. The list of personal mail services it refuses is in `packages/core/src/work-email.ts`. The emailed link works for 24 hours. The first person from a domain becomes the admin, and later ones ask that admin to let them in.
+
+If the wrong person signed up first for a company, check who's asking some other way than email. Then free the domain with the owner login, so the right person can sign up:
+
+```sql
+update organization set domain = null where domain = 'ridgeline-freight.com' and deleted_at is null;
+```
+
+Accounts with personal addresses that existed before this keep working. To close sign-ups, set it to `invite` and deploy.
+
 ## First admin
+
+Only needed when sign-ups are closed.
 
 After `PALOUSE_ADMIN_EMAIL` and `RESEND_API_KEY` are set on the release app, a deploy creates the organization and emails the invitation. It does nothing once anyone has an account. Until then, running it again sends a fresh link.
 
@@ -144,7 +158,7 @@ To end all of one person's sessions, run `delete from session where user_id = '.
 
 ## Two-step sign-in
 
-Admins and reviewers need it. They can put it off once, for 7 days, and until it's on they can't change members, invitations, GitHub connections or the organization. Members can choose to. Changing members, invitations, GitHub connections or two-step sign-in itself needs a sign-in or a code from the last 15 minutes.
+Admins and reviewers always need it, and an admin can require it for everyone in the organization settings. Until then the app shows a warning on every page. People can put it off once, for 7 days, and until it's on they can't change members, invitations, GitHub connections or the organization. Changing members, invitations, GitHub connections or two-step sign-in itself needs a sign-in or a code from the last 15 minutes.
 
 Someone who loses their phone can sign in with a backup code, then choose **Use a different phone** on their account page. If they lost the codes too, another admin can reset them from the members page. When there's no other admin, or the person belongs to several organizations, check who's asking some other way than email, then use the owner login:
 

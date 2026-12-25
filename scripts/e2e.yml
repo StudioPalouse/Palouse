@@ -5,6 +5,7 @@ services:
   server:
     ports: ["127.0.0.1:8090:8090"]
     environment:
+      PALOUSE_SIGN_UP: open
       GITHUB_API_URL: http://localhost:8090
       GITHUB_RAW_URL: http://localhost:8090
       GITHUB_WEB_URL: http://localhost:8090

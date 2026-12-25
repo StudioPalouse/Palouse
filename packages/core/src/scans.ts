@@ -3,6 +3,7 @@ import type { ScanFinding, ScanReport } from "@palouse/sarif";
 import {
   type Finding,
   type FindingDetail,
+  type ReachCounts,
   type Scan,
   type ScanSummary,
   SEVERITIES,
@@ -232,17 +233,24 @@ const chunks = <T>(list: T[], size = 500) =>
 async function openCounts(tx: Tx, organizationId: string, appIds: string[]) {
   const rows = appIds.length
     ? await tx
-        .select({ appId: finding.appId, severity: finding.severity, n: count() })
+        .select({ appId: finding.appId, severity: finding.severity, reach: finding.reach, n: count() })
         .from(finding)
         .where(
           and(eq(finding.organizationId, organizationId), inArray(finding.appId, appIds), eq(finding.state, "open")),
         )
-        .groupBy(finding.appId, finding.severity)
+        .groupBy(finding.appId, finding.severity, finding.reach)
     : [];
-  return (appId: string) =>
-    Object.fromEntries(
-      SEVERITIES.map((s) => [s, rows.find((r) => r.appId === appId && r.severity === s)?.n ?? 0]),
-    ) as SeverityCounts;
+  const sum = (appId: string, matches: (r: (typeof rows)[number]) => boolean) =>
+    rows.reduce((n, r) => (r.appId === appId && matches(r) ? n + r.n : n), 0);
+  return {
+    bySeverity: (appId: string) =>
+      Object.fromEntries(SEVERITIES.map((s) => [s, sum(appId, (r) => r.severity === s)])) as SeverityCounts,
+    byReach: (appId: string): ReachCounts => ({
+      live: sum(appId, (r) => r.reach === "live"),
+      dev: sum(appId, (r) => r.reach === "dev"),
+      unknown: sum(appId, (r) => r.reach === null),
+    }),
+  };
 }
 
 /**
@@ -311,6 +319,7 @@ export function finishScan(
           set: {
             severity: latest("severity"),
             confidence: latest("confidence"),
+            reach: latest("reach"),
             title: latest("title"),
             message: latest("message"),
             line: latest("line"),
@@ -361,7 +370,7 @@ export function finishScan(
       ? Math.floor((now.getTime() - report.vulnerabilityDataAt.getTime()) / 86_400_000)
       : 0;
     const counts = {
-      ...(await openCounts(tx, organizationId, [appId]))(appId),
+      ...(await openCounts(tx, organizationId, [appId])).bySeverity(appId),
       opened: events.filter((e) => e.type !== "resolved").length,
       resolved: gone.length,
     };
@@ -407,7 +416,7 @@ export async function scansByApp(tx: Tx, organizationId: string, appIds: string[
     // Results from a repo the app is no longer linked to say nothing about it now.
     if (!last || last.scan.repoId !== source?.repoId || last.scan.folder !== source.folder) return null;
     if (last.scan.branch !== source.branch) return null;
-    return { last: summaryOf(last.scan, last.name), open: counts(appId) };
+    return { last: summaryOf(last.scan, last.name), open: counts.bySeverity(appId), reach: counts.byReach(appId) };
   };
 }
 
@@ -463,6 +472,7 @@ const findingOf = (row: FindingRow, name: string): Finding => ({
   category: row.category,
   severity: row.severity,
   confidence: row.confidence,
+  reach: row.reach,
   title: row.title,
   path: row.path,
   line: row.line,

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+export { STARTER_STANDARDS } from "./starters.ts";
 export { compareVersions, packageAdvice, updateFor } from "./versions.ts";
 
 export const ROLES = ["admin", "reviewer", "member"] as const;
@@ -126,7 +127,23 @@ export type CreateTeamInput = z.infer<typeof createTeamInput>;
 
 export const createInvitationInput = z.strictObject({ email, role: z.enum(ROLES) });
 export type CreateInvitationInput = z.infer<typeof createInvitationInput>;
-export const updateOrganizationInput = z.strictObject({ name });
+export const updateOrganizationInput = z
+  .strictObject({ name, requireTwoStep: z.boolean() })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to change");
+export type UpdateOrganizationInput = z.infer<typeof updateOrganizationInput>;
+/** The choices a new organization's admin makes once. Standards are the keys of the examples they keep. */
+export const onboardingInput = z.strictObject({
+  requireTwoStep: z.boolean(),
+  standards: z.array(z.string().max(60)).max(50),
+});
+export type OnboardingInput = z.infer<typeof onboardingInput>;
+
+export const standardInput = z.strictObject({
+  title: name,
+  guidance: z.string().trim().min(1, "Say what builders should do").max(4_000, "Use 4,000 characters or fewer"),
+});
+export type StandardInput = z.infer<typeof standardInput>;
 /** Typing the name shows that they mean this organization. */
 export const deleteOrganizationInput = z.strictObject({ name: z.string().trim().max(200) });
 export const updateMemberInput = z.strictObject({ role: z.enum(ROLES) });
@@ -136,6 +153,14 @@ export const PASSWORD_MIN = 12;
 export const acceptInvitationInput = invitationTokenInput.extend({
   name: name.optional(),
   password: z.string().min(PASSWORD_MIN, `Use at least ${PASSWORD_MIN} characters`).max(128).optional(),
+});
+
+export const signUpInput = z.strictObject({ email });
+export const signUpTokenInput = z.strictObject({ token: z.string().min(20).max(1_000) });
+export const completeSignUpInput = signUpTokenInput.extend({
+  organizationName: name,
+  name: name.optional(),
+  password: acceptInvitationInput.shape.password,
 });
 
 export const findingsQuery = z.strictObject({
@@ -168,6 +193,7 @@ export type App = {
   /** Only for people who can edit the app, because it says what's wrong with it. */
   lastScan: ScanSummary | null;
   openFindings: SeverityCounts | null;
+  openReach: ReachCounts | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -177,6 +203,12 @@ export type Severity = (typeof SEVERITIES)[number];
 export type SeverityCounts = Record<Severity, number>;
 export type ScanCounts = SeverityCounts & { opened: number; resolved: number };
 export type FindingCategory = "secrets" | "dependencies" | "code" | "config";
+/**
+ * Whether a problem can affect the app that people use: "live" when it may, "dev" when only building and
+ * testing touch it, null when Palouse can't tell. It never changes the severity, and null is treated as live.
+ */
+export type Reach = "live" | "dev" | null;
+export type ReachCounts = { live: number; dev: number; unknown: number };
 export type Confidence = "high" | "medium" | "low";
 /** The scanners, by the names they go by. */
 export const TOOL_LABEL: Record<string, string> = {
@@ -222,6 +254,7 @@ export type Finding = {
   category: FindingCategory;
   severity: Severity;
   confidence: Confidence;
+  reach: Reach;
   title: string;
   path: string;
   line: number | null;
@@ -244,12 +277,12 @@ export type FindingDetail = Finding & {
 export type FixPrompt = { text: string; findings: number; more: boolean };
 export type Notification = {
   id: string;
-  type: "scan_done" | "scan_failed" | "app_assigned" | "member_joined" | "role_changed";
+  type: "scan_done" | "scan_failed" | "app_assigned" | "member_joined" | "role_changed" | "join_requested";
   app: PersonRef | null;
   scanId: string | null;
   /** For a finished scan. */
   counts: ScanCounts | null;
-  /** Who joined, or the new role. */
+  /** Who joined or asked to, or the new role. */
   detail: string | null;
   read: boolean;
   createdAt: string;
@@ -311,10 +344,30 @@ export type Member = {
   isYou: boolean;
   twoStep: boolean;
 };
-export type Invitation = { id: string; email: string; role: Role; expiresAt: string };
-export type Organization = { id: string; name: string; slug: string; role: Role };
-/** Roles that can only be used with two-step sign-in. */
-export const needsTwoStep = (role: Role) => role !== "member";
+/** Requested means that they asked to join and an admin hasn't answered yet. */
+export type Invitation = { id: string; email: string; role: Role; requested: boolean; expiresAt: string };
+export type Organization = {
+  id: string;
+  name: string;
+  slug: string;
+  role: Role;
+  /** Whether everyone needs two-step sign-in, and not only admins and reviewers. */
+  requireTwoStep: boolean;
+  /** False until an admin has gone through the first choices. */
+  onboarded: boolean;
+};
+/** What someone who proved that they own a work address can do next. */
+export type SignUpPreview = {
+  email: string;
+  hasAccount: boolean;
+  /** Set when their company is already on Palouse. */
+  organizationName: string | null;
+};
+/** How apps get built here, for people and their coding agents. Shown as policies. */
+export type Standard = { id: string; title: string; guidance: string; updatedAt: string };
+/** Admins and reviewers always need two-step sign-in. Members need it when their organization says so. */
+export const needsTwoStep = (org: Pick<Organization, "role" | "requireTwoStep">) =>
+  org.requireTwoStep || org.role !== "member";
 /** How long someone who needs two-step sign-in can put it off, once. */
 export const TWO_STEP_SKIP_DAYS = 7;
 /** Deleted organizations are kept this long, in case it was a mistake. The erase function in the database uses it too. */
@@ -331,8 +384,8 @@ export type Me = {
   organizations: Organization[];
 };
 /** Whether two-step sign-in has to be set up before this person can go on. */
-export const mustSetUpTwoStep = (role: Role, user: Me["user"]) =>
-  needsTwoStep(role) && !user.twoStep && !(user.twoStepSkipUntil && new Date(user.twoStepSkipUntil) > new Date());
+export const mustSetUpTwoStep = (org: Pick<Organization, "role" | "requireTwoStep">, user: Me["user"]) =>
+  needsTwoStep(org) && !user.twoStep && !(user.twoStepSkipUntil && new Date(user.twoStepSkipUntil) > new Date());
 export type AuditEvent = {
   id: string;
   seq: number;

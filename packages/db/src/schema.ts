@@ -125,14 +125,25 @@ export const securityEvent = pgTable(
   (t) => [index().on(t.at)],
 );
 
-export const organization = pgTable("organization", {
-  id: id(),
-  name: text("name").notNull(),
-  slug: text("slug").notNull().unique(),
-  /** Nobody can open it from then on. Everything in it is erased six months later. */
-  deletedAt: at("deleted_at"),
-  createdAt: createdAt(),
-});
+export const organization = pgTable(
+  "organization",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    /** The part after the @ in the address of whoever signed up. Empty when it was set up another way. */
+    domain: text("domain"),
+    /** Whether members need two-step sign-in too. Admins and reviewers always do. */
+    requireTwoStep: boolean("require_two_step").notNull().default(false),
+    /** When an admin finished the first choices. */
+    onboardedAt: at("onboarded_at"),
+    /** Nobody can open it from then on. Everything in it is erased six months later. */
+    deletedAt: at("deleted_at"),
+    createdAt: createdAt(),
+  },
+  // A company that deleted its organization can start again.
+  (t) => [uniqueIndex("organization_domain").on(t.domain).where(sql`deleted_at is null`)],
+);
 
 // Tenant tables. Each one has organization_id and row-level security (see the
 // row-level security migration), and foreign keys between them include
@@ -163,7 +174,8 @@ export const invitation = pgTable(
     organizationId: org(),
     email: text("email").notNull(),
     role: text("role", { enum: ["admin", "reviewer", "member"] }).notNull(),
-    status: text("status", { enum: ["pending", "accepted", "revoked"] })
+    /** Requested means that the person asked to join. Nobody holds a link for it. */
+    status: text("status", { enum: ["pending", "accepted", "revoked", "requested"] })
       .notNull()
       .default("pending"),
     tokenHash: text("token_hash").notNull().unique(),
@@ -422,6 +434,8 @@ export const finding = pgTable(
     category: text("category", { enum: ["secrets", "dependencies", "code", "config"] }).notNull(),
     severity: text("severity", { enum: ["critical", "high", "medium", "low"] }).notNull(),
     confidence: text("confidence", { enum: ["high", "medium", "low"] }).notNull(),
+    /** Whether it can affect the app people use. Empty when that isn't known, which counts as yes. */
+    reach: text("reach", { enum: ["live", "dev"] }),
     ruleId: text("rule_id").notNull(),
     title: text("title").notNull(),
     message: text("message").notNull(),
@@ -480,11 +494,11 @@ export const notification = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     type: text("type", {
-      enum: ["scan_done", "scan_failed", "app_assigned", "member_joined", "role_changed"],
+      enum: ["scan_done", "scan_failed", "app_assigned", "member_joined", "role_changed", "join_requested"],
     }).notNull(),
     appId: uuid("app_id"),
     scanId: uuid("scan_id"),
-    /** Who joined, or the new role. */
+    /** Who joined or asked to, or the new role. */
     detail: text("detail"),
     readAt: at("read_at"),
     createdAt: createdAt(),
@@ -498,4 +512,18 @@ export const notification = pgTable(
       "cascade",
     ),
   ],
+);
+
+/** How apps should be built here, for people and their coding agents. The spec calls these building standards. */
+export const standard = pgTable(
+  "standard",
+  {
+    id: id(),
+    organizationId: org(),
+    title: text("title").notNull(),
+    guidance: text("guidance").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [unique().on(t.organizationId, t.id)],
 );

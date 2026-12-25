@@ -210,7 +210,7 @@ describe("finding out what brings a package in", () => {
         box,
         reported.map((path) => ({ path, name: "a" })),
       ),
-    ).toEqual([{ path: "package-lock.json", name: "a", version: "1.0.0", via: [] }]);
+    ).toEqual([{ path: "package-lock.json", name: "a", version: "1.0.0", via: [], live: true }]);
     expect(await originsOf(box, [{ path: "package-lock.json", name: "other" }])).toEqual([]);
   });
 

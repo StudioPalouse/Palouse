@@ -36,6 +36,12 @@ test("the first admin joins from the link that setup prints", async ({ page }) =
   const saved = readFileSync(await file.path(), "utf8");
   for (const code of codes) expect(saved).toContain(code);
   await page.getByRole("button", { name: "I saved them" }).click();
+  await expect(page.getByRole("heading", { name: "Set up Ridgeline Freight" })).toBeVisible();
+  await page.getByRole("button", { name: "Delete Don't test with real customer data" }).click();
+  await expect(page.getByText("Keeping 5 policies")).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
+  await page.screenshot({ path: "test-results/shots/welcome.png", fullPage: true });
+  await page.getByRole("button", { name: "Finish" }).click();
   await expect(page.getByRole("heading", { name: "Add your first app" })).toBeVisible();
   await page.context().storageState({ path: "test-results/admin.json" });
 });

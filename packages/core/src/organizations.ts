@@ -1,9 +1,10 @@
 import { schema, type Tx } from "@palouse/db";
-import { KEEP_DELETED_MONTHS } from "@palouse/schemas";
+import { KEEP_DELETED_MONTHS, type OnboardingInput, type UpdateOrganizationInput } from "@palouse/schemas";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { addStarters } from "./standards.ts";
 
 const { invitation, member, organization, scan, sourceConnection, user } = schema;
 
@@ -23,18 +24,48 @@ async function lock(tx: Tx, ctx: Context) {
   return org;
 }
 
-export function renameOrganization(ctx: Context, name: string) {
+export function updateOrganization(ctx: Context, input: UpdateOrganizationInput) {
   requireRole(ctx, "admin");
   return inTenant(ctx, async (tx) => {
     const org = await lock(tx, ctx);
-    if (org.name === name) return;
-    await tx.update(organization).set({ name }).where(eq(organization.id, ctx.organizationId));
+    const { name = org.name, requireTwoStep = org.requireTwoStep } = input;
+    await tx.update(organization).set({ name, requireTwoStep }).where(eq(organization.id, ctx.organizationId));
+    if (name !== org.name) {
+      await audit(tx, ctx, {
+        action: "organization.renamed",
+        entity: { type: "organization", id: org.id, name },
+        before: { name: org.name },
+        after: { name },
+      });
+    }
+    if (requireTwoStep !== org.requireTwoStep) {
+      await audit(tx, ctx, {
+        action: "organization.two_step_changed",
+        entity: { type: "organization", id: org.id, name },
+        before: { requireTwoStep: org.requireTwoStep },
+        after: { requireTwoStep },
+      });
+    }
+  });
+}
+
+/** The first choices for a new organization. Works once: afterwards each has its own page, which asks for a code. */
+export function finishOnboarding(ctx: Context, input: OnboardingInput) {
+  requireRole(ctx, "admin");
+  return inTenant(ctx, async (tx) => {
+    const org = await lock(tx, ctx);
+    if (org.onboardedAt) throw new AppError(409, "This organization is already set up. Change it in its settings.");
+    const { requireTwoStep } = input;
+    await tx
+      .update(organization)
+      .set({ requireTwoStep, onboardedAt: new Date() })
+      .where(eq(organization.id, ctx.organizationId));
     await audit(tx, ctx, {
-      action: "organization.renamed",
-      entity: { type: "organization", id: org.id, name },
-      before: { name: org.name },
-      after: { name },
+      action: "organization.set_up",
+      entity: { type: "organization", id: org.id, name: org.name },
+      after: { requireTwoStep },
     });
+    await addStarters(tx, ctx, input.standards);
   });
 }
 
@@ -54,7 +85,9 @@ export function deleteOrganization(ctx: Context, typedName: string) {
     await tx
       .update(invitation)
       .set({ status: "revoked" })
-      .where(and(eq(invitation.organizationId, ctx.organizationId), eq(invitation.status, "pending")));
+      .where(
+        and(eq(invitation.organizationId, ctx.organizationId), inArray(invitation.status, ["pending", "requested"])),
+      );
     await tx
       .update(scan)
       .set({ status: "failed", error: "The organization was deleted", finishedAt: deletedAt, leaseUntil: null })

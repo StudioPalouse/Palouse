@@ -49,12 +49,20 @@ function scanConfig(env: NodeJS.ProcessEnv): { folder: string } | { fly: FlyConf
   return null;
 }
 
+const signUp = env.PALOUSE_SIGN_UP || "invite";
+if (signUp !== "invite" && signUp !== "open") throw new Error('Set PALOUSE_SIGN_UP to "open" or "invite"');
+
 export const config = {
   databaseUrl: required("DATABASE_URL"),
   baseUrl,
   /** Other addresses that may sign in, comma separated. Only for checking a deploy before its DNS is ready. */
   origins: [baseUrl, ...(env.PALOUSE_EXTRA_ORIGINS ?? "").split(",").filter(Boolean)],
   authSecret,
+  /**
+   * Whether anyone with a work email can create an organization, and only work emails can be invited.
+   * Off unless asked for, because a company that runs its own Palouse has one organization.
+   */
+  signUp: signUp === "open",
   port: Number(env.PORT || 3100),
   /** The header a trusted proxy puts the visitor's address in. Leave unset when nothing sits in front of Palouse. */
   clientIpHeader: env.PALOUSE_CLIENT_IP_HEADER || undefined,

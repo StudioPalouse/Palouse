@@ -7,7 +7,7 @@ import { Back, PageHeader } from "../layout.tsx";
  * What Studio Palouse tells customers. Every sentence has to be true of the running product, so change these
  * pages in the same pull request as the thing they describe.
  */
-const UPDATED = "December 24, 2026";
+const UPDATED = "December 25, 2026";
 
 function Policy({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   return (
@@ -45,9 +45,14 @@ export function SecurityPolicy() {
         </li>
         <li>Admins and reviewers see all findings. Members see findings only for apps they added or own.</li>
         <li>
-          Admins and reviewers need two-step sign-in. They can put it off once, for up to {TWO_STEP_SKIP_DAYS} days, and
-          can't change who has access until it's on.
+          Admins and reviewers need two-step sign-in, and an admin can require it for everyone. People can put it off
+          once, for up to {TWO_STEP_SKIP_DAYS} days, and can't change who has access until it's on.
         </li>
+        <li>
+          The first person to sign up with a company's email address sets up its organization. After that, someone with
+          an address there can see the organization's name and ask to join. An admin decides.
+        </li>
+        <li>Personal email addresses, like Gmail and Outlook, can't sign up or be invited.</li>
         <li>
           The people at Studio Palouse who run the service can reach the database, to keep it working and to help when
           you ask.

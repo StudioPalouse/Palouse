@@ -3,7 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 /** Runs against a Palouse that's already up and has never been used. See .github/workflows/ci.yml. */
 export default defineConfig({
   testDir: "./e2e",
-  workers: 2,
+  workers: 4,
   timeout: 30_000,
   reporter: "list",
   use: { baseURL: process.env.PALOUSE_BASE_URL ?? "http://localhost:3100", trace: "retain-on-failure" },

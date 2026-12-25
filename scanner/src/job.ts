@@ -14,6 +14,7 @@ import {
 } from "./excerpts.ts";
 import { extract } from "./extract.ts";
 import { originsOf, reportedIn } from "./origins.ts";
+import { isDevList, isTestPath } from "./uses.ts";
 
 /**
  * One scan, run inside the isolation: node job.ts <archive> <result file> <folder>
@@ -240,6 +241,13 @@ try {
       }),
     ),
   );
+  // Everything that was reported in a file that isn't part of the running app.
+  const paths = tools.flatMap((t) =>
+    (t.sarif?.runs ?? []).flatMap((r) =>
+      (r.results ?? []).flatMap((hit) => hit.locations?.[0]?.physicalLocation?.artifactLocation?.uri ?? []),
+    ),
+  );
+  const notLive = [...new Set(paths)].filter((p) => isTestPath(p) || isDevList(p));
   const opengrep = tools.find((t) => t.name === "opengrep");
   const partly = opengrep?.ok ? [...new Set(await halfRead())].sort() : [];
   const dataAt = await readFile(join(DATA, "updated.json"), "utf8").then(
@@ -254,6 +262,7 @@ try {
       notes: await notes(files.skipped, partly),
       vulnerabilityDataAt: dataAt,
       origins: await originsOf(src, reported),
+      notLive,
       tools,
     },
     secrets,

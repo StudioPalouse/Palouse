@@ -59,6 +59,25 @@ export const invitationEmail = (opts: { to: string; organization: string; invite
     url: opts.url,
   });
 
+export const signUpEmail = (opts: { to: string; url: string; hours: number }) =>
+  actionEmail({
+    to: opts.to,
+    subject: "Finish signing up for Palouse",
+    intro: `Open this to confirm your email address and go on. The link works for ${opts.hours} hours.`,
+    action: "Confirm my email",
+    url: opts.url,
+  });
+
+export const joinRequestEmail = (opts: { to: string; email: string; organization: string; baseUrl: string }) =>
+  actionEmail({
+    to: opts.to,
+    subject: `${opts.email} wants to join ${opts.organization} on Palouse`,
+    intro: `${opts.email} asked to join ${opts.organization}. They can't see anything until an admin lets them in.`,
+    action: "Review the request",
+    url: `${opts.baseUrl}/members`,
+    outro: "If you don't know this person, open the members page and turn them down.",
+  });
+
 export const twoStepOffEmail = (opts: { to: string; by?: string; baseUrl: string }) =>
   actionEmail({
     to: opts.to,
@@ -87,6 +106,8 @@ ${lines.map((l) => `<p style="font-size:15px;line-height:22px;color:${color.ink.
 
 /** The token goes after #, so browsers never send it to a server or put it in a log. */
 export const invitationUrl = (baseUrl: string, token: string) => `${baseUrl}/invite#${token}`;
+
+export const signUpUrl = (baseUrl: string, token: string) => `${baseUrl}/sign-up#${token}`;
 
 /** Sends through Resend. Errors never include the message, its links or what Resend answered. */
 export async function sendMail(mail: Mail, config: MailConfig): Promise<{ sent: boolean }> {

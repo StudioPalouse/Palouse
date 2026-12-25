@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { type Db, schema, setScope, type Tx, withScope } from "@palouse/db";
 import type { CreateInvitationInput, Invitation, Member, Organization, Role } from "@palouse/schemas";
-import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
@@ -10,6 +10,8 @@ import { endTwoStepSkip } from "./security.ts";
 
 const { invitation, member, organization, person, session, twoFactor, user } = schema;
 const INVITE_DAYS = 7;
+/** Sent and not used yet, or asked for and not answered. */
+const waiting = inArray(invitation.status, ["pending", "requested"]);
 
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 export function newInvitationToken() {
@@ -20,7 +22,14 @@ export function newInvitationToken() {
 export function listOrganizations(db: Db, userId: string): Promise<Organization[]> {
   return withScope(db, { userId }, (tx) =>
     tx
-      .select({ id: organization.id, name: organization.name, slug: organization.slug, role: member.role })
+      .select({
+        id: organization.id,
+        name: organization.name,
+        slug: organization.slug,
+        role: member.role,
+        requireTwoStep: organization.requireTwoStep,
+        onboarded: sql<boolean>`${organization.onboardedAt} is not null`,
+      })
       .from(member)
       .innerJoin(organization, eq(organization.id, member.organizationId))
       .where(and(eq(member.userId, userId), isNull(organization.deletedAt)))
@@ -143,16 +152,16 @@ export async function listInvitations(ctx: Context): Promise<Invitation[]> {
     tx
       .select()
       .from(invitation)
-      .where(
-        and(
-          eq(invitation.organizationId, ctx.organizationId),
-          eq(invitation.status, "pending"),
-          gt(invitation.expiresAt, new Date()),
-        ),
-      )
+      .where(and(eq(invitation.organizationId, ctx.organizationId), waiting, gt(invitation.expiresAt, new Date())))
       .orderBy(asc(invitation.email)),
   );
-  return rows.map((i) => ({ id: i.id, email: i.email, role: i.role, expiresAt: i.expiresAt.toISOString() }));
+  return rows.map((i) => ({
+    id: i.id,
+    email: i.email,
+    role: i.role,
+    requested: i.status === "requested",
+    expiresAt: i.expiresAt.toISOString(),
+  }));
 }
 
 /** Returns the token once. Only its hash is stored. A new invitation replaces an earlier one. */
@@ -168,13 +177,7 @@ export function createInvitation(ctx: Context, input: CreateInvitationInput) {
     await tx
       .update(invitation)
       .set({ status: "revoked" })
-      .where(
-        and(
-          eq(invitation.organizationId, ctx.organizationId),
-          eq(invitation.email, input.email),
-          eq(invitation.status, "pending"),
-        ),
-      );
+      .where(and(eq(invitation.organizationId, ctx.organizationId), eq(invitation.email, input.email), waiting));
     const { token, tokenHash, expiresAt } = newInvitationToken();
     const [row] = await tx
       .insert(invitation)
@@ -197,7 +200,13 @@ export function createInvitation(ctx: Context, input: CreateInvitationInput) {
     return {
       token,
       organizationName: org.name,
-      invitation: { id: row.id, email: row.email, role: row.role, expiresAt: expiresAt.toISOString() },
+      invitation: {
+        id: row.id,
+        email: row.email,
+        role: row.role,
+        requested: false,
+        expiresAt: expiresAt.toISOString(),
+      },
     };
   });
 }
@@ -208,9 +217,7 @@ export function revokeInvitation(ctx: Context, id: string) {
     const [row] = await tx
       .update(invitation)
       .set({ status: "revoked" })
-      .where(
-        and(eq(invitation.organizationId, ctx.organizationId), eq(invitation.id, id), eq(invitation.status, "pending")),
-      )
+      .where(and(eq(invitation.organizationId, ctx.organizationId), eq(invitation.id, id), waiting))
       .returning();
     if (!row) throw notFound("Invitation");
     await audit(tx, ctx, {

@@ -117,7 +117,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 
 | Entity | Key fields |
 |---|---|
-| `organization`, `member`, `invitation` | Managed by `packages/core`, so every change is checked and audited in the same transaction. Better Auth handles sign-in only, with two-step sign-in required for admins and reviewers, who can put it off once for 7 days. Deleting an organization closes it to everyone at once, and it is erased six months later. Roles: admin, reviewer, member |
+| `organization`, `member`, `invitation` | Managed by `packages/core`, so every change is checked and audited in the same transaction. Better Auth handles sign-in only, with two-step sign-in required for admins and reviewers, and for everyone when an admin says so. People can put it off once for 7 days. Deleting an organization closes it to everyone at once, and it is erased six months later. Roles: admin, reviewer, member |
 | `team` | name, external_refs |
 | `person` | name, email, linked user (optional). Owners need not have a login |
 | `app` | name, slug, owner, team, builder_tool, source_kind, deployed_url, deployed_at, risk_tier, status, last_scan_id, external_refs |
@@ -192,7 +192,9 @@ Each scanner's output is normalized to SARIF 2.1.0 and then to `finding` rows. T
 | `palouse/wildcard-cors` | Wildcard or reflected origins, worse with credentials | Response headers |
 | `palouse/missing-security-headers` | Framework configuration | Response headers |
 
-"No auth" is a judgment, so those findings carry a confidence level. Low-confidence findings never block a release. Supabase publishable and anon keys are public by design and are not reported as leaks.
+"No auth" is a judgment, so those findings carry a confidence level. Low-confidence findings never block a release.
+
+Each finding also says whether it may affect the live app: yes, only building or testing, or not known. It comes from reading the code and the npm lockfile, never from running them. It only changes the order. It never changes the severity, hides a finding or counts as a pass, and not known is treated as yes. Supabase publishable and anon keys are public by design and are not reported as leaks.
 
 ### External check
 
@@ -263,6 +265,8 @@ Published versions are immutable. Teams can follow the latest version or pin one
 - **File export:** generated from the design system, building standards and policy for the app. Generated text sits between markers, so hand-written content is preserved. The same inputs always give the same output, and Palouse flags repositories whose copy is out of date.
 
 ## 10. Building standards
+
+The app shows standards as **Policies**, because that is what companies call them. Today they are plain text that admins edit, members read and anyone can copy for a coding agent. New organizations start by choosing from a few examples. Versions, checks and the rest of this section come in milestone 4.
 
 Standards tell builders and their agents how things are done here: which sign-in service to use, how to connect to internal systems, how to manage users. Policies decide what can ship. The two work together but are edited separately.
 
@@ -399,7 +403,7 @@ There are deliberately no tools to approve, waive or change policy, standards or
 The same image runs in both places, and only configuration differs.
 
 - **Self-hosted:** `docker compose up` starts `db`, `server`, `scanner` and `scanner-db`.
-- **Hosted:** Fly.io organization `palouse`, region `sjc`, following Patch. One app machine that stops when idle, one small self-managed Postgres machine, manual backups for now to keep costs down, and scan machines that exist only while scanning. Test at `test.palouse.ai` and production at `app.palouse.ai`, by invitation only. See [docs/operations.md](docs/operations.md).
+- **Hosted:** Fly.io organization `palouse`, region `sjc`, following Patch. One app machine that stops when idle, one small self-managed Postgres machine, manual backups for now to keep costs down, and scan machines that exist only while scanning. Test at `test.palouse.ai` and production at `app.palouse.ai`, open to anyone with a work email. The first person from a company creates its organization, and later ones ask to join. Self-hosted installs stay by invitation unless `PALOUSE_SIGN_UP=open`. See [docs/operations.md](docs/operations.md).
 
 The worker runs inside the app machine at first, to save cost. The machine must not stop while jobs are active, and scheduled work needs something to wake it. Both are Milestone 6 acceptance criteria.
 

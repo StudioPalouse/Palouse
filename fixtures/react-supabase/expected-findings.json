@@ -11,8 +11,10 @@
       "CVE-2018-25110",
       "CVE-2022-21680",
       "CVE-2022-21681"
-    ]
+    ],
+    "minimist@1.2.0 package-lock.json": ["CVE-2020-7598", "CVE-2021-44906"]
   },
+  "buildOnly": ["minimist@1.2.0 package-lock.json"],
   "later": [
     "Service-role key reachable from the browser: src/lib/supabase.ts",
     "Table without row-level security: carriers",

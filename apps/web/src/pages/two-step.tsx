@@ -251,10 +251,7 @@ export function SetUpTwoStep() {
   }
   return (
     <Door title="Set up two-step sign-in">
-      <p>
-        You'll enter a code from your phone when you sign in, so a stolen password isn't enough to get in. Admins and
-        reviewers need it.
-      </p>
+      <p>You'll enter a code from your phone when you sign in, so a stolen password isn't enough to get in.</p>
       <p>Any authenticator app works, such as 1Password, Google Authenticator or Microsoft Authenticator.</p>
       <PasswordForm
         action="Continue"
@@ -276,12 +273,12 @@ function NotNow({ me }: { me: Me }) {
       await navigate({ to: "/" });
     },
   });
-  const org = me.organizations.find((o) => o.id === currentOrg.get()) ?? me.organizations[0];
+  const org = currentOrg.pick(me.organizations);
   if (!org) return null;
-  if (!mustSetUpTwoStep(org.role, me.user)) {
+  if (!mustSetUpTwoStep(org, me.user)) {
     return (
       <>
-        {needsTwoStep(org.role) && me.user.twoStepSkipUntil && (
+        {needsTwoStep(org) && me.user.twoStepSkipUntil && (
           <p className="small muted">
             You put this off until {formatDay(me.user.twoStepSkipUntil)}. You need it before you can change who has
             access.
@@ -310,7 +307,7 @@ function NotNow({ me }: { me: Me }) {
 /** On every page while someone is putting it off. */
 export function TwoStepReminder() {
   const { user, org } = useMe();
-  if (user.twoStep || !needsTwoStep(org.role) || !user.twoStepSkipUntil) return null;
+  if (user.twoStep || !needsTwoStep(org) || !user.twoStepSkipUntil) return null;
   return (
     <aside className="card flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3" aria-label="Two-step sign-in">
       <span className="text-(--medium)">
@@ -322,6 +319,34 @@ export function TwoStepReminder() {
       <Link to="/two-step" className="btn">
         Set it up
       </Link>
+    </aside>
+  );
+}
+
+/** On every page while the organization lets members in with only a password. */
+export function TwoStepWarning() {
+  const { user, org } = useMe();
+  if (org.requireTwoStep) return null;
+  return (
+    <aside className="card flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3" aria-label="Sign-in warning">
+      <span className="text-(--medium)">
+        <Icon name="warn" />
+      </span>
+      <p className="flex-[1_1_220px]">
+        {org.name} doesn't require two-step sign-in for everyone, so a stolen password could be enough to get in.
+        {org.role !== "admin" && user.twoStep && " Ask an admin to require it."}
+      </p>
+      {org.role === "admin" ? (
+        <Link to="/organization" hash="two-step" className="btn">
+          Require it
+        </Link>
+      ) : (
+        !user.twoStep && (
+          <Link to="/two-step" className="btn">
+            Set up yours
+          </Link>
+        )
+      )}
     </aside>
   );
 }
@@ -349,7 +374,7 @@ function SetupCode({ onDone }: { onDone: () => void }) {
 export function TwoStep() {
   const { user, organizations } = useMe();
   const navigate = useNavigate();
-  const required = organizations.some((o) => needsTwoStep(o.role));
+  const required = organizations.some((o) => needsTwoStep(o));
   const [doing, setDoing] = useState<"codes" | "off" | null>(null);
   const [codes, setCodes] = useState<string[]>();
   const cancel = (

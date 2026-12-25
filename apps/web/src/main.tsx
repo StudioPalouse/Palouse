@@ -1,6 +1,6 @@
 import "./styles.css";
 import { mustSetUpTwoStep } from "@palouse/schemas";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   createRootRoute,
   createRoute,
@@ -25,25 +25,44 @@ import { Organization } from "./pages/organization.tsx";
 import { Members } from "./pages/people.tsx";
 import { AiPolicy, SecurityPolicy } from "./pages/policies.tsx";
 import { LinkRepo, NewApp } from "./pages/repo.tsx";
+import { SignUp } from "./pages/sign-up.tsx";
+import { Standards } from "./pages/standards.tsx";
 import { Systems } from "./pages/systems.tsx";
 import { SetUpTwoStep } from "./pages/two-step.tsx";
+import { Welcome } from "./pages/welcome.tsx";
 
 const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound });
 const at = <P extends string>(path: P, component: () => React.ReactNode) =>
   createRoute({ getParentRoute: () => root, path, component });
+
+/** Who's signed in and where, sending them to whatever has to happen first. */
+async function enter() {
+  const me = await queryClient.ensureQueryData(queries.me).catch((error) => {
+    if (error instanceof ApiError && error.status === 401) throw redirect({ to: "/sign-in" });
+    throw error;
+  });
+  const org = currentOrg.pick(me.organizations);
+  if (!org) throw redirect({ to: "/no-organization" });
+  // Kept, so that requests name the organization that's on screen and not one they've left.
+  currentOrg.set(org.id);
+  if (mustSetUpTwoStep(org, me.user)) throw redirect({ to: "/two-step" });
+  return { choosing: org.role === "admin" && !org.onboarded };
+}
 
 const shell = createRoute({
   getParentRoute: () => root,
   id: "shell",
   component: Shell,
   beforeLoad: async () => {
-    const me = await queryClient.ensureQueryData(queries.me).catch((error) => {
-      if (error instanceof ApiError && error.status === 401) throw redirect({ to: "/sign-in" });
-      throw error;
-    });
-    const org = me.organizations.find((o) => o.id === currentOrg.get()) ?? me.organizations[0];
-    if (!org) throw redirect({ to: "/no-organization" });
-    if (mustSetUpTwoStep(org.role, me.user)) throw redirect({ to: "/two-step" });
+    if ((await enter()).choosing) throw redirect({ to: "/welcome" });
+  },
+});
+const welcome = createRoute({
+  getParentRoute: () => root,
+  path: "/welcome",
+  component: Welcome,
+  beforeLoad: async () => {
+    if (!(await enter()).choosing) throw redirect({ to: "/" });
   },
 });
 const page = <P extends string>(path: P, component: () => React.ReactNode) =>
@@ -55,6 +74,8 @@ const router = createRouter({
     at("/forgot-password", ForgotPassword),
     at("/reset-password", ResetPassword),
     at("/invite", AcceptInvitation),
+    at("/sign-up", SignUp),
+    welcome,
     at("/no-organization", NoOrganization),
     at("/two-step", SetUpTwoStep),
     shell.addChildren([
@@ -67,6 +88,7 @@ const router = createRouter({
       page("/findings", Findings),
       page("/findings/$id", FindingDetail),
       page("/scans/$id", ScanDetail),
+      page("/policies", Standards),
       page("/systems", Systems),
       page("/members", Members),
       page("/activity", Activity),
@@ -105,9 +127,17 @@ function NotFound() {
   );
 }
 function NoOrganization() {
+  const signUp = useQuery(queries.signUp);
   return (
     <Door title="You aren't in an organization">
-      <p>Ask an admin to invite you, then open the link in the email.</p>
+      <p>
+        It may have been deleted, or an admin removed you. Ask an admin to invite you, then open the link they send.
+      </p>
+      {signUp.data?.open && (
+        <Link to="/sign-up" className="btn btn-primary">
+          Set up an organization
+        </Link>
+      )}
       <Link to="/sign-in">Sign in as someone else</Link>
     </Door>
   );

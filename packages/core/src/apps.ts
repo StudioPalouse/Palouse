@@ -85,6 +85,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         canEdit: editable,
         lastScan: editable ? (scanned?.last ?? null) : null,
         openFindings: editable ? (scanned?.open ?? null) : null,
+        openReach: editable ? (scanned?.reach ?? null) : null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
       } satisfies App,

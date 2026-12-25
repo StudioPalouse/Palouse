@@ -6,7 +6,7 @@ export { AppError } from "./errors.ts";
 export { getFixPrompt } from "./fix-prompt.ts";
 export * from "./members.ts";
 export { listNotifications, readNotifications } from "./notifications.ts";
-export { deleteOrganization, renameOrganization } from "./organizations.ts";
+export { deleteOrganization, finishOnboarding, updateOrganization } from "./organizations.ts";
 export {
   claimScan,
   failScan,
@@ -20,6 +20,7 @@ export {
   type ScanJob,
 } from "./scans.ts";
 export * from "./security.ts";
+export { askToJoin, createOrganization, previewSignUp } from "./sign-up.ts";
 export { slugify } from "./slug.ts";
 export {
   connectGitHub,
@@ -28,4 +29,6 @@ export {
   listConnections,
   saveInspection,
 } from "./sources.ts";
+export { createStandard, deleteStandard, listStandards, updateStandard } from "./standards.ts";
 export { listSystems, updateSystem } from "./systems.ts";
+export { isWorkEmail, WORK_EMAIL } from "./work-email.ts";

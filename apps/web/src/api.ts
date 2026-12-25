@@ -13,14 +13,19 @@ import type {
   Me,
   Member,
   Notifications,
+  OnboardingInput,
   Person,
   Repository,
   Role,
   Scan,
   ScanSummary,
+  SignUpPreview,
+  Standard,
+  StandardInput,
   System,
   Team,
   UpdateAppInput,
+  UpdateOrganizationInput,
   UpdateSystemInput,
 } from "@palouse/schemas";
 import { QueryClient, queryOptions } from "@tanstack/react-query";
@@ -38,10 +43,22 @@ export class ApiError extends Error {
 }
 
 const ORG_KEY = "palouse.organization";
+/**
+ * Each tab stays in the organization it opened, so switching in one can't make another save to the wrong
+ * place. New tabs start in whichever was used last.
+ */
 export const currentOrg = {
-  get: () => localStorage.getItem(ORG_KEY),
-  set: (id: string) => localStorage.setItem(ORG_KEY, id),
-  clear: () => localStorage.removeItem(ORG_KEY),
+  get: () => sessionStorage.getItem(ORG_KEY) ?? localStorage.getItem(ORG_KEY),
+  set: (id: string) => {
+    sessionStorage.setItem(ORG_KEY, id);
+    localStorage.setItem(ORG_KEY, id);
+  },
+  clear: () => {
+    sessionStorage.removeItem(ORG_KEY);
+    localStorage.removeItem(ORG_KEY);
+  },
+  /** The current one if the person is still in it, otherwise their first. */
+  pick: <T extends { id: string }>(mine: T[]) => mine.find((o) => o.id === currentOrg.get()) ?? mine[0],
 };
 
 /** Asks for a code from the person's authenticator app. Set by the page frame. Resolves to false if they give up. */
@@ -93,6 +110,8 @@ export const queries = {
   app: (id: string) => get<App>(["apps", id], `/v1/apps/${encodeURIComponent(id)}`),
   people: get<Person[]>(["people"], "/v1/people"),
   teams: get<Team[]>(["teams"], "/v1/teams"),
+  signUp: get<{ open: boolean }>(["sign-up"], "/v1/sign-up"),
+  standards: get<Standard[]>(["standards"], "/v1/standards"),
   systems: get<System[]>(["systems"], "/v1/systems"),
   connections: get<Connections>(["connections"], "/v1/connections"),
   repositories: (id: string) =>
@@ -143,6 +162,15 @@ export const api = {
     ),
   acceptInvitation: (input: { token: string; name?: string; password?: string }) =>
     call<{ organizationId: string }>("POST", "/v1/invitations/accept", input),
+  signUp: (email: string) => call("POST", "/v1/sign-up", { email }),
+  previewSignUp: (token: string) => call<SignUpPreview>("POST", "/v1/sign-up/preview", { token }),
+  completeSignUp: (input: { token: string; organizationName: string; name?: string; password?: string }) =>
+    call<{ organizationId: string }>("POST", "/v1/sign-up/complete", input),
+  askToJoin: (token: string) => call("POST", "/v1/sign-up/ask", { token }),
+  finishOnboarding: (input: OnboardingInput) => call("POST", "/v1/organization/onboarding", input),
+  createStandard: (input: StandardInput) => call<Standard>("POST", "/v1/standards", input),
+  updateStandard: (id: string, input: StandardInput) => call<Standard>("PATCH", `/v1/standards/${id}`, input),
+  deleteStandard: (id: string) => call("DELETE", `/v1/standards/${id}`),
   createApp: (input: CreateAppInput) => call<App>("POST", "/v1/apps", input),
   updateApp: (id: string, input: UpdateAppInput) => call<App>("PATCH", `/v1/apps/${id}`, input),
   scan: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/scans`),
@@ -153,7 +181,7 @@ export const api = {
   updateSystem: (id: string, input: UpdateSystemInput) => call<{ id: string }>("PATCH", `/v1/systems/${id}`, input),
   connectGitHub: (installed: boolean) => call<{ url: string }>("POST", "/v1/connections/github", { installed }),
   disconnect: (id: string) => call("DELETE", `/v1/connections/${id}`),
-  renameOrganization: (name: string) => call("PATCH", "/v1/organization", { name }),
+  updateOrganization: (input: UpdateOrganizationInput) => call("PATCH", "/v1/organization", input),
   deleteOrganization: (name: string) => call("DELETE", "/v1/organization", { name }),
   createPerson: (name: string) => call<Person>("POST", "/v1/people", { name }),
   createTeam: (name: string) => call<Team>("POST", "/v1/teams", { name }),

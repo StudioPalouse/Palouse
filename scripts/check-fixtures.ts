@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { readScan } from "../packages/sarif/src/index.ts";
 
 /** Used by check-fixtures.sh: node check-fixtures.ts <results folder> <app>... */
-type Expected = { findings: string[]; packages: Record<string, string[]> };
+type Expected = { findings: string[]; packages: Record<string, string[]>; buildOnly?: string[] };
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 const [results = "", ...apps] = process.argv.slice(2);
 let failed = false;
@@ -27,6 +27,11 @@ for (const app of apps) {
       [...expected.findings].sort(),
     );
     deepStrictEqual(Object.keys(packages).sort(), Object.keys(expected.packages).sort());
+    // Everything else has to count as something that may affect the live app.
+    const buildOnly = scan.findings
+      .filter((f) => f.reach !== "live")
+      .map((f) => `${f.package?.name}@${f.package?.version} ${f.path}`);
+    deepStrictEqual([...new Set(buildOnly)].sort(), expected.buildOnly ?? []);
     for (const [name, ids] of Object.entries(expected.packages)) {
       deepStrictEqual(
         ids.filter((id) => !packages[name]?.includes(id)),
