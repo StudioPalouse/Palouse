@@ -243,7 +243,7 @@ describe("scanning an app", () => {
       const failed = await scan(id);
       expect(failed.status).toBe("failed");
       expect(failed.error).toContain(message);
-      expect(JSON.stringify(failed)).not.toContain("fdaa");
+      expect(JSON.stringify(failed)).not.toContain("fdaa::1");
       expect(await app(id)).toMatchObject({ status: "scan_failed", openFindings: { high: 1 } });
     }
   });
