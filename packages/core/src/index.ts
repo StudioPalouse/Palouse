@@ -30,6 +30,7 @@ export {
   listConnections,
   saveInspection,
 } from "./sources.ts";
+export * from "./staff.ts";
 export { createStandard, deleteStandard, listStandards, updateStandard } from "./standards.ts";
 export { listSystems, updateSystem } from "./systems.ts";
 export { isWorkEmail, WORK_EMAIL } from "./work-email.ts";

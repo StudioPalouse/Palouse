@@ -1,4 +1,4 @@
-import { PASSWORD_MIN } from "@palouse/schemas";
+import { needsTwoStep, PASSWORD_MIN } from "@palouse/schemas";
 import { Alert, TextField } from "@palouse/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -9,7 +9,7 @@ import { Policies, SwitchOrganization } from "./organization.tsx";
 import { TwoStep } from "./two-step.tsx";
 
 export function Account() {
-  const { user, org } = useMe();
+  const { user, org, organizations } = useMe();
   const navigate = useNavigate();
   return (
     <>
@@ -46,14 +46,14 @@ export function Account() {
           </Link>
         </div>
       </section>
-      <TwoStep />
+      <TwoStep user={user} required={organizations.some((o) => needsTwoStep(o))} />
       <ChangePassword />
       <Policies />
     </>
   );
 }
 
-function ChangePassword() {
+export function ChangePassword() {
   const change = useMutation({
     mutationFn: (form: FormData) => api.changePassword(String(form.get("current")), String(form.get("password"))),
   });

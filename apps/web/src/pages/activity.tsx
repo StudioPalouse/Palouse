@@ -23,6 +23,11 @@ const ACTIONS: Record<string, string> = {
   "member.role_changed": "changed the role of",
   "member.removed": "removed",
   "member.two_step_reset": "turned off two-step sign-in for",
+  "member.signed_out": "signed out everywhere",
+  "organization.suspended": "suspended",
+  "organization.resumed": "opened again",
+  "organization.restored": "brought back",
+  "organization.domain_released": "stopped new sign-ups from joining",
   "organization.renamed": "renamed the organization to",
   "organization.deleted": "deleted",
   "organization.created": "created",
@@ -42,6 +47,7 @@ const FIELDS: Record<string, string> = {
   systems: "Systems",
   source: "Repo",
   requireTwoStep: "Required for everyone",
+  domain: "Email domain",
   // Entries from before systems were records of their own.
   dataSources: "Data",
 };

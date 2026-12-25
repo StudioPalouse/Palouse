@@ -9,6 +9,7 @@ import {
   index,
   integer,
   jsonb,
+  pgSchema,
   pgTable,
   primaryKey,
   text,
@@ -122,7 +123,7 @@ export const securityEvent = pgTable(
     userAgent: text("user_agent"),
     detail: text("detail"),
   },
-  (t) => [index().on(t.at)],
+  (t) => [index().on(t.at), index().on(t.userId, t.at)],
 );
 
 export const organization = pgTable(
@@ -139,6 +140,8 @@ export const organization = pgTable(
     onboardedAt: at("onboarded_at"),
     /** Nobody can open it from then on. Everything in it is erased six months later. */
     deletedAt: at("deleted_at"),
+    /** Closed to everyone by Studio Palouse, until it's opened again. Nothing is erased. */
+    suspendedAt: at("suspended_at"),
     createdAt: createdAt(),
   },
   // A company that deleted its organization can start again.
@@ -528,4 +531,28 @@ export const standard = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [unique().on(t.organizationId, t.id)],
+);
+
+/**
+ * For the people at Studio Palouse who run the hosted version. Only the admin portal's login can reach this schema.
+ * It also has its own copies of the sign-in tables above, made in the migration that creates it, so a customer
+ * account can never open the portal. Change those in the same migration as the originals. staff.test.ts compares them.
+ */
+export const staff = pgSchema("staff");
+/** What staff changed, for whom and why. Insert-only, like the audit log. */
+export const staffAction = staff.table(
+  "action",
+  {
+    id: id(),
+    at: at("at").notNull().defaultNow(),
+    staffId: text("staff_id").notNull(),
+    staffName: text("staff_name").notNull(),
+    action: text("action").notNull(),
+    /** Not a foreign key, so that the record outlives the organization. */
+    organizationId: uuid("organization_id"),
+    /** The organization or person it was done to. */
+    target: text("target").notNull(),
+    reason: text("reason").notNull().default(""),
+  },
+  (t) => [index().on(t.at), index().on(t.organizationId, t.at)],
 );

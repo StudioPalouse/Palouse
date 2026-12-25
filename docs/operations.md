@@ -24,6 +24,33 @@ At Namecheap, on `palouse.ai`. Fly issues the certificates once these resolve.
 
 Check with `fly certs check test.palouse.ai -a palouse-test`.
 
+The admin portal needs `A` and `AAAA` records for `admin` too. `scripts/admin-app.sh` prints them.
+
+## Admin portal
+
+https://admin.palouse.ai looks after the organizations on app.palouse.ai. It runs in `palouse-prod-admin` and stops when idle. There's none for test: use `pnpm dev:admin` to try changes.
+
+Set it up once:
+
+1. Run `scripts/admin-app.sh`. It creates the app, its secrets and its certificate, and prints the DNS records to add at Namecheap.
+2. Make a Resend key that can only send from `palouse.ai`, and set it with `fly secrets import --stage -a palouse-prod-admin`.
+3. Run `scripts/deploy.sh prod`, which deploys the customer app and then the portal.
+4. Open the site, choose **Forgot your password?** and enter the address in `PALOUSE_STAFF_EMAIL`, in `deploy/fly/admin.toml`. Choose a password from the link you get, sign in, and set up two-step sign-in.
+
+`PALOUSE_STAFF_EMAIL` only matters while nobody has access. After that, add and remove people on the portal's **Staff** page.
+
+Its accounts have nothing to do with customer accounts, even with the same email address. If the only person with access loses their phone and backup codes, use the owner login:
+
+```sql
+begin;
+delete from staff.two_factor where user_id = (select id from staff."user" where email = 'person@example.com');
+delete from staff.session where user_id = (select id from staff."user" where email = 'person@example.com');
+update staff."user" set two_factor_enabled = false where email = 'person@example.com';
+commit;
+```
+
+Sign-ins to the portal are recorded in `staff.security_event`, and changes in `staff.action`.
+
 ## Secrets
 
 | App      | Secret                                    |                                                                                                               |
@@ -34,6 +61,9 @@ Check with `fly certs check test.palouse.ai -a palouse-test`.
 | App      | `BETTER_AUTH_SECRET`                      | Changing it signs everyone out and breaks everyone's two-step sign-in. See [Two-step sign-in](#two-step-sign-in) |
 | App | `PALOUSE_SCAN_TOKEN` | Manages the scan app and nothing else. `scripts/scan-app.sh` sets it |
 | App, release | `RESEND_API_KEY` | A key for this environment only, limited to sending from `palouse.ai`. The server won't start without it |
+| Admin portal | `DATABASE_URL`, `BETTER_AUTH_SECRET` | Its own login `palouse_staff`, and its own secret. `scripts/admin-app.sh` sets them |
+| Admin portal | `RESEND_API_KEY` | Its own key, limited to sending from `palouse.ai`. `scripts/deploy.sh` skips the portal until it's set |
+| Release, production | `STAFF_DATABASE_URL` | The same login. The release step creates it with this password. Without it, nobody can use that login |
 | App      | `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | Reads private repos. See [GitHub](#github). Without them, only public repos work |
 | Release, production | `PALOUSE_PRINT_EMAILS` | `true`, so this app needs no mail key. It only sends mail to invite a first admin, and production has open sign-ups instead |
 | Release, closed sign-ups only | `PALOUSE_ORG_NAME`, `PALOUSE_ADMIN_EMAIL` | Used once, to create the organization and invite its first admin |
@@ -104,7 +134,7 @@ These files hold customer data, so keep them on an encrypted disk and out of the
 
 `PALOUSE_SIGN_UP = "open"` in `deploy/fly/*.toml` lets anyone with a work email create an organization. The list of personal mail services it refuses is in `packages/core/src/work-email.ts`. The emailed link works for 24 hours. The first person from a domain becomes the admin, and later ones ask that admin to let them in.
 
-If the wrong person signed up first for a company, check who's asking some other way than email. Then free the domain with the owner login, so the right person can sign up:
+If the wrong person signed up first for a company, check who's asking some other way than email. Then open the organization in the admin portal and choose **Release domain**, so the right person can sign up. On test, use the owner login:
 
 ```sql
 update organization set domain = null where domain = 'ridgeline-freight.com' and deleted_at is null;
@@ -126,7 +156,7 @@ scripts/deploy.sh test
 
 An admin can delete their organization from its settings page. It closes to everyone at once, its GitHub connections are removed, and its admins get an email. The data stays for six months. After that, the server's daily clean-up erases it, along with accounts that belonged to nothing else.
 
-To bring one back before then, check who's asking some other way than email, then use the owner login. An admin has to connect GitHub again afterwards.
+To bring one back before then, check who's asking some other way than email, then open it in the admin portal and choose **Restore**. An admin has to connect GitHub again afterwards. On test, use the owner login.
 
 ```sql
 update organization set deleted_at = null where slug = 'ridgeline-freight'; -- the first part of its web address
@@ -155,13 +185,13 @@ fly ssh console -a palouse-test-db -C "psql -U palouse palouse -c 'select at, ty
 
 After 10 wrong passwords in 15 minutes, an account can't sign in until the 15 minutes are up. To let someone in sooner, run `truncate attempt`, which starts every count again.
 
-To end all of one person's sessions, run `delete from session where user_id = '...'`. Changing `BETTER_AUTH_SECRET` signs everyone out, but see the next section first.
+To end all of one person's sessions, choose **Sign out everywhere** in the admin portal, or run `delete from session where user_id = '...'`. Changing `BETTER_AUTH_SECRET` signs everyone out, but see the next section first.
 
 ## Two-step sign-in
 
 Admins and reviewers always need it, and an admin can require it for everyone in the organization settings. Until then the app shows a warning on every page. People can put it off once, for 7 days, and until it's on they can't change members, invitations or the organization, or disconnect GitHub. Those changes, and turning two-step sign-in off, need a sign-in or a code from the last 15 minutes. Turning it on doesn't ask for the password, so the person gets an email when it happens. Connecting GitHub only takes an admin.
 
-Someone who loses their phone can sign in with a backup code, then choose **Use a different phone** on their account page. If they lost the codes too, another admin can reset them from the members page. When there's no other admin, or the person belongs to several organizations, check who's asking some other way than email, then use the owner login:
+Someone who loses their phone can sign in with a backup code, then choose **Use a different phone** on their account page. If they lost the codes too, another admin can reset them from the members page. When there's no other admin, or the person belongs to several organizations, check who's asking some other way than email, then choose **Reset two-step** in the admin portal. On test, use the owner login:
 
 ```sql
 begin;

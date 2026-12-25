@@ -10,6 +10,7 @@ Milestone 1. The spec and designs are approved. No code in `/ee` until its licen
 
 - **Never execute scanned code.** No installs, builds or lockfile resolution on it. Scanners run with no network and read-only source.
 - **Tenant data only through `packages/core`.** Every tenant table has `organization_id` and row-level security. Every new route gets a cross-tenant test.
+- **Only the admin portal looks across organizations.** It's a server of its own (`apps/server/src/admin.ts`) with its own database login, `palouse_staff`, which can't read findings, code or app names. Never give `palouse_app` that reach, or that login more columns, without saying so on the Security page.
 - **Redact secrets before** storing, logging, emitting events or returning them over MCP.
 - **Core never imports from `/ee`** and must build and pass tests without it.
 - **A failed or partial scan never counts as a pass.**
@@ -25,9 +26,10 @@ Milestone 1. The spec and designs are approved. No code in `/ee` until its licen
 ## Commands
 
 - `pnpm dev`: database, server and web app at http://localhost:3101
+- `pnpm dev:admin`: the admin portal at http://localhost:3103
 - `pnpm lint`, `pnpm typecheck`, `pnpm test` (needs `docker compose up -d db`)
 - `pnpm e2e`: builds the real container and tests it on desktop and phone sizes
-- `pnpm db:generate`: new migration after changing `packages/db/src/schema.ts`. A new tenant table also needs row-level security and grants, as in `0001_row_level_security.sql`
+- `pnpm db:generate`: new migration after changing `packages/db/src/schema.ts`. A sign-in table also has a copy in the `staff` schema to change. A new tenant table also needs row-level security and grants, as in `0001_row_level_security.sql`
 - `pnpm tokens`: rebuild CSS after changing `design/tokens.json`
 
 Hosting is in [docs/operations.md](docs/operations.md).

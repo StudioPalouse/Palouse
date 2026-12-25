@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { type Db, schema, setScope, type Tx, withScope } from "@palouse/db";
 import type { CreateInvitationInput, Invitation, Member, Organization, Role } from "@palouse/schemas";
-import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
@@ -19,6 +19,7 @@ export function newInvitationToken() {
   return { token, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000) };
 }
 
+/** The ones this person can open. Every request is checked against this list, so leaving one out closes it. */
 export function listOrganizations(db: Db, userId: string): Promise<Organization[]> {
   return withScope(db, { userId }, (tx) =>
     tx
@@ -32,9 +33,21 @@ export function listOrganizations(db: Db, userId: string): Promise<Organization[
       })
       .from(member)
       .innerJoin(organization, eq(organization.id, member.organizationId))
-      .where(and(eq(member.userId, userId), isNull(organization.deletedAt)))
+      .where(and(eq(member.userId, userId), isNull(organization.deletedAt), isNull(organization.suspendedAt)))
       .orderBy(asc(member.createdAt)),
   );
+}
+/** The names of the person's organizations that Studio Palouse closed, so the web app can say why they can't get in. */
+export async function listSuspended(db: Db, userId: string): Promise<string[]> {
+  const rows = await withScope(db, { userId }, (tx) =>
+    tx
+      .select({ name: organization.name })
+      .from(member)
+      .innerJoin(organization, eq(organization.id, member.organizationId))
+      .where(and(eq(member.userId, userId), isNull(organization.deletedAt), isNotNull(organization.suspendedAt)))
+      .orderBy(asc(organization.name)),
+  );
+  return rows.map((o) => o.name);
 }
 
 export async function listMembers(ctx: Context): Promise<Member[]> {

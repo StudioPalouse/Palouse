@@ -108,13 +108,17 @@ export async function skipTwoStep(db: Db, userId: string) {
 export const endTwoStepSkip = (tx: Tx | Db, userId: string) =>
   tx.update(user).set({ twoStepSkipUntil: new Date() }).where(eq(user.id, userId));
 
-/** Run daily. Sign-in records go after a year, everything else once it has expired. */
-export async function deleteExpired(db: Db) {
+/** Sign-in records go after a year, everything else once it has expired. */
+export async function deleteExpiredSignIns(db: Db) {
   const now = new Date();
   await db.delete(session).where(lt(session.expiresAt, now));
   await db.delete(verification).where(lt(verification.expiresAt, now));
   await db.delete(attempt).where(lt(attempt.startedAt, new Date(now.getTime() - 2 * 86_400_000)));
   await db.execute(sql`select delete_old_security_events()`);
+}
+/** Run daily. */
+export async function deleteExpired(db: Db) {
+  await deleteExpiredSignIns(db);
   await db.execute(sql`select erase_deleted_organizations()`);
   await db.execute(sql`select delete_old_notifications()`);
 }

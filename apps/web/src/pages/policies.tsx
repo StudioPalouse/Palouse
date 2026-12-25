@@ -57,6 +57,15 @@ export function SecurityPolicy() {
           The people at Studio Palouse who run the service can reach the database, to keep it working and to help when
           you ask.
         </li>
+        <li>
+          They look after customers in a separate admin site that needs two-step sign-in. It shows organizations, the
+          people in them, how many apps they have, and whether scans worked. The reason a scan failed can name a branch
+          or a file. It can't show findings, code or the names of your apps and repos.
+        </li>
+        <li>
+          There they can suspend or restore an organization, release its email domain, and sign someone out or reset
+          their two-step sign-in. Each time, your activity log says that Palouse Support did it.
+        </li>
         <li>Changes are recorded in an activity log that nobody can edit from Palouse.</li>
       </ul>
       <h2>Where it is</h2>

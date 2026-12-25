@@ -1,0 +1,44 @@
+# https://admin.palouse.ai, for the people at Studio Palouse who run the hosted version. It looks after the
+# organizations on app.palouse.ai. Set up once with scripts/admin-app.sh, then scripts/deploy.sh prod deploys both.
+app = "palouse-prod-admin"
+primary_region = "sjc"
+kill_signal = "SIGTERM"
+kill_timeout = "20s"
+
+# The same image as the customer app, started as the portal.
+[processes]
+  app = "node apps/server/src/admin.ts"
+
+[env]
+  PALOUSE_STOP_WHEN_IDLE_MINUTES = "5"
+  PALOUSE_BASE_URL = "https://admin.palouse.ai"
+  PALOUSE_CUSTOMER_URL = "https://app.palouse.ai"
+  PALOUSE_CLIENT_IP_HEADER = "fly-client-ip"
+  # Gets access when nobody has it yet. After that, staff add each other in the portal.
+  PALOUSE_STAFF_EMAIL = "jonathan@palouse.io"
+  MAIL_FROM = "Palouse Admin <notifications@palouse.ai>"
+
+[http_service]
+  processes = ["app"]
+  internal_port = 8080
+  force_https = true
+  # The server stops itself when nobody is using it. The next visit starts it.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+# So that it stays stopped when it stops itself, and comes back after a crash.
+[[restart]]
+  policy = "on-failure"
+  retries = 10

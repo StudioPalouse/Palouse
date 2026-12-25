@@ -6,7 +6,8 @@
   "license": "AGPL-3.0-only",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "dev:admin": "vite -c vite.admin.config.ts",
+    "build": "vite build && vite build -c vite.admin.config.ts",
     "e2e": "playwright test"
   },
   "dependencies": {

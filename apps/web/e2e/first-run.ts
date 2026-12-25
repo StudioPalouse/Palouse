@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { totp } from "../../server/test/totp.ts";
+import { emailedLink } from "./mail.ts";
 
 test("the first admin joins from the link that setup prints", async ({ page }) => {
   const link = process.env.PALOUSE_INVITE_URL;
@@ -75,4 +76,33 @@ test("a second admin joins, for the phone tests", async ({ browser }) => {
   await page.getByRole("button", { name: "I saved them" }).click();
   await expect(page.getByRole("heading", { name: "Apps", level: 1 })).toBeVisible();
   await context.storageState({ path: "test-results/admin-phone.json" });
+});
+
+test("the first person opens the admin portal", async ({ page }) => {
+  const email = "jo@studio.example";
+  await page.goto("http://localhost:3203/staff");
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByText("Palouse Admin", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Forgot your password?" }).click();
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Email me a link" }).click();
+  await expect(page.getByRole("status")).toBeVisible();
+  await expect.poll(() => emailedLink(email, "admin")).not.toBe("");
+  await page.goto(emailedLink(email, "admin"));
+  await page.getByLabel("New password").fill("a long staff password");
+  await page.getByRole("button", { name: "Save password" }).click();
+  await expect(page.getByText(/^Your password is changed/)).toBeVisible();
+  await page.getByRole("link", { name: "Go to sign in" }).click();
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("a long staff password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Set up two-step sign-in" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Skip/ })).toBeHidden();
+  await page.getByRole("button", { name: "Continue" }).click();
+  const uri = (await page.getByRole("link", { name: "Open your authenticator app" }).getAttribute("href")) ?? "";
+  await page.getByLabel("6-digit code").fill(totp(uri));
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await page.getByRole("button", { name: "I saved them" }).click();
+  await expect(page.getByRole("heading", { name: "Organizations", level: 1 })).toBeVisible();
+  await page.context().storageState({ path: "test-results/staff.json" });
 });

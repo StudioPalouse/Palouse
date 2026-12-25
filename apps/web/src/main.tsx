@@ -176,6 +176,18 @@ function NotFound() {
 }
 function NoOrganization() {
   const signUp = useQuery(queries.signUp);
+  const me = useQuery({ ...queries.me, retry: false });
+  if (me.data?.suspended.length) {
+    return (
+      <Door title={`${me.data.suspended.join(" and ")} is suspended`}>
+        <p>
+          Studio Palouse closed it for now, so nobody can open it. Nothing was erased. Ask your admin to contact Palouse
+          Support.
+        </p>
+        <Link to="/sign-in">Sign in as someone else</Link>
+      </Door>
+    );
+  }
   return (
     <Door title="You aren't in an organization">
       <p>

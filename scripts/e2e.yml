@@ -2,6 +2,23 @@
 # is tested by check-fixtures.sh), and a stand-in for GitHub that shares the server's network,
 # so "localhost" is the same place for the server and for the browser running the tests.
 services:
+  migrate:
+    environment:
+      STAFF_DATABASE_URL: &staff postgres://palouse_staff:palouse_staff@db:5432/palouse
+  # The admin portal, which only the hosted Palouse runs.
+  admin:
+    image: palouse
+    pull_policy: never
+    command: ["node", "apps/server/src/admin.ts"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    ports: ["127.0.0.1:3203:8080"]
+    environment:
+      DATABASE_URL: *staff
+      PALOUSE_BASE_URL: http://localhost:3203
+      PALOUSE_CUSTOMER_URL: ${PALOUSE_BASE_URL}
+      PALOUSE_STAFF_EMAIL: jo@studio.example
+      BETTER_AUTH_SECRET: only-for-the-browser-tests-of-the-portal
+      PALOUSE_PRINT_EMAILS: "true"
   server:
     ports: ["127.0.0.1:8090:8090"]
     environment:
