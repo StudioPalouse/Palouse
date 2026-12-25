@@ -6,10 +6,10 @@ Everything is in the Fly.io organization `palouse`, region `sjc`.
 | -------- | -------------------------------------- | ---------------------------------- |
 | Address  | https://test.palouse.ai                | https://app.palouse.ai             |
 | App      | `palouse-test`, stops when idle        | `palouse-prod`, stops when idle    |
-| Database | `palouse-test-db`, private, 1GB volume | `palouse-prod-db`, not created yet |
-| Release  | `palouse-test-release`, no address     | `palouse-prod-release`, not created yet |
+| Database | `palouse-test-db`, private, 1GB volume | `palouse-prod-db`, private, 1GB volume |
+| Release  | `palouse-test-release`, no address     | `palouse-prod-release`, no address |
 
-Production has its address and certificate reserved but isn't deployed. Backups are manual for now, to keep costs down. See [Backups](#backups).
+Backups are manual for now, to keep costs down. See [Backups](#backups).
 
 ## DNS
 
@@ -35,7 +35,8 @@ Check with `fly certs check test.palouse.ai -a palouse-test`.
 | App | `PALOUSE_SCAN_TOKEN` | Manages the scan app and nothing else. `scripts/scan-app.sh` sets it |
 | App, release | `RESEND_API_KEY` | A key for this environment only, limited to sending from `palouse.ai`. The server won't start without it |
 | App      | `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | Reads private repos. See [GitHub](#github). Without them, only public repos work |
-| Release | `PALOUSE_ORG_NAME`, `PALOUSE_ADMIN_EMAIL` | Used once, to create the organization and invite its first admin |
+| Release, production | `PALOUSE_PRINT_EMAILS` | `true`, so this app needs no mail key. It only sends mail to invite a first admin, and production has open sign-ups instead |
+| Release, closed sign-ups only | `PALOUSE_ORG_NAME`, `PALOUSE_ADMIN_EMAIL` | Used once, to create the organization and invite its first admin |
 
 The server refuses to start if it's given the owner login, either as `DATABASE_URL` or as `MIGRATION_DATABASE_URL`. Only people in the Fly organization can start a release.
 
@@ -99,7 +100,21 @@ docker exec palouse-db-1 dropdb -U palouse restore_check
 
 These files hold customer data, so keep them on an encrypted disk and out of the repo.
 
+## Signing up
+
+`PALOUSE_SIGN_UP = "open"` in `deploy/fly/*.toml` lets anyone with a work email create an organization. The list of personal mail services it refuses is in `packages/core/src/work-email.ts`. The emailed link works for 24 hours. The first person from a domain becomes the admin, and later ones ask that admin to let them in.
+
+If the wrong person signed up first for a company, check who's asking some other way than email. Then free the domain with the owner login, so the right person can sign up:
+
+```sql
+update organization set domain = null where domain = 'ridgeline-freight.com' and deleted_at is null;
+```
+
+Accounts with personal addresses that existed before this keep working. To close sign-ups, set it to `invite` and deploy.
+
 ## First admin
+
+Only needed when sign-ups are closed.
 
 After `PALOUSE_ADMIN_EMAIL` and `RESEND_API_KEY` are set on the release app, a deploy creates the organization and emails the invitation. It does nothing once anyone has an account. Until then, running it again sends a fresh link.
 
@@ -144,7 +159,7 @@ To end all of one person's sessions, run `delete from session where user_id = '.
 
 ## Two-step sign-in
 
-Admins and reviewers need it. They can put it off once, for 7 days, and until it's on they can't change members, invitations, GitHub connections or the organization. Members can choose to. Changing members, invitations, GitHub connections or two-step sign-in itself needs a sign-in or a code from the last 15 minutes.
+Admins and reviewers always need it, and an admin can require it for everyone in the organization settings. Until then the app shows a warning on every page. People can put it off once, for 7 days, and until it's on they can't change members, invitations, GitHub connections or the organization. Changing members, invitations, GitHub connections or two-step sign-in itself needs a sign-in or a code from the last 15 minutes.
 
 Someone who loses their phone can sign in with a backup code, then choose **Use a different phone** on their account page. If they lost the codes too, another admin can reset them from the members page. When there's no other admin, or the person belongs to several organizations, check who's asking some other way than email, then use the owner login:
 

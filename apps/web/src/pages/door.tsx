@@ -8,13 +8,14 @@ import { ROLE_LABEL } from "../format.ts";
 import { Door } from "../layout.tsx";
 import { CodeForm } from "./two-step.tsx";
 
-const values = (event: FormEvent<HTMLFormElement>) => {
+export const values = (event: FormEvent<HTMLFormElement>) => {
   event.preventDefault();
   return Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
 };
+export const SIGN_UP_KEY = "palouse.sign-up";
 const INVITE_KEY = "palouse.invitation";
 /** Read once, then taken out of the address bar and history. */
-const takeToken = () => {
+export const takeToken = () => {
   const token = location.hash.slice(1);
   if (token) history.replaceState(history.state, "", location.pathname);
   return token;
@@ -22,13 +23,15 @@ const takeToken = () => {
 
 export function SignIn() {
   const navigate = useNavigate();
+  const signUp = useQuery(queries.signUp);
   const signIn = useMutation({
     mutationFn: (v: Record<string, string>) => api.signIn(v.email ?? "", v.password ?? ""),
     onSuccess: ({ twoStep }) => (twoStep ? undefined : finish()),
   });
   const finish = async () => {
     queryClient.clear();
-    await navigate({ to: sessionStorage.getItem(INVITE_KEY) ? "/invite" : "/" });
+    const waiting = (key: string) => sessionStorage.getItem(key);
+    await navigate({ to: waiting(INVITE_KEY) ? "/invite" : waiting(SIGN_UP_KEY) ? "/sign-up" : "/" });
   };
   if (signIn.data?.twoStep) {
     return (
@@ -60,7 +63,15 @@ export function SignIn() {
         </button>
       </form>
       <Link to="/forgot-password">Forgot your password?</Link>
-      <p className="small muted">Palouse is by invitation only. Ask your admin if you need an account.</p>
+      {signUp.data?.open ? (
+        <p>
+          New to Palouse? <Link to="/sign-up">Sign up with your work email</Link>
+        </p>
+      ) : (
+        signUp.data && (
+          <p className="small muted">Palouse is by invitation only. Ask your admin if you need an account.</p>
+        )
+      )}
     </Door>
   );
 }
@@ -85,7 +96,7 @@ export function ForgotPassword() {
   );
 }
 
-const newPassword = {
+export const newPassword = {
   name: "password",
   type: "password",
   autoComplete: "new-password",

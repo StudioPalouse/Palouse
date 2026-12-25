@@ -37,9 +37,14 @@ export function Account() {
           <dd>{ROLE_LABEL[org.role]}</dd>
         </dl>
         <SwitchOrganization />
-        <Link to="/organization" className="btn self-start">
-          Organization settings
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/organization" className="btn">
+            Organization settings
+          </Link>
+          <Link to="/policies" className="btn lg:hidden">
+            Policies
+          </Link>
+        </div>
       </section>
       <TwoStep />
       <ChangePassword />

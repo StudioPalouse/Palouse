@@ -1,5 +1,11 @@
 import { type AppStatus, type Severity as Level, SEVERITIES } from "@palouse/schemas";
-import { type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, useId } from "react";
+import {
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+  useId,
+} from "react";
 
 const PATHS = {
   apps: "M2 3.2A1.2 1.2 0 0 1 3.200 2h2.600A1.200 1.200 0 0 1 7 3.200v2.600A1.200 1.200 0 0 1 5.800 7H3.200A1.200 1.200 0 0 1 2 5.800ZM9 3.200A1.200 1.200 0 0 1 10.200 2h2.600A1.200 1.200 0 0 1 14 3.200v2.600A1.200 1.200 0 0 1 12.800 7h-2.600A1.200 1.200 0 0 1 9 5.800ZM2 10.200A1.200 1.200 0 0 1 3.200 9h2.600A1.200 1.200 0 0 1 7 10.200v2.600A1.200 1.200 0 0 1 5.800 14H3.200A1.200 1.200 0 0 1 2 12.800ZM9 10.200A1.200 1.200 0 0 1 10.200 9h2.600a1.200 1.200 0 0 1 1.200 1.200v2.600a1.200 1.200 0 0 1-1.200 1.200h-2.600A1.200 1.200 0 0 1 9 12.800Z",
@@ -11,6 +17,8 @@ const PATHS = {
   account:
     "M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12ZM8 8.200a1.700 1.700 0 1 0 0-3.400 1.700 1.700 0 0 0 0 3.400ZM4.800 12.200c.500-1.400 1.700-2 3.200-2s2.700.600 3.200 2",
   bell: "M8 2a4 4 0 0 1 4 4c0 3.200.600 4.200 1.500 5h-11C3.400 10.200 4 9.200 4 6a4 4 0 0 1 4-4ZM6.500 13.500a1.700 1.700 0 0 0 3 0",
+  policies:
+    "M4 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1ZM5.500 5.500h5M5.500 8h5M5.500 10.500h3",
   plus: "M8 3v10M3 8h10",
   search: "M7 11.500a4.500 4.500 0 1 0 0-9 4.500 4.500 0 0 0 0 9ZM10.500 10.500l3 3",
   back: "M10 3 5 8l5 5",
@@ -145,6 +153,19 @@ export function TextField({
   return (
     <Field label={label} hint={hint} error={error} required={required}>
       {(props) => <input className="input" required={required} {...rest} {...props} />}
+    </Field>
+  );
+}
+export function TextArea({
+  label,
+  hint,
+  error,
+  required,
+  ...rest
+}: FieldProps & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return (
+    <Field label={label} hint={hint} error={error} required={required}>
+      {(props) => <textarea className="input" required={required} {...rest} {...props} />}
     </Field>
   );
 }

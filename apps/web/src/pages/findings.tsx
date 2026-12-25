@@ -24,6 +24,25 @@ const CATEGORY: Record<FindingCategory, string> = {
   config: "Unsafe setting",
 };
 const CONFIDENCE = { high: "High", medium: "Medium", low: "Low, so check it first" };
+/** Whether it can affect the app that people use, in words. */
+const REACH = { live: "May affect the live app", dev: "Build and test only", unknown: "Not known" } as const;
+function reachText({ reach, category, package: pack }: Finding) {
+  if (category === "secrets") return "Yes. Anyone who can see the code can use it, wherever it is.";
+  if (reach === "live") {
+    return pack
+      ? "It may. The app uses this package when it runs. Palouse can't tell if it uses the part with the flaw."
+      : "It may. It's in the app's own code, not in a test.";
+  }
+  if (reach === "dev") {
+    return pack
+      ? "Probably not. Only tools that build or test the app bring this in. It can still put whoever runs them at risk."
+      : "Probably not. It's in a test, not in the app itself.";
+  }
+  return pack
+    ? "Palouse can't tell, so treat it as if it does. It can tell for packages listed in a package-lock.json, after a new scan."
+    : "Palouse can't tell until the next scan, so treat it as if it does.";
+}
+
 const FILTERS = { open: "Open", resolved: "Fixed" } as const;
 
 export const countsText = (counts: SeverityCounts) =>
@@ -85,7 +104,7 @@ export function Findings() {
       {shown &&
         (shown.length ? (
           <section className="card overflow-hidden" aria-label={`${FILTERS[state]} findings`}>
-            <FindingList findings={shown} showApp />
+            {state === "open" ? <ByReach findings={shown} showApp /> : <FindingList findings={shown} showApp />}
           </section>
         ) : (
           <p className="card p-5">
@@ -111,6 +130,40 @@ function grouped(findings: Finding[]) {
   }
   return [...groups];
 }
+
+/** What may affect the live app comes first. The rest waits below it, still in view and still counted. */
+function ByReach({ findings, showApp = false }: { findings: Finding[]; showApp?: boolean }) {
+  const [first, later] = [findings.filter((f) => f.reach !== "dev"), findings.filter((f) => f.reach === "dev")];
+  const unsure = first.filter((f) => f.reach === null).length;
+  return (
+    <>
+      <ReachHeading title={REACH.live} count={first.length}>
+        {!first.length
+          ? "Nothing here. That doesn't mean the app is safe, only that no scanner found a problem in what it runs."
+          : unsure
+            ? `Fix these first. Palouse can't tell for ${unsure === first.length ? "any of them" : `${unsure} of them`} yet, so they count as if they do.`
+            : "Fix these first."}
+      </ReachHeading>
+      <FindingList findings={first} showApp={showApp} />
+      {later.length > 0 && (
+        <>
+          <ReachHeading title={REACH.dev} count={later.length}>
+            People who use the app don't run this code. Fix it when you next update your tools.
+          </ReachHeading>
+          <FindingList findings={later} showApp={showApp} />
+        </>
+      )}
+    </>
+  );
+}
+const ReachHeading = ({ title, count, children }: { title: string; count: number; children: ReactNode }) => (
+  <div className="border-b border-(--line) bg-(--sunken) px-4 py-2.5 not-first:border-t">
+    <h3 className="font-semibold">
+      {title} <span className="muted font-normal tabular-nums">{count}</span>
+    </h3>
+    <p className="small muted">{children}</p>
+  </div>
+);
 
 export function FindingList({ findings, showApp }: { findings: Finding[]; showApp?: boolean }) {
   return (
@@ -237,6 +290,8 @@ export function FindingDetail() {
                   <dd>{f.package.ids.join(", ")}</dd>
                 </>
               )}
+              <dt>Affects the live app</dt>
+              <dd>{reachText(f)}</dd>
               <dt>Confidence</dt>
               <dd>{CONFIDENCE[f.confidence]}</dd>
               <dt>Found by</dt>
@@ -378,6 +433,8 @@ const Notes = ({ notes }: { notes: string[] }) =>
 export function ReleaseStatus({ app }: { app: App }) {
   const last = app.lastScan;
   const counts = app.openFindings && countsText(app.openFindings);
+  const reach = app.openReach;
+  const first = reach ? reach.live + reach.unknown : 0;
   const text = {
     retired: "This app is no longer in use. Its record and history stay here.",
     not_scanned: app.source
@@ -388,7 +445,7 @@ export function ReleaseStatus({ app }: { app: App }) {
     needs_review: !app.canEdit
       ? "The code was scanned. The app's owner, reviewers and admins can see what was found."
       : counts
-        ? `Open findings: ${counts}. Start with the most serious.`
+        ? `Open findings: ${counts}. ${reach?.dev ? (first ? `Start with the ${first} that may affect the live app.` : "They're all in tools that build or test the app, not in what people use.") : "Start with the most serious."}`
         : "The scan found nothing. A person still has to review the app before it counts as approved.",
     blocked: "",
     approved: "",
@@ -434,7 +491,7 @@ export function AppFindings({ app }: { app: App }) {
             {app.source && <CopyPrompt appId={app.id} end />}
           </div>
           {findings.data.more && <p className="px-4 pt-3">Showing the 1,000 most serious.</p>}
-          <FindingList findings={findings.data.findings} />
+          <ByReach findings={findings.data.findings} />
         </section>
       )}
       <section className="card overflow-hidden" aria-labelledby="scans">

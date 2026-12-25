@@ -5,11 +5,11 @@ import type { ReactNode } from "react";
 import { currentOrg, queries } from "./api.ts";
 import { Bell } from "./pages/notifications.tsx";
 import { SwitchOrganization } from "./pages/organization.tsx";
-import { ConfirmCode, TwoStepReminder } from "./pages/two-step.tsx";
+import { ConfirmCode, TwoStepReminder, TwoStepWarning } from "./pages/two-step.tsx";
 
 export function useMe() {
   const { data } = useSuspenseQuery(queries.me);
-  const org = data.organizations.find((o) => o.id === currentOrg.get()) ?? data.organizations[0];
+  const org = currentOrg.pick(data.organizations);
   if (!org) throw new Error("No organization");
   return { ...data, org };
 }
@@ -24,12 +24,15 @@ export function Shell() {
   /** App and scan pages belong to Apps, though their address doesn't start with its "/". */
   const current = (to: string) => ((to === "/" && inApps) || (to === "/account" && inOrganization) ? here : {});
   const items: {
-    to: "/" | "/findings" | "/systems" | "/members" | "/activity" | "/account";
+    to: "/" | "/findings" | "/policies" | "/systems" | "/members" | "/activity" | "/account";
     icon: IconName;
     label: string;
+    /** Left out of the bar on phones, which only has room for six. The account page links to it there. */
+    wideOnly?: true;
   }[] = [
     { to: "/", icon: "apps", label: "Apps" },
     { to: "/findings", icon: "findings", label: "Findings" },
+    { to: "/policies", icon: "policies", label: "Policies", wideOnly: true },
     { to: "/systems", icon: "systems", label: "Systems" },
     { to: "/members", icon: "members", label: "Members" },
     ...(org.role === "member" ? [] : [{ to: "/activity", icon: "activity", label: "Activity" } as const]),
@@ -77,6 +80,7 @@ export function Shell() {
         </nav>
         <main id="main" className="flex min-w-0 flex-1 flex-col gap-4">
           <TwoStepReminder />
+          <TwoStepWarning />
           <Outlet />
         </main>
         <ConfirmCode />
@@ -85,12 +89,19 @@ export function Shell() {
         aria-label="Main"
         className="glass fixed right-3 bottom-[max(14px,env(safe-area-inset-bottom))] left-3 z-10 flex gap-0.5 p-[5px] lg:hidden"
       >
-        {items.map((item) => (
-          <Link key={item.to} to={item.to} className="tab" {...current(item.to)}>
-            <Icon name={item.icon} size={18} />
-            {item.label}
-          </Link>
-        ))}
+        {items
+          .filter((item) => !item.wideOnly)
+          .map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              className="tab"
+              {...(item.to === "/account" && path === "/policies" ? here : current(item.to))}
+            >
+              <Icon name={item.icon} size={18} />
+              {item.label}
+            </Link>
+          ))}
       </nav>
     </>
   );
@@ -132,12 +143,14 @@ export function PageHeader({
   );
 }
 
-/** The sign-in, invitation and password pages. */
-export function Door({ title, children }: { title: string; children: ReactNode }) {
+/** The pages outside the app: signing in and up, invitations and passwords. */
+export function Door({ title, wide, children }: { title: string; wide?: boolean; children: ReactNode }) {
   return (
     <>
       <Horizon />
-      <main className="relative mx-auto flex min-h-dvh max-w-[420px] flex-col justify-center gap-5 p-4">
+      <main
+        className={`relative mx-auto flex min-h-dvh flex-col justify-center gap-5 p-4 ${wide ? "max-w-[720px]" : "max-w-[420px]"}`}
+      >
         <div className="flex items-center gap-2.5 px-1 text-[19px] font-semibold tracking-tight">
           <img src="/icon.svg" alt="" width="34" height="34" />
           Palouse

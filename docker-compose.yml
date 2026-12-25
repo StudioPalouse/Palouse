@@ -50,6 +50,8 @@ services:
       PALOUSE_BASE_URL: *url
       # Only good for trying Palouse on your own machine.
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-local-only-secret-change-me-before-sharing}
+      # "open" lets anyone with a work email create an organization. Otherwise people need an invitation.
+      PALOUSE_SIGN_UP: ${PALOUSE_SIGN_UP:-invite}
       # If a reverse proxy sits in front, the header it puts the visitor's address in.
       PALOUSE_CLIENT_IP_HEADER: ${PALOUSE_CLIENT_IP_HEADER:-}
       RESEND_API_KEY: *resend

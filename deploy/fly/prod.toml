@@ -13,6 +13,7 @@ kill_timeout = "20s"
   PALOUSE_STOP_WHEN_IDLE_MINUTES = "5"
   PALOUSE_BASE_URL = "https://app.palouse.ai"
   PALOUSE_CLIENT_IP_HEADER = "fly-client-ip"
+  PALOUSE_SIGN_UP = "open"
   MAIL_FROM = "Palouse <notifications@palouse.ai>"
 
 [http_service]

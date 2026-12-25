@@ -27,6 +27,8 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
       };
     case "member_joined":
       return { title: `${n.detail} joined`, about: "They accepted your invitation.", to: { to: "/members" } };
+    case "join_requested":
+      return { title: `${n.detail} wants to join`, about: "Let them in or turn them down.", to: { to: "/members" } };
     case "role_changed":
       return {
         title: `You're ${n.detail === "admin" ? "an" : "a"} ${n.detail} now`,

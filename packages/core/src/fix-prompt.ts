@@ -27,6 +27,9 @@ const group = <T>(list: T[], key: (item: T) => string) => {
   for (const item of list) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
   return [...groups.values()] as [T, ...T[]][];
 };
+/** What may affect the live app goes first. Not knowing counts as yes. */
+const buildOnly = (rows: Row[]) => rows.every((r) => r.reach === "dev");
+const BUILD_ONLY = "Only used to build or test the app, so do this after the others.";
 const bySeverity = (a: Row[], b: Row[]) => SEVERITIES.indexOf(worst(a)) - SEVERITIES.indexOf(worst(b));
 
 function codeItem(f: Row) {
@@ -34,6 +37,7 @@ function codeItem(f: Row) {
     `[${f.severity}] ${line(f.title)}`,
     `Where: ${line(f.path)}${f.line ? `:${f.line}` : ""}`,
     `What to do: ${line(f.message, 1_000)}`,
+    ...(f.reach === "dev" ? [BUILD_ONLY] : []),
     ...(f.confidence === "low" ? ["Palouse isn't sure about this one, so check it first."] : []),
     ...(f.link ? [`More: ${line(f.link)}`] : []),
   ];
@@ -56,6 +60,7 @@ function packageItem(flaws: [Row, ...Row[]]) {
     ...(pack.via?.length
       ? [`Comes in through: ${line(pack.via.join(", "))}. Update that rather than this package.`]
       : []),
+    ...(buildOnly(flaws) ? [BUILD_ONLY] : []),
     `Known flaws: ${line(ids.slice(0, MAX_IDS).join(", "))}${ids.length > MAX_IDS ? ` and ${ids.length - MAX_IDS} more` : ""}`,
   ];
 }
@@ -64,7 +69,10 @@ export function writePrompt(
   about: { app: string; repo: string; folder: string; branch: string; commit: string | null },
   rows: Row[],
 ): FixPrompt {
-  const code = rows.filter((r) => !r.package).map((r): [Row] => [r]);
+  const code = rows
+    .filter((r) => !r.package)
+    .map((r): [Row] => [r])
+    .sort((a, b) => Number(buildOnly(a)) - Number(buildOnly(b)));
   // One update fixes every flaw in a copy, so they're one item. What the app asks for directly goes first,
   // because updating that often updates the rest.
   const packages = group(
@@ -72,6 +80,7 @@ export function writePrompt(
     (r) => JSON.stringify([r.path, r.package?.name, r.package?.version]),
   ).sort(
     (a, b) =>
+      Number(buildOnly(a)) - Number(buildOnly(b)) ||
       Number(!!a[0].package?.via?.length) - Number(!!b[0].package?.via?.length) ||
       bySeverity(a, b) ||
       (a[0].package?.name ?? "").localeCompare(b[0].package?.name ?? "") ||

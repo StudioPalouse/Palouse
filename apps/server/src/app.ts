@@ -18,7 +18,9 @@ import {
   type Me,
   mustSetUpTwoStep,
   needsTwoStep,
+  onboardingInput,
   readNotificationsInput,
+  standardInput,
   updateAppInput,
   updateMemberInput,
   updateOrganizationInput,
@@ -38,6 +40,7 @@ import { openState, sealState } from "./github-state.ts";
 import { oneAtATime, perMinute } from "./limits.ts";
 import { logError } from "./log.ts";
 import { invitationEmail, invitationUrl, organizationDeletedEmail, sendMail, twoStepOffEmail } from "./mail.ts";
+import { signUpRoutes } from "./sign-up.ts";
 
 type User = core.Context["user"];
 type SignedIn = { user: User; sessionId: string; twoStep: boolean };
@@ -51,7 +54,7 @@ class SignInStep extends Error {
     this.body = body;
   }
 }
-const TWO_STEP = { error: "Set up two-step sign-in first. Admins and reviewers need it.", code: "two_step" };
+const TWO_STEP = { error: "Set up two-step sign-in first. You need it in this organization.", code: "two_step" };
 const TWO_STEP_FOR_THIS = { error: "Set up two-step sign-in before you change who can get in", code: "two_step" };
 
 const fail = (status: 400 | 401 | 403 | 404 | 409 | 415, message: string) => new HTTPException(status, { message });
@@ -157,6 +160,18 @@ export function createServer(deps: {
     await next();
   });
 
+  api.route(
+    "/sign-up",
+    signUpRoutes({
+      db,
+      auth,
+      config,
+      clientIp,
+      read: body,
+      signedInAs: async (c) => (await signedIn(c))?.user ?? null,
+    }),
+  );
+
   // Routes for people who only have an invitation link.
   api.post("/invitations/preview", async (c) => {
     const { token } = await body(c, invitationTokenInput);
@@ -237,8 +252,8 @@ export function createServer(deps: {
     const wanted = c.req.header("palouse-organization");
     const org = wanted ? mine.find((o) => o.id === wanted) : mine[0];
     if (!org) throw fail(403, "You aren't a member of this organization");
-    if (needsTwoStep(org.role) && !c.get("signedIn").twoStep) {
-      if (mustSetUpTwoStep(org.role, { ...user, ...(await twoStepOf(c.get("signedIn"))) })) {
+    if (needsTwoStep(org) && !c.get("signedIn").twoStep) {
+      if (mustSetUpTwoStep(org, { ...user, ...(await twoStepOf(c.get("signedIn"))) })) {
         throw new SignInStep(TWO_STEP);
       }
     }
@@ -344,7 +359,12 @@ export function createServer(deps: {
   });
 
   api.patch("/organization", confirmed, async (c) => {
-    await core.renameOrganization(c.get("ctx"), (await body(c, updateOrganizationInput)).name);
+    await core.updateOrganization(c.get("ctx"), await body(c, updateOrganizationInput));
+    return c.body(null, 204);
+  });
+  // Doesn't ask for a code: it works once, before there's anyone else here, and can only make sign-in stricter.
+  api.post("/organization/onboarding", async (c) => {
+    await core.finishOnboarding(c.get("ctx"), await body(c, onboardingInput));
     return c.body(null, 204);
   });
   api.delete("/organization", confirmed, async (c) => {
@@ -355,6 +375,18 @@ export function createServer(deps: {
       const mail = organizationDeletedEmail({ to, by: c.get("user").name, ...deleted });
       await sendMail(mail, config).catch((error) => logError("mail", error));
     }
+    return c.body(null, 204);
+  });
+
+  api.get("/standards", async (c) => c.json(await core.listStandards(c.get("ctx"))));
+  api.post("/standards", async (c) =>
+    c.json(await core.createStandard(c.get("ctx"), await body(c, standardInput)), 201),
+  );
+  api.patch("/standards/:id", async (c) =>
+    c.json(await core.updateStandard(c.get("ctx"), idParam(c), await body(c, standardInput))),
+  );
+  api.delete("/standards/:id", async (c) => {
+    await core.deleteStandard(c.get("ctx"), idParam(c));
     return c.body(null, 204);
   });
 
@@ -387,6 +419,7 @@ export function createServer(deps: {
   api.post("/invitations", confirmed, async (c) => {
     const ctx = c.get("ctx");
     const input = await body(c, createInvitationInput);
+    if (config.signUp && !core.isWorkEmail(input.email)) throw new core.AppError(400, core.WORK_EMAIL);
     // Only an admin's count, so nobody else can use up the limit.
     if (ctx.role === "admin") {
       await core.limit(db, `invite:${ctx.organizationId}:${input.email}`, {

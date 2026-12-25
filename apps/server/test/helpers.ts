@@ -17,7 +17,13 @@ export const github = await startFakeGitHub();
 export const githubClient = createGitHub(github.config);
 /** Nothing runs scans unless a test says what should. All test files share one queue. */
 export const scans: { onScan: () => void } = { onScan: () => {} };
-export const server = createServer({ db, auth, config, github: githubClient, onScan: () => scans.onScan() });
+export const server = createServer({
+  db,
+  auth,
+  config: { ...config, signUp: true },
+  github: githubClient,
+  onScan: () => scans.onScan(),
+});
 
 export const PASSWORD = "correct horse battery";
 export const uniqueEmail = () => `p${randomBytes(5).toString("hex")}@example.com`;
@@ -66,13 +72,13 @@ export async function join(organizationId: string, role: Role, name = "Test Pers
   if (accepted.status !== 200) throw new Error(`Could not join: ${JSON.stringify(accepted.body)}`);
   const { cookie } = await signIn(email);
   // A shortcut to keep the tests quick. two-step.test.ts sets it up the real way.
-  if (needsTwoStep(role))
+  if (needsTwoStep({ role, requireTwoStep: false }))
     await ownerDb.update(schema.user).set({ twoFactorEnabled: true }).where(eq(schema.user.email, email));
   return { email, cookie, call: client(cookie, organizationId) };
 }
 
 export async function newOrganization(name = "Test Org") {
   const id = randomUUID();
-  await ownerDb.insert(schema.organization).values({ id, name, slug: `org-${id}` });
+  await ownerDb.insert(schema.organization).values({ id, name, slug: `org-${id}`, onboardedAt: new Date() });
   return { id, name };
 }

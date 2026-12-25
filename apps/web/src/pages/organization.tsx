@@ -1,4 +1,4 @@
-import { KEEP_DELETED_MONTHS } from "@palouse/schemas";
+import { KEEP_DELETED_MONTHS, TWO_STEP_SKIP_DAYS } from "@palouse/schemas";
 import { Alert, Icon, SelectField, TextField } from "@palouse/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -75,7 +75,10 @@ export function Organization() {
         </section>
       )}
       {isAdmin ? (
-        <Rename key={org.id} name={org.name} />
+        <>
+          <Rename key={org.id} name={org.name} />
+          <TwoStepSetting key={`${org.id}${org.requireTwoStep}`} required={org.requireTwoStep} />
+        </>
       ) : (
         <section className="card max-w-[560px] p-5">
           <dl className="facts">
@@ -83,6 +86,8 @@ export function Organization() {
             <dd>{org.name}</dd>
             <dt>Your role</dt>
             <dd>{ROLE_LABEL[org.role]}</dd>
+            <dt>Two-step sign-in</dt>
+            <dd>{org.requireTwoStep ? "Required for everyone" : "Required for admins and reviewers"}</dd>
           </dl>
           <p className="small muted pt-3">Only admins can change these.</p>
         </section>
@@ -95,7 +100,7 @@ export function Organization() {
 
 function Rename({ name }: { name: string }) {
   const save = useMutation({
-    mutationFn: (form: FormData) => api.renameOrganization(String(form.get("name")).trim()),
+    mutationFn: (form: FormData) => api.updateOrganization({ name: String(form.get("name")).trim() }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queries.me.queryKey }),
   });
   return (
@@ -111,6 +116,70 @@ function Rename({ name }: { name: string }) {
       {save.isSuccess && <p role="status">Saved.</p>}
       <button type="submit" className="btn self-start" disabled={save.isPending}>
         Save name
+      </button>
+    </form>
+  );
+}
+
+/** Admins and reviewers need it either way, because they can change who gets in or see every finding. */
+export function TwoStepChoice({ value, onChange }: { value: boolean; onChange: (required: boolean) => void }) {
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="pb-1 text-[17px] leading-6 font-semibold">Who needs two-step sign-in?</legend>
+      <p>It asks for a code from a phone, so a stolen password isn't enough to get in.</p>
+      {(
+        [
+          [true, "Everyone", "The safest choice. New people set it up when they join."],
+          [
+            false,
+            "Only admins and reviewers",
+            "Members can still turn it on. Palouse shows a warning until it's for everyone.",
+          ],
+        ] as const
+      ).map(([required, label, about]) => (
+        <label key={label} className="flex min-h-11 cursor-pointer items-start gap-3">
+          <input
+            type="radio"
+            name="require-two-step"
+            className="mt-1 size-4 accent-(--primary)"
+            checked={value === required}
+            onChange={() => onChange(required)}
+          />
+          <span>
+            <span className="font-medium">{label}</span>
+            <span className="small muted block">{about}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function TwoStepSetting({ required }: { required: boolean }) {
+  const [value, setValue] = useState(required);
+  const save = useMutation({
+    mutationFn: () => api.updateOrganization({ requireTwoStep: value }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queries.me.queryKey }),
+  });
+  return (
+    <form
+      id="two-step"
+      className="card flex max-w-[560px] flex-col gap-4 p-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <TwoStepChoice value={value} onChange={setValue} />
+      {value && !required && (
+        <p>
+          Members who don't have it yet set it up the next time they open Palouse. They can put it off once, for{" "}
+          {TWO_STEP_SKIP_DAYS} days.
+        </p>
+      )}
+      {save.error && <Alert>{save.error.message}</Alert>}
+      <button type="submit" className="btn self-start" disabled={save.isPending || value === required}>
+        Save choice
       </button>
     </form>
   );

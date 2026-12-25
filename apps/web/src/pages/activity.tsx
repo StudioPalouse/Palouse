@@ -25,6 +25,13 @@ const ACTIONS: Record<string, string> = {
   "member.two_step_reset": "turned off two-step sign-in for",
   "organization.renamed": "renamed the organization to",
   "organization.deleted": "deleted",
+  "organization.created": "created",
+  "organization.set_up": "finished setting up",
+  "organization.two_step_changed": "changed two-step sign-in for",
+  "member.asked": "asked to join",
+  "standard.created": "added the policy",
+  "standard.updated": "changed the policy",
+  "standard.deleted": "deleted the policy",
   "invitation.revoked": "canceled the invitation for",
 };
 const FIELDS: Record<string, string> = {
@@ -34,6 +41,7 @@ const FIELDS: Record<string, string> = {
   riskTier: "Risk tier",
   systems: "Systems",
   source: "Repo",
+  requireTwoStep: "Required for everyone",
   // Entries from before systems were records of their own.
   dataSources: "Data",
 };
@@ -44,7 +52,8 @@ function show(value: unknown): string {
   if (value === true) return "yes";
   if (value === false) return "no";
   if (Array.isArray(value)) return value.map((v) => v?.name ?? String(v)).join(", ") || "nothing";
-  return String(value);
+  const text = String(value);
+  return text.length > 200 ? `${text.slice(0, 200)}...` : text;
 }
 
 export function Activity() {

@@ -10,7 +10,7 @@ Every milestone ends with a demo that runs from a clean checkout and passing tes
 | 3 | **Policy, approvals, collaboration** | A pull request that adds a leaked key gets a failing check. A reviewer comments on and approves a business-critical release from a phone. The audit chain verifies |
 | 4 | **Design systems and building standards** | Set up a design system from tokens, npm or Storybook, publish a standard, see violations of both in a fixture, and export working agent instruction files |
 | 5 | **MCP, events, webhooks** | Two different coding agents connect to the same Palouse, build a screen that passes conformance, register the app and fetch its results. A signed webhook arrives for each event type |
-| 6 | **Hosted, GitLab, `/ee`** | Invite-only hosted version is live, with manual backups that have been test-restored. GitLab reaches parity with GitHub, and core builds without `/ee` |
+| 6 | **Hosted, GitLab, `/ee`** | Hosted version is live, open to anyone with a work email, with manual backups that have been test-restored. GitLab reaches parity with GitHub, and core builds without `/ee` |
 | 7 | **IT tool integrations** | A critical finding opens a Zendesk ticket, and the ticket updates when the finding resolves. ServiceNow passes the same tests. ServiceNow can also be the source of the systems list |
 
 ## Milestone 1 fixtures

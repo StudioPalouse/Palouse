@@ -1,24 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+
 import { totp } from "../../server/test/totp.ts";
-
-/** Accessible, nothing off the side of the screen, and nothing blocked by the security policy. */
-async function check(page: Page) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-    .analyze();
-  expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-}
-
-let problems: string[];
-test.beforeEach(({ page }) => {
-  problems = [];
-  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
-  page.on("pageerror", (e) => problems.push(e.message));
-});
-test.afterEach(() => expect(problems).toEqual([]));
+import { check, expect, forgive, problems, test } from "./check.ts";
 
 /** Both screen sizes share one Palouse, so they add different repos. */
 const REPO = {
@@ -101,8 +84,10 @@ test("scan an app and follow a finding", async ({ page }, info) => {
   await expect(page.getByText("Needs review")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Scan again" })).toBeEnabled();
   await expect(page.getByText(/Open findings: /)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^May affect the live app/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Build and test only/ })).toBeVisible();
   await page.getByText(/marked 0.3.5 has 6 known flaws/).click();
-  await expect(page.getByText(/^Update to /)).toBeVisible();
+  await expect(page.getByText(/^Update to marked/)).toBeVisible();
   await check(page);
   await shot("scanned");
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -111,7 +96,8 @@ test("scan an app and follow a finding", async ({ page }, info) => {
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   writeFileSync(`test-results/${info.project.name}-fix-prompt.txt`, copied);
   expect(copied).toContain("src/Notes.tsx:5");
-  expect(copied).toContain("marked 0.3.5");
+  expect(copied.indexOf("marked 0.3.5")).toBeGreaterThan(0);
+  expect(copied.indexOf("minimist 1.2.0")).toBeGreaterThan(copied.indexOf("marked 0.3.5"));
 
   await page.getByRole("button", { name: /^Notifications, \d+ unread/ }).click();
   const news = page.getByRole("dialog", { name: "Notifications" });
@@ -169,7 +155,7 @@ test("combine a system that was entered twice", async ({ page }, info) => {
   await expect(page.getByRole("alert")).toContainText("already a system");
   await check(page);
   // The browser logs the refusal itself.
-  problems = problems.filter((p) => !p.includes("409"));
+  forgive("409");
   await page.getByRole("button", { name: "Combine them" }).click();
   await expect(page.getByRole("heading", { name: wrong })).toBeHidden();
   await expect(page.getByRole("heading", { name: right, exact: true })).toBeVisible();
@@ -297,7 +283,14 @@ test("change the organization, and read how data is looked after", async ({ page
 
 test("move between organizations", async ({ page }, info) => {
   // Stands in for a second organization, because first-run setup makes one.
-  const second = { id: "00000000-0000-4000-8000-000000000002", name: "Ridgeline Labs", slug: "labs", role: "member" };
+  const second = {
+    id: "00000000-0000-4000-8000-000000000002",
+    name: "Ridgeline Labs",
+    slug: "labs",
+    role: "member",
+    requireTwoStep: true,
+    onboarded: true,
+  };
   await page.route("**/api/v1/me", async (route) => {
     const res = await route.fetch();
     const me = await res.json();
@@ -384,5 +377,5 @@ test("a page left open asks for a code before inviting someone", async ({ page }
   await expect(page.getByLabel("Invitation link")).toBeVisible();
   await expect(dialog).toBeHidden();
   // The browser logs the refusal itself.
-  problems = problems.filter((p) => !p.includes("403"));
+  forgive("403");
 });

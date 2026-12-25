@@ -23,6 +23,7 @@ export function Members() {
   return (
     <>
       <PageHeader title="Members" sub={`${plural(members.length, "person", "people")} can sign in to ${org.name}.`} />
+      {isAdmin && <Requests />}
       {isAdmin && <Invite />}
       {change.error && <Alert>{change.error.message}</Alert>}
       <ul className="card" aria-label="Members">
@@ -136,6 +137,58 @@ function MemberActions({
   );
 }
 
+/** People with an address at the company who asked to join. Letting them in sends an ordinary invitation. */
+function Requests() {
+  const { data: invitations = [] } = useQuery(queries.invitations);
+  const asked = invitations.filter((i) => i.requested);
+  const answer = useMutation({
+    mutationFn: async ({ id, email, accept }: { id: string; email: string; accept: boolean }) =>
+      accept ? api.invite(email, "member") : void (await api.revokeInvitation(id)),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["invitations"] }),
+  });
+  if (!asked.length && !answer.data && !answer.error) return null;
+  return (
+    <section className="card flex flex-col gap-3 p-5" aria-labelledby="requests">
+      <h2 id="requests">Asking to join</h2>
+      {answer.error && <Alert>{answer.error.message}</Alert>}
+      {answer.data && (
+        <p role="status" className="[overflow-wrap:anywhere]">
+          {answer.data.sent
+            ? `We emailed ${answer.data.invitation.email} a link. They join as a member when they open it.`
+            : `The email didn't go out. Send ${answer.data.invitation.email} this link yourself: ${answer.data.link}`}
+        </p>
+      )}
+      <ul>
+        {asked.map(({ id, email }) => (
+          <li key={id} className="flex flex-wrap items-center gap-3 border-t border-(--line) py-3 last:pb-0">
+            <div className="min-w-0 flex-[1_1_200px] [overflow-wrap:anywhere]">{email}</div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn btn-primary"
+                aria-label={`Let ${email} in`}
+                disabled={answer.isPending}
+                onClick={() => answer.mutate({ id, email, accept: true })}
+              >
+                Let them in
+              </button>
+              <button
+                type="button"
+                className="btn"
+                aria-label={`Turn down ${email}`}
+                disabled={answer.isPending}
+                onClick={() => answer.mutate({ id, email, accept: false })}
+              >
+                Turn down
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Invite() {
   const { data: invitations = [] } = useQuery(queries.invitations);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["invitations"] });
@@ -177,27 +230,29 @@ function Invite() {
           />
         </div>
       )}
-      {invitations.length > 0 && (
+      {invitations.some((i) => !i.requested) && (
         <ul aria-label="Waiting to join">
-          {invitations.map((i) => (
-            <li key={i.id} className="flex flex-wrap items-center gap-3 border-t border-(--line) py-3 last:pb-0">
-              <div className="min-w-0 flex-[1_1_200px]">
-                <div className="[overflow-wrap:anywhere]">{i.email}</div>
-                <div className="small muted">
-                  {ROLE_LABEL[i.role]}. Expires {formatDay(i.expiresAt)}
+          {invitations
+            .filter((i) => !i.requested)
+            .map((i) => (
+              <li key={i.id} className="flex flex-wrap items-center gap-3 border-t border-(--line) py-3 last:pb-0">
+                <div className="min-w-0 flex-[1_1_200px]">
+                  <div className="[overflow-wrap:anywhere]">{i.email}</div>
+                  <div className="small muted">
+                    {ROLE_LABEL[i.role]}. Expires {formatDay(i.expiresAt)}
+                  </div>
                 </div>
-              </div>
-              <button
-                type="button"
-                className="btn"
-                aria-label={`Cancel the invitation for ${i.email}`}
-                disabled={revoke.isPending}
-                onClick={() => revoke.mutate(i.id)}
-              >
-                Cancel
-              </button>
-            </li>
-          ))}
+                <button
+                  type="button"
+                  className="btn"
+                  aria-label={`Cancel the invitation for ${i.email}`}
+                  disabled={revoke.isPending}
+                  onClick={() => revoke.mutate(i.id)}
+                >
+                  Cancel
+                </button>
+              </li>
+            ))}
         </ul>
       )}
     </section>
