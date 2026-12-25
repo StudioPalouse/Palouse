@@ -6,10 +6,10 @@ Everything is in the Fly.io organization `palouse`, region `sjc`.
 | -------- | -------------------------------------- | ---------------------------------- |
 | Address  | https://test.palouse.ai                | https://app.palouse.ai             |
 | App      | `palouse-test`, stops when idle        | `palouse-prod`, stops when idle    |
-| Database | `palouse-test-db`, private, 1GB volume | `palouse-prod-db`, not created yet |
-| Release  | `palouse-test-release`, no address     | `palouse-prod-release`, not created yet |
+| Database | `palouse-test-db`, private, 1GB volume | `palouse-prod-db`, private, 1GB volume |
+| Release  | `palouse-test-release`, no address     | `palouse-prod-release`, no address |
 
-Production has its address and certificate reserved but isn't deployed. Backups are manual for now, to keep costs down. See [Backups](#backups).
+Backups are manual for now, to keep costs down. See [Backups](#backups).
 
 ## DNS
 
@@ -35,7 +35,8 @@ Check with `fly certs check test.palouse.ai -a palouse-test`.
 | App | `PALOUSE_SCAN_TOKEN` | Manages the scan app and nothing else. `scripts/scan-app.sh` sets it |
 | App, release | `RESEND_API_KEY` | A key for this environment only, limited to sending from `palouse.ai`. The server won't start without it |
 | App      | `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | Reads private repos. See [GitHub](#github). Without them, only public repos work |
-| Release | `PALOUSE_ORG_NAME`, `PALOUSE_ADMIN_EMAIL` | Used once, to create the organization and invite its first admin |
+| Release, production | `PALOUSE_PRINT_EMAILS` | `true`, so this app needs no mail key. It only sends mail to invite a first admin, and production has open sign-ups instead |
+| Release, closed sign-ups only | `PALOUSE_ORG_NAME`, `PALOUSE_ADMIN_EMAIL` | Used once, to create the organization and invite its first admin |
 
 The server refuses to start if it's given the owner login, either as `DATABASE_URL` or as `MIGRATION_DATABASE_URL`. Only people in the Fly organization can start a release.
 

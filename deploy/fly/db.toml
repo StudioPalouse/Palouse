@@ -4,7 +4,8 @@
 primary_region = "sjc"
 
 [build]
-  image = "postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
+  # postgres:17-alpine, by digest alone because Fly doesn't accept a tag and a digest together.
+  image = "docker.io/library/postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
 
 [env]
   POSTGRES_USER = "palouse"
