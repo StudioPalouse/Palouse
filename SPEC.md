@@ -146,6 +146,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `comment` | app, finding or approval, author, body, mentions, resolved_at |
 | `notification`, `push_subscription` | person, event, channel, read_at. A notification keeps ids and a type, and its words are put together when shown |
 | `ticket_link` | finding, app or approval, provider, external id, URL, external status, synced_at |
+| `staff.action` | What staff changed from the admin portal, for whom and why. Insert-only. The `staff` schema also holds staff accounts, in copies of the sign-in tables |
 | `audit_event` | actor, action, entity, before and after, previous hash, hash |
 | `webhook_endpoint`, `event`, `webhook_delivery` | outbox and delivery log |
 | `api_token` | hash only, scope, expiry |
@@ -369,6 +370,15 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Organization | `PATCH, DELETE /organization`. Turning the AI review on or off needs an admin |
 | Audit | `GET /audit`, `GET /audit/verify` |
 
+### Admin portal
+
+The people at Studio Palouse who run the hosted version look after customers at admin.palouse.ai. Self-hosted installs don't run it.
+
+- It's the same image started as a different server, with a database login of its own. The server that customers reach has no way to see across organizations.
+- Staff accounts are separate from customer accounts. Two-step sign-in is always required, and every change needs a recent sign-in or code.
+- It shows organizations, people, how many apps they have, and whether scans worked. The database refuses it findings, code, and app and repo names.
+- Staff can suspend an organization and open it again, restore a deleted one, release an email domain, reset someone's two-step sign-in, and sign someone out. Each needs a reason, which is kept in the staff log. The customer's activity log says that Palouse Support did it.
+
 ### Events
 
 `app.registered`, `app.updated`, `scan.completed`, `scan.failed`, `finding.opened`, `finding.resolved`, `policy.violated`, `approval.requested`, `approval.decided`, `comment.created`, `design_system.published`, `standard.published`.
@@ -403,6 +413,7 @@ There are deliberately no tools to approve, waive or change policy, standards or
 | One tenant reads another's data | Scoped core services, composite foreign keys, row-level security, a cross-tenant test for every route |
 | URL check used to reach internal services (SSRF) | Address blocking, DNS pinning, redirect rechecks. The checker runs without database credentials |
 | Webhook URL used for SSRF | Same guarded client |
+| The admin portal is used to reach every customer | A separate server, accounts and database login. Two-step sign-in, no access to findings or code, and every change is in the customer's own log |
 | Someone connects a GitHub account that isn't theirs | Signed state tied to the person who started, and an ownership check with GitHub |
 | A repository written to mislead or slow the reader | Size and count limits, hidden characters removed, results are suggestions a person confirms |
 | Stolen Git credentials | GitHub App tokens are short-lived and minted per job. Stored secrets are encrypted with a key held outside the database |

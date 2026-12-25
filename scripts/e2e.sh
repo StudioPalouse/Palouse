@@ -16,7 +16,7 @@ cleanup
 
 compose build --quiet migrate
 compose up -d
-for _ in $(seq 60); do curl -fsS "$PALOUSE_BASE_URL/healthz" >/dev/null 2>&1 && break; sleep 0.5; done
+for _ in $(seq 60); do curl -fsS "$PALOUSE_BASE_URL/healthz" http://localhost:3203/healthz >/dev/null 2>&1 && break; sleep 0.5; done
 PALOUSE_INVITE_URL=$(compose logs --no-log-prefix migrate | grep -oE 'http://\S+/invite#\S+' | tail -1)
 export PALOUSE_INVITE_URL
-pnpm --filter @palouse/web e2e "$@" || { compose logs --tail 50 server; exit 1; }
+pnpm --filter @palouse/web e2e "$@" || { compose logs --tail 50 server admin; exit 1; }

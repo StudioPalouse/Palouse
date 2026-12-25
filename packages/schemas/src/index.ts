@@ -173,6 +173,20 @@ export const completeSignUpInput = signUpTokenInput.extend({
   password: acceptInvitationInput.shape.password,
 });
 
+// The admin portal, for the people at Studio Palouse who run the hosted version.
+/** Kept in our own log, not shown to the customer. */
+const reason = z.string().trim().min(1, "Say why").max(500, "Use 500 characters or fewer");
+export const customerChange = z.strictObject({
+  change: z.enum(["suspend", "resume", "restore", "release_domain"]),
+  reason,
+});
+export type CustomerChange = z.infer<typeof customerChange>;
+export const memberChange = z.strictObject({ change: z.enum(["reset_two_step", "sign_out"]), reason });
+export type MemberChange = z.infer<typeof memberChange>;
+export const customersQuery = z.strictObject({ q: z.string().trim().max(200).default("") });
+export const addStaffInput = z.strictObject({ name, email });
+export type AddStaffInput = z.infer<typeof addStaffInput>;
+
 export const findingsQuery = z.strictObject({
   appId: z.uuid().optional(),
   state: z.enum(["open", "ruled_out", "resolved"]).default("open"),
@@ -460,6 +474,8 @@ export type Me = {
     twoStepSkipUntil: string | null;
   };
   organizations: Organization[];
+  /** Names of organizations they're in that Studio Palouse has closed for now. */
+  suspended: string[];
   /** Whether whoever runs this Palouse has set the AI review up. */
   aiReviewAvailable: boolean;
 };
@@ -481,3 +497,72 @@ export type AuditEvent = {
   after: Record<string, unknown> | null;
 };
 export type AuditCheck = { ok: true; count: number } | { ok: false; brokenAt: number };
+
+export type Customer = {
+  id: string;
+  name: string;
+  /** Whoever has an address there can ask to join. Empty when nobody signed up with a work email. */
+  domain: string | null;
+  state: "active" | "suspended" | "deleted";
+  createdAt: string;
+  people: number;
+  apps: number;
+  /** In the last 30 days. */
+  scans: number;
+  failedScans: number;
+  /** By any of its people. Someone in two organizations counts for both. */
+  lastSignInAt: string | null;
+};
+export type CustomerList = {
+  /** The newest ones that match. `matching` says how many there are in all. */
+  customers: Customer[];
+  matching: number;
+  totals: {
+    active: number;
+    suspended: number;
+    /** Signed up in the last 30 days. */
+    recent: number;
+    people: number;
+    /** In the last 7 days. */
+    scans: number;
+    failedScans: number;
+    waiting: number;
+    waitingSince: string | null;
+  };
+};
+export type CustomerDetail = Customer & {
+  slug: string;
+  requireTwoStep: boolean;
+  onboarded: boolean;
+  suspendedAt: string | null;
+  deletedAt: string | null;
+  erasedOn: string | null;
+  members: {
+    id: string;
+    name: string;
+    email: string;
+    role: Role;
+    twoStep: boolean;
+    joinedAt: string;
+    lastSignInAt: string | null;
+  }[];
+  recentScans: {
+    id: string;
+    status: ScanStatus;
+    error: string | null;
+    createdAt: string;
+    startedAt: string | null;
+    finishedAt: string | null;
+  }[];
+  actions: StaffAction[];
+};
+export type StaffAction = {
+  id: string;
+  at: string;
+  staffName: string;
+  action: string;
+  organizationId: string | null;
+  target: string;
+  reason: string;
+};
+export type StaffMember = { id: string; name: string; email: string; twoStep: boolean; isYou: boolean };

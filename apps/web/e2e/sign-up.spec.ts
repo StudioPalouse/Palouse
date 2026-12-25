@@ -1,18 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { totp } from "../../server/test/totp.ts";
 import { check, expect, test } from "./check.ts";
-
-/** There's no mail server here, so the server prints its emails. This finds the link in the last one to an address. */
-function emailedLink(to: string) {
-  const { stdout } = spawnSync("docker", ["logs", "palouse-e2e-server-1"], { encoding: "utf8" });
-  return (
-    stdout
-      .split("[mail]")
-      .filter((mail) => mail.includes(`To: ${to}`))
-      .at(-1)
-      ?.match(/http:\/\/\S+#\S+/)?.[0] ?? ""
-  );
-}
+import { emailedLink } from "./mail.ts";
 
 test("sign up a company, let a colleague in, and delete it", async ({ browser }, info) => {
   const size = info.project.name;

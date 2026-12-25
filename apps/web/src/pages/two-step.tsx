@@ -246,7 +246,7 @@ export function SetUpTwoStep() {
   if (me.data?.user.twoStep) {
     return (
       <Door title="Two-step sign-in is on">
-        <Link to="/">Go to apps</Link>
+        <Link to="/">Open Palouse</Link>
       </Door>
     );
   }
@@ -369,10 +369,8 @@ function SetupCode({ onDone }: { onDone: () => void }) {
 }
 
 /** On the account page. */
-export function TwoStep() {
-  const { user, organizations } = useMe();
+export function TwoStep({ user, required }: { user: Me["user"]; required: boolean }) {
   const navigate = useNavigate();
-  const required = organizations.some((o) => needsTwoStep(o));
   const [doing, setDoing] = useState<"codes" | "off" | null>(null);
   const [codes, setCodes] = useState<string[]>();
   const cancel = (

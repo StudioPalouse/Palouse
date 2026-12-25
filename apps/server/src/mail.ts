@@ -105,6 +105,16 @@ export const twoStepOnEmail = (opts: { to: string; baseUrl: string }) =>
     outro: "If this wasn't you, tell your admin now. They can remove the other phone.",
   });
 
+/** No password link here: asking for one shows that they can read this mailbox when they use it. */
+export const staffAddedEmail = (opts: { to: string; by: string; baseUrl: string }) =>
+  actionEmail({
+    to: opts.to,
+    subject: "You have access to Palouse Admin",
+    intro: `${opts.by} gave you access to Palouse Admin, where Studio Palouse looks after customers. Ask for a password link with this address, then set up two-step sign-in.`,
+    action: "Get a password link",
+    url: `${opts.baseUrl}/forgot-password`,
+  });
+
 /** To every admin, with no button: there's nothing left to open. */
 export function organizationDeletedEmail(opts: { to: string; by: string; name: string; erasedOn: Date }): Mail {
   const day = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(opts.erasedOn);

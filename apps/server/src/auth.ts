@@ -9,7 +9,7 @@ import { twoFactor } from "better-auth/plugins";
 import { eq } from "drizzle-orm";
 import type { config as Config } from "./config.ts";
 import { describeError, logError } from "./log.ts";
-import { actionEmail, sendMail } from "./mail.ts";
+import { actionEmail, type MailConfig, sendMail } from "./mail.ts";
 
 /** Set by the server on every request, replacing anything the visitor sent. */
 export const CLIENT_IP_HEADER = "x-palouse-client-ip";
@@ -18,7 +18,12 @@ export const CLIENT_IP_HEADER = "x-palouse-client-ip";
  * Sign-in only. Organizations, roles and invitations live in packages/core, so
  * that every change to them is checked and written to the audit log there.
  */
-export function createAuth(db: Db, config: typeof Config) {
+export function createAuth(
+  db: Db,
+  config: Pick<typeof Config, "baseUrl" | "authSecret" | "origins" | "rateLimit" | keyof MailConfig>,
+  /** The admin portal has its own name, its own cookies and shorter sessions. */
+  { name = "Palouse", cookiePrefix = "better-auth", hours = 7 * 24 } = {},
+) {
   return betterAuth({
     baseURL: config.baseUrl,
     basePath: "/api/auth",
@@ -36,8 +41,8 @@ export function createAuth(db: Db, config: typeof Config) {
         if (!(await withinLimit(db, `reset:${user.id}`, { max: 3, minutes: 60 }))) return;
         const mail = actionEmail({
           to: user.email,
-          subject: "Reset your Palouse password",
-          intro: "Someone asked to reset the password for your Palouse account. The link works for one hour.",
+          subject: `Reset your ${name} password`,
+          intro: `Someone asked to reset the password for your ${name} account. The link works for one hour.`,
           action: "Choose a new password",
           url: `${config.baseUrl}/reset-password#${token}`,
         });
@@ -45,8 +50,8 @@ export function createAuth(db: Db, config: typeof Config) {
         void sendMail(mail, config).catch((error) => logError("mail", error));
       },
     },
-    // Signed in for a week at most, even if used every day.
-    session: { expiresIn: 7 * 86_400, disableSessionRefresh: true },
+    // Signed in for a week at most by default, even if used every day.
+    session: { expiresIn: hours * 3_600, disableSessionRefresh: true },
     // So that reading the database isn't enough to use a reset link.
     verification: { storeIdentifier: "hashed" },
     // Per address. An office often shares one, so leave room for several people at once.
@@ -61,8 +66,8 @@ export function createAuth(db: Db, config: typeof Config) {
       },
     },
     // Codes from an authenticator app, and one-time backup codes. After 10 wrong ones the account waits 15 minutes.
-    plugins: [twoFactor({ issuer: "Palouse" })],
-    advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
+    plugins: [twoFactor({ issuer: name })],
+    advanced: { cookiePrefix, ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
     telemetry: { enabled: false },
     logger: {
       level: "error",
@@ -97,7 +102,7 @@ export async function createAccount(auth: Auth, input: { email: string; name: st
  * which people have just typed when they sign up. Nothing changes until they enter a code from their phone.
  * Gives back null when it's already on, so an open session can't swap someone's phone for another.
  */
-export async function startTwoStep(auth: Auth, db: Db, user: { id: string; email: string }) {
+export async function startTwoStep(auth: Auth, db: Db, user: { id: string; email: string }, issuer = "Palouse") {
   const { secretConfig: key } = await auth.$context;
   const secret = generateRandomString(32);
   const backupCodes = Array.from({ length: 10 }, () => {
@@ -118,5 +123,5 @@ export async function startTwoStep(auth: Auth, db: Db, user: { id: string; email
       setWhere: eq(schema.twoFactor.verified, false),
     })
     .returning({ id: schema.twoFactor.id });
-  return row ? { uri: createOTP(secret, { digits: 6, period: 30 }).url("Palouse", user.email), backupCodes } : null;
+  return row ? { uri: createOTP(secret, { digits: 6, period: 30 }).url(issuer, user.email), backupCodes } : null;
 }

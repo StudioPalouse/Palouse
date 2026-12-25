@@ -3,12 +3,12 @@ import { bootstrap } from "./bootstrap.ts";
 import { invitationEmail, invitationUrl, mailConfig, sendMail } from "./mail.ts";
 
 const env = process.env;
-const { MIGRATION_DATABASE_URL, DATABASE_URL } = env;
+const { MIGRATION_DATABASE_URL, DATABASE_URL, STAFF_DATABASE_URL } = env;
 if (!MIGRATION_DATABASE_URL || !DATABASE_URL) throw new Error("Set MIGRATION_DATABASE_URL and DATABASE_URL");
 // Checked first, so a missing key stops here and not after an invitation was made.
 const mail = mailConfig(env);
 
-await migrate(MIGRATION_DATABASE_URL, DATABASE_URL);
+await migrate(MIGRATION_DATABASE_URL, DATABASE_URL, STAFF_DATABASE_URL || undefined);
 console.log("Database is up to date");
 
 if (env.PALOUSE_ADMIN_EMAIL) {

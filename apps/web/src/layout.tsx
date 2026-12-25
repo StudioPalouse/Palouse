@@ -1,7 +1,7 @@
 import { Horizon, Icon, type IconName } from "@palouse/ui";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, Outlet, useLocation } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { currentOrg, queries } from "./api.ts";
 import { Bell } from "./pages/notifications.tsx";
 import { SwitchOrganization } from "./pages/organization.tsx";
@@ -143,8 +143,12 @@ export function PageHeader({
   );
 }
 
+/** The name beside the logo. The admin portal has its own, so nobody mistakes one for the other. */
+export const Brand = createContext("Palouse");
+
 /** The pages outside the app: signing in and up, invitations and passwords. */
 export function Door({ title, wide, children }: { title: string; wide?: boolean; children: ReactNode }) {
+  const brand = useContext(Brand);
   return (
     <>
       <Horizon />
@@ -153,7 +157,7 @@ export function Door({ title, wide, children }: { title: string; wide?: boolean;
       >
         <div className="flex items-center gap-2.5 px-1 text-[19px] font-semibold tracking-tight">
           <img src="/icon.svg" alt="" width="34" height="34" />
-          Palouse
+          {brand}
         </div>
         <div className="card flex flex-col gap-4 p-6">
           <h1>{title}</h1>

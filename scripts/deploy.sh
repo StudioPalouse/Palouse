@@ -59,3 +59,8 @@ if [ "$code" != 0 ]; then
 fi
 fly machine destroy "$id" -a "$release" --force
 fly deploy . -c "$config" --image "$image" --ha=false ${scans[@]+"${scans[@]}"}
+
+# The admin portal, once scripts/admin-app.sh has set it up. It runs the same image.
+if [ "$1" = prod ] && has palouse-prod-admin RESEND_API_KEY 2>/dev/null; then
+  fly deploy . -c deploy/fly/admin.toml --image "$image" --ha=false
+fi

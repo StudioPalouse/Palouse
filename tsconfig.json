@@ -16,5 +16,5 @@
     "types": ["node"]
   },
   "include": ["apps", "evals", "packages", "scripts", "scanner", "vitest.config.ts"],
-  "exclude": ["**/dist", "**/node_modules", "fixtures", "evals/review/cases"]
+  "exclude": ["**/dist", "**/dist-admin", "**/node_modules", "fixtures", "evals/review/cases"]
 }

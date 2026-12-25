@@ -36,6 +36,8 @@ COPY packages/sarif/src packages/sarif/src
 COPY packages/schemas/src packages/schemas/src
 COPY design/tokens.json design/tokens.json
 COPY --from=build /app/apps/web/dist apps/web/dist
+# Only the admin portal serves this. See deploy/fly/admin.toml.
+COPY --from=build /app/apps/web/dist-admin apps/web/dist-admin
 # Shared with the scanner container when self-hosted.
 RUN mkdir -p /jobs/in /jobs/out && chown -R node:node /jobs
 USER node

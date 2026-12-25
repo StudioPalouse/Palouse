@@ -30,7 +30,7 @@ On a server that has never run Palouse, clone the repo, put your `.env` in the f
 
 ```bash
 docker compose up -d --wait db
-docker compose exec db psql -U palouse palouse -c 'create role palouse_app'
+docker compose exec db psql -U palouse palouse -c 'create role palouse_app; create role palouse_staff'
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -qU palouse palouse < palouse-backup.sql
 docker compose up -d
 ```

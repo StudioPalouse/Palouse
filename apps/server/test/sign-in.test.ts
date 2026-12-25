@@ -127,8 +127,8 @@ describe("password reset", () => {
 
 describe("startup", () => {
   it("refuses the database owner's login", async () => {
-    await expect(assertRestrictedRole(ownerDb)).rejects.toThrow(/restricted/);
-    await expect(assertRestrictedRole(db)).resolves.toBeUndefined();
+    await expect(assertRestrictedRole(ownerDb, "palouse_app")).rejects.toThrow(/restricted/);
+    await expect(assertRestrictedRole(db, "palouse_app")).resolves.toBeUndefined();
   });
 
   it("doesn't invite a new admin once anyone has an account", async () => {

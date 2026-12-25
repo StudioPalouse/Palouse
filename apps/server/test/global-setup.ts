@@ -13,8 +13,12 @@ export default async function setup() {
   const appUrl = new URL(ownerUrl);
   appUrl.username = "palouse_app";
   appUrl.password = "palouse_app";
-  await migrate(ownerUrl.href, appUrl.href);
+  const staffUrl = new URL(ownerUrl);
+  staffUrl.username = "palouse_staff";
+  staffUrl.password = "palouse_staff";
+  await migrate(ownerUrl.href, appUrl.href, staffUrl.href);
   process.env.DATABASE_URL = appUrl.href;
+  process.env.TEST_STAFF_URL = staffUrl.href;
   process.env.TEST_OWNER_URL = ownerUrl.href;
   return async () => {
     await admin.unsafe(`drop database ${name} with (force)`);

@@ -1,5 +1,3 @@
-import type { HttpBindings } from "@hono/node-server";
-import { serveStatic } from "@hono/node-server/serve-static";
 import * as core from "@palouse/core";
 import type { Db } from "@palouse/db";
 import { detect, type GitHub, GitHubError, mainAuthor, parseRepo } from "@palouse/ingest";
@@ -26,17 +24,25 @@ import {
   updateOrganizationInput,
   updateSystemInput,
 } from "@palouse/schemas";
-import { sql } from "drizzle-orm";
 import { Hono, type Context as HonoContext } from "hono";
-import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
-import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import { type Auth, createAccount, startTwoStep } from "./auth.ts";
 import { CONFIRM, handleAuth } from "./auth-routes.ts";
 import type { config as Config } from "./config.ts";
 import { openState, sealState } from "./github-state.ts";
+import {
+  answerErrors,
+  baseServer,
+  body,
+  clientIpFrom,
+  fail,
+  fromOurPages,
+  idParam,
+  SignInStep,
+  serveWeb,
+} from "./http.ts";
 import { atMost, oneAtATime, worthRecording } from "./limits.ts";
 import { logError } from "./log.ts";
 import { invitationEmail, invitationUrl, organizationDeletedEmail, sendMail, twoStepOffEmail } from "./mail.ts";
@@ -46,31 +52,8 @@ type User = core.Context["user"];
 type SignedIn = { user: User; sessionId: string; twoStep: boolean };
 type Env = { Variables: { user: User; signedIn: SignedIn; ctx: core.Context } };
 
-/** The person has to do something about their sign-in first. The web app reads the code and helps them do it. */
-class SignInStep extends Error {
-  readonly body: { error: string; code: string };
-  constructor(body: { error: string; code: string }) {
-    super(body.error);
-    this.body = body;
-  }
-}
 const TWO_STEP = { error: "Set up two-step sign-in first. You need it in this organization.", code: "two_step" };
 const TWO_STEP_FOR_THIS = { error: "Set up two-step sign-in before you change who can get in", code: "two_step" };
-
-const fail = (status: 400 | 401 | 403 | 404 | 409 | 415, message: string) => new HTTPException(status, { message });
-
-async function body<S extends z.ZodType>(c: HonoContext, schema: S): Promise<z.output<S>> {
-  if (!c.req.header("content-type")?.startsWith("application/json")) throw fail(415, "Send JSON");
-  const json = await c.req.json().catch(() => {
-    throw fail(400, "That isn't valid JSON");
-  });
-  return schema.parse(json);
-}
-const idParam = (c: HonoContext) => {
-  const id = z.uuid().safeParse(c.req.param("id"));
-  if (!id.success) throw fail(404, "Not found");
-  return id.data;
-};
 
 export function createServer(deps: {
   db: Db;
@@ -82,43 +65,8 @@ export function createServer(deps: {
   onScan?: () => void;
 }) {
   const { db, auth, config, github } = deps;
-  /** From the trusted proxy if there is one, otherwise from the connection itself. */
-  const clientIp = (c: HonoContext) =>
-    config.clientIpHeader
-      ? c.req.header(config.clientIpHeader)
-      : (c.env as Partial<HttpBindings> | undefined)?.incoming?.socket.remoteAddress;
-  const app = new Hono<Env>();
-
-  app.use(
-    secureHeaders({
-      contentSecurityPolicy: {
-        defaultSrc: ["'none'"],
-        scriptSrc: ["'self'"],
-        styleSrc: ["'self'"],
-        fontSrc: ["'self'"],
-        imgSrc: ["'self'", "data:"],
-        connectSrc: ["'self'"],
-        manifestSrc: ["'self'"],
-        baseUri: ["'none'"],
-        formAction: ["'self'"],
-        frameAncestors: ["'none'"],
-      },
-      referrerPolicy: "no-referrer",
-      // Only when served over https, so a self-hosted install on plain http keeps working.
-      strictTransportSecurity: config.baseUrl.startsWith("https:") ? "max-age=31536000" : false,
-    }),
-  );
-
-  app.get("/healthz", async (c) => {
-    await db.execute(sql`select 1`);
-    return c.json({ ok: true });
-  });
-
-  app.use("/api/*", bodyLimit({ maxSize: 256 * 1024 }));
-  app.use("/api/*", async (c, next) => {
-    await next();
-    c.header("cache-control", "no-store");
-  });
+  const clientIp = clientIpFrom(config);
+  const app = baseServer<Env>(db, config);
   const worthSaving = worthRecording();
   const withinReach = atMost(60);
   app.all("/api/auth/*", (c) => handleAuth(c.req.raw, clientIp(c), { db, auth, config, withinReach, worthSaving }));
@@ -128,13 +76,7 @@ export function createServer(deps: {
   // Reading a large repo takes a good part of a small server's memory, so only one is read at a time.
   const reading = oneAtATime(5);
 
-  // Requests that change something must come from our own pages, not another site using the visitor's cookie.
-  api.use(async (c, next) => {
-    if (c.req.method !== "GET" && !config.origins.includes(c.req.header("origin") ?? "")) {
-      throw fail(403, "This request came from another site");
-    }
-    await next();
-  });
+  api.use(fromOurPages(config));
 
   const signedIn = async (c: HonoContext): Promise<SignedIn | null> => {
     const found = await auth.api.getSession({ headers: c.req.raw.headers });
@@ -206,6 +148,7 @@ export function createServer(deps: {
     return c.json({
       user: { ...user, ...(await twoStepOf(c.get("signedIn"))) },
       organizations: await core.listOrganizations(db, user.id),
+      suspended: await core.listSuspended(db, user.id),
       aiReviewAvailable: !!config.review,
     } satisfies Me);
   });
@@ -493,50 +436,17 @@ export function createServer(deps: {
   });
   app.route("/api/v1", api);
 
-  if (deps.webRoot) {
-    const root = deps.webRoot;
-    app.use("/assets/*", async (c, next) => {
-      await next();
-      if (c.res.ok) c.header("cache-control", "public, max-age=31536000, immutable");
-    });
-    app.use("*", serveStatic({ root }));
-    // Anything else that isn't a missing asset is a page, which the web app routes itself.
-    app.get("*", async (c, next) =>
-      c.req.path.startsWith("/assets/") ? c.notFound() : serveStatic({ root, path: "index.html" })(c, next),
-    );
-  }
-
-  app.notFound((c) => c.json({ error: "Not found" }, 404));
-  app.onError((error, c) => {
-    if (error instanceof SignInStep) return c.json(error.body, 403);
-    if (error instanceof core.AppError) {
-      if (error.status === 403) {
-        const refused = {
-          type: "refused",
-          ok: false,
-          userId: (c.get("user") as User | undefined)?.id,
-          ip: clientIp(c),
-          userAgent: c.req.header("user-agent"),
-          detail: `${c.req.method} ${c.req.path}`,
-        } as const;
-        if (worthSaving(refused)) {
-          void core.recordSecurityEvent(db, refused).catch((e) => logError("security-event", e));
-        }
-      }
-      return c.json({ error: error.message }, error.status);
-    }
-    if (error instanceof GitHubError) {
+  if (deps.webRoot) serveWeb(app, deps.webRoot);
+  answerErrors(app, {
+    db,
+    clientIp,
+    worthSaving,
+    known: (error, c) => {
+      if (!(error instanceof GitHubError)) return undefined;
       return error.reason === "not_found"
         ? c.json({ error: error.message, field: "repo" }, 400)
         : c.json({ error: error.message }, error.reason === "removed" ? 409 : 503);
-    }
-    if (error instanceof z.ZodError) {
-      const [first] = error.issues;
-      return c.json({ error: first?.message ?? "Check what you entered", field: first?.path.join(".") }, 400);
-    }
-    if (error instanceof HTTPException) return c.json({ error: error.message || "Request refused" }, error.status);
-    logError(`${c.req.method} ${c.req.path}`, error);
-    return c.json({ error: "Something went wrong on our side. Try again." }, 500);
+    },
   });
   return app;
 }
