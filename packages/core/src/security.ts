@@ -76,6 +76,17 @@ export async function confirmedRecently(db: Db, sessionId: string) {
 }
 export const confirmSession = (db: Db, sessionId: string) =>
   db.update(session).set({ confirmedAt: new Date() }).where(eq(session.id, sessionId));
+/** When the person signed in and last entered a code, which decides whether they're confirmed. */
+export async function confirmationOf(db: Db, sessionId: string) {
+  const [row] = await db
+    .select({ createdAt: session.createdAt, confirmedAt: session.confirmedAt })
+    .from(session)
+    .where(eq(session.id, sessionId));
+  return row;
+}
+/** For a session that replaces another, so that the new one doesn't look like a fresh sign-in. */
+export const keepConfirmation = (db: Db, sessionId: string, times: { createdAt: Date; confirmedAt: Date | null }) =>
+  db.update(session).set(times).where(eq(session.id, sessionId));
 export const endOtherSessions = (db: Db, current: { id: string; userId: string }) =>
   db.delete(session).where(and(eq(session.userId, current.userId), ne(session.id, current.id)));
 

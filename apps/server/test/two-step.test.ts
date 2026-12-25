@@ -248,6 +248,33 @@ describe("a session left open", () => {
     const invited = await admin.call("POST", "/invitations", { email: uniqueEmail(), role: "member" });
     expect(invited.status).toBe(201);
   });
+
+  it("still needs a code after the password is changed", async () => {
+    const admin = await withTwoStep("admin");
+    const change = async (call: typeof admin.call, currentPassword: string, newPassword: string) => {
+      const res = await call("POST", "/api/auth/change-password", { currentPassword, newPassword });
+      expect([res.status, res.body]).toEqual([200, { ok: true }]);
+      return client(cookiesOf(res.headers), org.id);
+    };
+    const invitation = () => ({ email: uniqueEmail(), role: "member" });
+    // A code entered just before still counts.
+    const fresh = await change(admin.call, PASSWORD, "another long password");
+    expect((await fresh("POST", "/invitations", invitation())).status).toBe(201);
+
+    await leaveOpen(admin.email);
+    const stale = await change(fresh, "another long password", PASSWORD);
+    expect((await stale("GET", "/members")).status).toBe(200);
+    for (const [path, body] of [
+      ["/invitations", invitation()],
+      [`${TF}/disable`, { password: PASSWORD }],
+      [`${TF}/generate-backup-codes`, { password: PASSWORD }],
+    ] as const) {
+      const res = await stale("POST", path, body);
+      expect([path, res.status, res.body?.code]).toEqual([path, 403, "confirm"]);
+    }
+    expect((await stale("POST", `${TF}/verify-totp`, { code: totp(admin.uri, 1) })).status).toBe(200);
+    expect((await stale("POST", "/invitations", invitation())).status).toBe(201);
+  });
 });
 
 describe("a lost phone", () => {

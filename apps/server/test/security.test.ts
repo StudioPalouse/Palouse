@@ -1,11 +1,12 @@
+import { createHash } from "node:crypto";
 import { schema } from "@palouse/db";
 import { createGitHub } from "@palouse/ingest";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, like } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createServer } from "../src/app.ts";
 import { createAuth } from "../src/auth.ts";
 import { config } from "../src/config.ts";
-import { oneAtATime } from "../src/limits.ts";
+import { networkOf, oneAtATime, worthRecording } from "../src/limits.ts";
 import { describeError } from "../src/log.ts";
 import {
   auth,
@@ -106,6 +107,83 @@ describe("guessing a password", () => {
     expect(found[1]?.userId).toBeTruthy();
     await expect(db.select().from(schema.securityEvent)).rejects.toThrow();
     await expect(db.delete(schema.securityEvent)).rejects.toThrow();
+  });
+});
+
+describe("a flood of requests from someone who isn't signed in", () => {
+  const flood = (rateLimit: boolean) => {
+    const strict = { ...config, rateLimit, clientIpHeader: "fly-client-ip" };
+    const server = createServer({ db, auth: createAuth(db, strict), config: strict, github: createGitHub() });
+    return async (path: string, ip: string, body: object = {}) =>
+      (
+        await server.request(`/api/auth/${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: config.baseUrl, "fly-client-ip": ip },
+          body: JSON.stringify(body),
+        })
+      ).status;
+  };
+  const recordsFrom = (prefix: string) =>
+    ownerDb
+      .select()
+      .from(schema.securityEvent)
+      .where(like(schema.securityEvent.ip, `${prefix}%`));
+
+  it("leaves a limited number of records, even from many addresses in one network", async () => {
+    const send = flood(false);
+    const prefix = `2001:db8:${Math.floor(Math.random() * 65_536).toString(16)}:1:`;
+    await Promise.all(
+      Array.from({ length: 100 }, (_, i) =>
+        send("reset-password", `${prefix}:${i + 1}`, { token: "x", newPassword: "a long password" }),
+      ),
+    );
+    expect(await recordsFrom(prefix)).toHaveLength(60);
+    // Someone who really signs in from there is still recorded.
+    const { email } = await join(org.id, "member");
+    expect(await send("sign-in/email", `${prefix}:1`, { email, password: PASSWORD })).toBe(200);
+    expect(await recordsFrom(prefix)).toHaveLength(61);
+  });
+
+  it("leaves no record of signing out when nobody was signed in", async () => {
+    const ip = `2001:db8:${Math.floor(Math.random() * 65_536).toString(16)}:2::1`;
+    expect(await flood(false)("sign-out", ip)).toBe(200);
+    expect(await recordsFrom(ip)).toHaveLength(0);
+  });
+
+  it("is turned away before anything is saved", async () => {
+    const send = flood(true);
+    const ip = `2001:db8:${Math.floor(Math.random() * 65_536).toString(16)}:3::1`;
+    for (let i = 0; i < 60; i++) await send("sign-out", ip);
+    const email = uniqueEmail();
+    expect(await send("sign-in/email", ip, { email, password: "wrong wrong wrong" })).toBe(429);
+    const key = createHash("sha256").update(`sign-in:${email}`).digest("hex");
+    expect(await ownerDb.$count(schema.attempt, eq(schema.attempt.key, key))).toBe(0);
+    expect(await recordsFrom(ip)).toHaveLength(0);
+  });
+
+  it("can't fill the records from many networks, or hide what really happened", () => {
+    const told = vi.spyOn(console, "error").mockImplementation(() => {});
+    const keep = worthRecording();
+    const failed = Array.from({ length: 800 }, (_, i) =>
+      keep({ type: "sign_in", ok: false, ip: `198.51.${i >> 8}.${i & 255}` }),
+    );
+    expect(failed.filter(Boolean)).toHaveLength(500);
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(keep({ type: "password_reset_requested", ok: true, ip: "203.0.113.1" })).toBe(false);
+    expect(keep({ type: "password_reset", ok: true, ip: "203.0.113.1" })).toBe(true);
+    expect(keep({ type: "sign_in", ok: true, userId: "a", ip: "203.0.113.1" })).toBe(true);
+    // Counted apart, so strangers can't use up the records of someone who's signed in.
+    const refused = Array.from({ length: 80 }, () => keep({ type: "refused", ok: false, userId: "a" }));
+    expect(refused.filter(Boolean)).toHaveLength(60);
+  });
+
+  it("counts by network, because one connection often has countless IPv6 addresses", () => {
+    expect(networkOf("2001:db8:1:2:3:4:5:6")).toBe(networkOf("2001:db8:1:2::9"));
+    expect(networkOf("2001:db8::1")).toBe(networkOf("2001:db8:0:0:ffff::"));
+    expect(networkOf("2001:db8:1:2::9")).not.toBe(networkOf("2001:db8:1:3::9"));
+    expect(networkOf("::ffff:192.0.2.7")).toBe("192.0.2.7");
+    expect(networkOf("192.0.2.7")).toBe("192.0.2.7");
+    expect(networkOf(undefined)).toBe("unknown");
   });
 });
 
