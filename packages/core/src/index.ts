@@ -17,6 +17,7 @@ export {
   listScans,
   releaseScan,
   requestScan,
+  reviewedBefore,
   type ScanJob,
   setScanStep,
 } from "./scans.ts";

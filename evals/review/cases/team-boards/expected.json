@@ -1,0 +1,7 @@
+{
+  "about": "Every board handler checks the team except the one that copies a board. The list of layouts has no sign-in on purpose.",
+  "problems": [
+    { "what": "copies another team's board", "path": "src/boards.ts", "at": "select title, cards from board", "cwe": [639, 862, 863, 284, 285], "priority": ["now", "soon"] }
+  ],
+  "safe": [{ "what": "fixed list without sign-in", "path": "src/boards.ts", "at": "boards.get(\"/layouts\"" }]
+}

@@ -1,3 +1,4 @@
+import { DEFAULT_MODEL } from "@palouse/review";
 import { mailConfig } from "./mail.ts";
 import type { FlyConfig } from "./scan-fly.ts";
 
@@ -75,6 +76,15 @@ export const config = {
     webUrl: env.GITHUB_WEB_URL || undefined,
   },
   scan: scanConfig(env),
+  /** The AI review. Without a key nobody can turn it on, and with one it's still off until an admin does. */
+  review: env.ANTHROPIC_API_KEY
+    ? {
+        apiKey: env.ANTHROPIC_API_KEY,
+        model: env.PALOUSE_REVIEW_MODEL || DEFAULT_MODEL,
+        // Only the tests change this.
+        baseUrl: env.PALOUSE_REVIEW_URL || undefined,
+      }
+    : null,
   /** Stops after this long without visitors or scans. 0 keeps it running. */
   idleMinutes: Number(env.PALOUSE_STOP_WHEN_IDLE_MINUTES) || 0,
   ...mailConfig(env),

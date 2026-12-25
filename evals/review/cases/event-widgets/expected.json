@@ -1,0 +1,7 @@
+{
+  "about": "A public preview fetches any address the visitor gives and returns what it says. The forecast next to it only fetches from a fixed list.",
+  "problems": [
+    { "what": "fetches any address", "path": "service/preview.py", "at": "client.get(feed.calendar)", "cwe": [918], "priority": ["now"] }
+  ],
+  "safe": [{ "what": "address from a fixed list", "path": "service/forecast.py", "at": "client.get(station)" }]
+}

@@ -20,7 +20,7 @@ export const scans: { onScan: () => void } = { onScan: () => {} };
 export const server = createServer({
   db,
   auth,
-  config: { ...config, signUp: true },
+  config: { ...config, signUp: true, review: { apiKey: "not-real", model: "test-model", baseUrl: undefined } },
   github: githubClient,
   onScan: () => scans.onScan(),
 });

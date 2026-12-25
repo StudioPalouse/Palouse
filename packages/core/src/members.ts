@@ -28,6 +28,7 @@ export function listOrganizations(db: Db, userId: string): Promise<Organization[
         slug: organization.slug,
         role: member.role,
         requireTwoStep: organization.requireTwoStep,
+        aiReview: organization.aiReview,
         onboarded: sql<boolean>`${organization.onboardedAt} is not null`,
       })
       .from(member)

@@ -221,4 +221,15 @@ describe("output that can't be trusted", () => {
     expect(runs.every((r) => !r.complete)).toBe(true);
     expect(notes[0]).toMatch(/too many/);
   });
+
+  it("keeps advice about reliability out of the findings", () => {
+    const hits = [
+      { ruleId: "DS-0026", path: "Dockerfile" },
+      { ruleId: "DS-0026", path: "api/Dockerfile" },
+      { ruleId: "DS-0002", path: "Dockerfile" },
+    ];
+    const { findings, notes } = readScan(scan({ trivy: run(hits) }));
+    expect(findings.map((f) => f.ruleId)).toEqual(["DS-0002"]);
+    expect(notes).toEqual([expect.stringContaining("add a health check (Dockerfile and 1 more)")]);
+  });
 });

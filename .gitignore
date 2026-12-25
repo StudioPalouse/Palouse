@@ -7,6 +7,7 @@ test-results
 playwright-report
 *.log
 .DS_Store
+evals/review/results
 
 # Holds customer data. See docs/self-hosting.md.
 palouse-backup*

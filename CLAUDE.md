@@ -16,6 +16,7 @@ Milestone 1. The spec and designs are approved. No code in `/ee` until its licen
 - **Every change to governed data writes an audit event** in the same transaction.
 - **No MCP tools that approve, waive, or change policy, standards or design systems.**
 - **Closing an outside ticket never resolves a finding or approves a release.**
+- **Code goes to an AI model only when an admin turned the AI review on.** Take known secrets out first. The model gets no tools, and `packages/review` checks what it says.
 - **Text from a repository is untrusted.** Show it as text, cap its size, and never store the value of a setting.
 - **The Security and AI policy pages must stay true.** If a change affects what they say, update `apps/web/src/pages/policies.tsx` in the same pull request.
 - **The systems list belongs to the customer's own tool.** Palouse keeps names and links to apps, not vendor or contract details.
@@ -27,6 +28,7 @@ Milestone 1. The spec and designs are approved. No code in `/ee` until its licen
 - `pnpm dev`: database, server and web app at http://localhost:3101
 - `pnpm lint`, `pnpm typecheck`, `pnpm test` (needs `pnpm db:up`)
 - `pnpm e2e`: builds the real container and tests it on desktop and phone sizes
+- `node evals/review/run.ts`: measures the AI review. Costs money. See `evals/review/README.md`
 - `pnpm db:generate`: new migration after changing `packages/db/src/schema.ts`. A new tenant table also needs row-level security and grants, as in `0001_row_level_security.sql`
 - `pnpm tokens`: rebuild CSS after changing `design/tokens.json`
 

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join as path } from "node:path";
 import { claimScan, finishScan } from "@palouse/core";
 import { schema } from "@palouse/db";
+import { type Ask, ReviewError } from "@palouse/review";
 import { readScan, TOOLS } from "@palouse/sarif";
 import type { ScanStep } from "@palouse/schemas";
 import { and, eq } from "drizzle-orm";
@@ -63,7 +64,15 @@ const answer = (
 });
 
 let run: Scanner = async () => answer();
-const worker = createWorker({ db, github: githubClient, scanner: (job) => run(job) });
+/** Stands in for the model. */
+let answers: (question: Parameters<Ask>[0]) => unknown = () => {
+  throw new Error("Nobody should ask");
+};
+const reviewer = {
+  model: "test-model",
+  ask: (async (question) => ({ data: answers(question), tokens: { input: 1, output: 1 } })) satisfies Ask,
+};
+const worker = createWorker({ db, github: githubClient, scanner: (job) => run(job), reviewer });
 const gives = (...args: Parameters<typeof answer>) => {
   run = async ({ archive }) => {
     for await (const _ of await archive());
@@ -299,6 +308,155 @@ describe("telling people about a scan", () => {
   });
 });
 
+describe("the AI review", () => {
+  const route = "app.get((req) => {\n  if (!mine(req)) return;\n  send(req.query.html);\n});";
+  const source = { files: [{ path: "src/a.ts", text: route, cut: false }], left: [], leftCount: 0, imports: [] };
+  const profile = { exposure: "public", signIn: null, secrets: [], canChange: ["Orders"], hosting: null };
+  const problem = {
+    existing: null,
+    title: "Another person's order",
+    cwe: 639,
+    path: "src/a.ts",
+    line: 3,
+    severity: "high",
+    priority: "now",
+    priorityReason: "Anyone who signs in can do it",
+    who: "Anyone who signs in",
+    needs: "An order number",
+    gets: "Someone else's address",
+    trace: [{ path: "src/a.ts", line: 3, note: "The number comes from the address" }],
+    fix: "Check who owns it",
+    test: "Ask for someone else's order and expect 404",
+  };
+  const verdict = {
+    verdict: "stands",
+    reason: "Nothing stops it",
+    proof: null,
+    solid: true,
+    severity: "high",
+    priority: "now",
+    priorityReason: "Anyone who signs in can do it",
+  };
+  let organization: string;
+  let boss: Client;
+  let asked: Parameters<Ask>[0][] = [];
+  /** What the model finds, and what it says about each claim. */
+  const says = (problems: object[], verdicts: object[]) => {
+    asked = [];
+    answers = (question) => {
+      asked.push(question);
+      if (question.task.includes("The claims.")) return { verdicts };
+      return { profile, inputs: [], problems, packages: [], advice: [], knownRisks: [], notCovered: ["Payments"] };
+    };
+  };
+  const withSource = (...args: Parameters<typeof answer>) => {
+    run = async ({ archive, review }) => {
+      for await (const _ of await archive());
+      return { ...answer(...args), ...(review ? { source } : {}) };
+    };
+  };
+  const scanned = async (id: string) => {
+    const { body } = await boss("POST", `/apps/${id}/scans`);
+    await worker.idle();
+    return (await boss("GET", `/scans/${body.id}`)).body;
+  };
+  const listed = async (id: string, state = "open") =>
+    (await boss("GET", `/findings?appId=${id}&state=${state}`)).body.findings;
+  beforeAll(async () => {
+    organization = (await newOrganization("Reviewed")).id;
+    boss = (await join(organization, "admin")).call;
+  });
+
+  it("sends nothing until an admin turns it on, and records that they did", async () => {
+    const id = await addApp(boss);
+    withSource();
+    // The stand-in throws if anyone asks it something.
+    expect(await scanned(id)).toMatchObject({ status: "done", review: null });
+    const someone = (await join(organization, "reviewer")).call;
+    expect((await someone("PATCH", "/organization", { aiReview: true })).status).toBe(403);
+    expect((await boss("PATCH", "/organization", { aiReview: true })).status).toBe(204);
+    const { body } = await boss("GET", "/me");
+    expect(body).toMatchObject({ aiReviewAvailable: true, organizations: [{ aiReview: true }] });
+    const log = (await boss("GET", "/audit")).body;
+    expect(log[0]).toMatchObject({ action: "organization.ai_review_changed", after: { aiReview: true } });
+  });
+
+  it("adds its findings, puts them in the fix prompt, and keeps them until they're fixed", async () => {
+    const id = await addApp(boss);
+    withSource();
+    says([problem], [{ id: "n1", ...verdict }]);
+    const done = await scanned(id);
+    expect(done).toMatchObject({ status: "done", counts: { high: 1 }, review: { profile, filesRead: 1 } });
+    expect(done.runs).toHaveLength(5);
+    const names = done.review.checks.map((c: { name: string }) => c.name);
+    expect(names).toEqual(["Branch protection", "Secret scanning", "Git history"]);
+    const [found] = await listed(id);
+    expect(found).toMatchObject({ title: problem.title, priority: "now", state: "open" });
+    const { text } = (await boss("GET", `/apps/${id}/fix-prompt`)).body;
+    for (const part of [problem.who, problem.fix, problem.test, "Priority: fix now", "Not covered:", "Payments"]) {
+      expect(text).toContain(part);
+    }
+
+    // The next model doesn't mention it. That isn't the same as fixed.
+    says([], []);
+    await scanned(id);
+    expect(asked[0]?.task).toContain(problem.title);
+    expect(await listed(id)).toHaveLength(1);
+    says(
+      [],
+      [
+        {
+          id: "e1",
+          ...verdict,
+          verdict: "fixed",
+          proof: { path: "src/a.ts", line: 2, code: "if (!mine(req)) return;" },
+        },
+      ],
+    );
+    await scanned(id);
+    expect(await listed(id)).toEqual([]);
+    expect(await listed(id, "resolved")).toHaveLength(1);
+  });
+
+  it("moves a scanner's false alarm out of the way, and brings it back when a review can't say so again", async () => {
+    const id = await addApp(boss);
+    withSource({ opengrep: [{ rule: "html" }] });
+    const proof = { path: "src/a.ts", line: 2, code: "if (!mine(req)) return;" };
+    says([], [{ id: "s1", ...verdict, verdict: "disproved", reason: "It checks first", proof }]);
+    expect((await scanned(id)).counts).toMatchObject({ high: 0, opened: 0 });
+    expect(await listed(id)).toEqual([]);
+    const [out] = await listed(id, "ruled_out");
+    const detail = (await boss("GET", `/findings/${out.id}`)).body;
+    expect(detail.review.ruledOut).toEqual({ path: "src/a.ts", line: 2, reason: "It checks first" });
+    expect(detail.events.map((e: { type: string }) => e.type)).toEqual(["ruled_out"]);
+    expect((await boss("GET", `/apps/${id}/fix-prompt`)).status).toBe(409);
+    const log = (await boss("GET", "/audit")).body;
+    expect(log[0]).toMatchObject({ action: "scan.finished", after: { reviewedBy: "test-model", ruledOut: 1 } });
+
+    answers = () => {
+      throw new ReviewError("The model declined to review this code");
+    };
+    const broken = await scanned(id);
+    expect(broken.status).toBe("failed");
+    expect(broken.error).toContain("AI review didn't finish");
+    expect(broken.runs.find((r: { tool: string }) => r.tool === "review").error).toContain("declined");
+    // What the scanners found is still saved.
+    expect(await listed(id)).toHaveLength(1);
+    expect((await app(id, boss)).status).toBe("scan_failed");
+  });
+
+  it("isn't a way into someone else's organization", async () => {
+    const id = await addApp(boss);
+    withSource();
+    says([problem], [{ id: "n1", ...verdict }]);
+    const done = await scanned(id);
+    const [found] = await listed(id);
+    expect((await admin("GET", `/scans/${done.id}`)).status).toBe(404);
+    expect((await admin("GET", `/findings/${found.id}`)).status).toBe(404);
+    expect((await admin("GET", "/me")).body.organizations[0].aiReview).toBe(false);
+  });
+});
+
 describe("the prompt for a coding agent", () => {
   it("lists what's open, treats it as information, and holds no secret", async () => {
     const id = await addApp(owner);
@@ -518,6 +676,7 @@ const code = async function* () {
 const jobOf = (signal = AbortSignal.timeout(10_000)) => ({
   archive: async () => code(),
   folder: "apps/ünïcode",
+  review: false,
   signal,
   onStep: (_: ScanStep) => {},
 });
@@ -533,7 +692,10 @@ describe("handing code to the self-hosted scanner", () => {
       await expect.poll(taken).toBeTruthy();
       const id = await taken();
       expect(await readFile(path(root, "in", `${id}.tar.gz`), "utf8")).toBe("some code");
-      expect(JSON.parse(await readFile(path(root, "in", `${id}.json`), "utf8"))).toEqual({ folder: jobOf().folder });
+      expect(JSON.parse(await readFile(path(root, "in", `${id}.json`), "utf8"))).toEqual({
+        folder: jobOf().folder,
+        review: false,
+      });
       await rename(path(root, "in", `${id}.json`), path(root, "in", `${id}.taken`));
       await leave(path(root, "out", `${id}.json`));
     };

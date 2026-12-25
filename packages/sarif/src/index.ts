@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { compareVersions, type Package, packageAdvice, type Reach } from "@palouse/schemas";
+import {
+  compareVersions,
+  type FindingReview,
+  type Package,
+  packageAdvice,
+  type Reach,
+  type ScanReview,
+} from "@palouse/schemas";
 import { z } from "zod";
 
 /**
@@ -28,6 +35,7 @@ export type ScanFinding = {
   package: Package | null;
   link: string | null;
   tools: string[];
+  review: FindingReview | null;
 };
 export type ToolRun = {
   tool: string;
@@ -50,21 +58,27 @@ export type ScanReport = {
   /** Files that weren't read, or not completely. Something missing there doesn't mean it's fixed. */
   skipped: string[];
   vulnerabilityDataAt: Date | null;
+  /** The code, for the AI review. */
+  source: Source | null;
+  /** What the AI review said, once it has run. */
+  review: ScanReview | null;
 };
 
 export const TOOLS = ["gitleaks", "opengrep", "trivy", "osv-scanner"] as const;
+/** Good advice about keeping an app running. Nobody can attack an app because it's missing. */
+const NOT_SECURITY: Record<string, string> = { "DS-0026": "add a health check" };
 const MAX_FINDINGS = 3_000;
 const MAX_SKIPPED = 5_000;
 
 // Control characters, except tab and new line, and marks that hide or reorder text.
 const HIDDEN = /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufffe\uffff]/gu;
-const cleanLines = (s: string, max: number) =>
+export const cleanLines = (s: string, max: number) =>
   s
     .slice(0, max * 2)
     .replace(HIDDEN, (c) => (c === "\n" || c === "\t" ? c : ""))
     .toWellFormed()
     .slice(0, max);
-const clean = (s: string, max: number) => cleanLines(s, max).replace(/\s+/g, " ").trim();
+export const clean = (s: string, max: number) => cleanLines(s, max).replace(/\s+/g, " ").trim();
 
 const text = z.object({ text: z.string().default("") }).default({ text: "" });
 const region = z.object({ startLine: z.number().int().positive().optional(), snippet: text.optional() });
@@ -114,6 +128,14 @@ const sarif = z.object({
     )
     .max(20),
 });
+const source = z.object({
+  files: z.array(z.object({ path: z.string().max(1_000), text: z.string(), cut: z.boolean() })).max(20_000),
+  left: z.array(z.string()).max(1_000),
+  leftCount: z.number().int().nonnegative(),
+  imports: z.array(z.object({ name: z.string(), files: z.array(z.string()).max(20).nullable() })).max(5_000),
+});
+/** The code for the AI review, with its secrets taken out in the scanner. It's never stored. */
+export type Source = z.output<typeof source>;
 const output = z.object({
   version: z.literal(1),
   error: z.string().nullable(),
@@ -138,6 +160,8 @@ const output = z.object({
     )
     .max(5_000)
     .default([]),
+  /** Only when it was asked for. */
+  source: source.optional(),
   /** Reported files that aren't part of the running app. Missing from scanners that don't check. */
   notLive: z.array(z.string()).max(10_000).optional(),
   tools: z
@@ -158,7 +182,7 @@ type Rule = z.output<typeof rule>;
 type Result = z.output<typeof result>;
 
 const REDACTED = "[secret removed]";
-const hash = (...parts: string[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+export const hash = (...parts: string[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 const byScore = (score: number): Severity =>
   score >= 9 ? "critical" : score >= 7 ? "high" : score >= 4 ? "medium" : "low";
 const byLevel = (level: string | undefined): Severity =>
@@ -183,7 +207,7 @@ const secretName = (id: string) =>
 const SECRET_ADVICE =
   "Anyone who can see this code can use it. Make a new one, turn this one off, and keep the new one in a secret store. Deleting the line isn't enough, because old versions of the code still have it.";
 
-type Draft = Omit<ScanFinding, "fingerprint"> & { tool: string; key: string[] };
+type Draft = Omit<ScanFinding, "fingerprint" | "review"> & { tool: string; key: string[] };
 
 function place(r: Result) {
   const at = r.locations[0]?.physicalLocation;
@@ -328,6 +352,8 @@ export function readScan(raw: unknown): ScanReport {
     seen: 0,
     skipped: [],
     vulnerabilityDataAt: null,
+    source: null,
+    review: null,
   });
   const parsed = output.safeParse(raw);
   if (!parsed.success) return failed("The scanner's results couldn't be read");
@@ -335,6 +361,7 @@ export function readScan(raw: unknown): ScanReport {
   if (data.error) return failed(clean(data.error, 300));
 
   const drafts: Draft[] = [];
+  const advice = new Map<string, Set<string>>();
   const runs = TOOLS.map((tool): ToolRun => {
     const sent = data.tools.find((t) => t.name === tool);
     if (!sent) return { tool, version: "unknown", ok: false, ms: 0, error: "It didn't run", complete: false };
@@ -349,7 +376,9 @@ export function readScan(raw: unknown): ScanReport {
         const isPackage = tool === "osv-scanner" || (tool === "trivy" && /^Installed Version: /m.test(r.message.text));
         const draft = isPackage ? fromPackage(tool, r, rule) : fromCode(tool, r, rule);
         if (!draft) return { ...run, ok: false, error: "Its results couldn't be read" };
-        drafts.push(draft);
+        const tip = Object.hasOwn(NOT_SECURITY, draft.ruleId) && NOT_SECURITY[draft.ruleId];
+        if (tip) advice.set(tip, (advice.get(tip) ?? new Set()).add(draft.path));
+        else drafts.push(draft);
       }
     }
     return { ...run, ok: true, error: null };
@@ -371,6 +400,11 @@ export function readScan(raw: unknown): ScanReport {
     return d.reach ?? (notLive && /(^|\/)requirements\.txt$/.test(d.path) ? "live" : null);
   };
   const notes = data.notes.map((n) => clean(n, 1_000));
+  for (const [tip, paths] of advice) {
+    const [first, ...more] = paths;
+    const where = more.length ? `${first} and ${more.length} more` : first;
+    notes.push(`To keep the app running, ${tip} (${where}). This isn't a security problem, so it's not in the list.`);
+  }
   // Gitleaks finds the secrets that are taken out of everyone's results. Without it, what the others say about
   // the code could hold one, and wouldn't match what's stored from other scans. So only packages are kept.
   const safe = runs.find((r) => r.tool === "gitleaks")?.ok;
@@ -391,7 +425,12 @@ export function readScan(raw: unknown): ScanReport {
       const nth = seen.get(base) ?? 0;
       seen.set(base, nth + 1);
       // The same line can appear twice in a file. Each copy is its own finding.
-      return { ...d, reach: reachOf({ ...d, tool, key }), fingerprint: nth ? hash(base, String(nth)) : base };
+      return {
+        ...d,
+        review: null,
+        reach: reachOf({ ...d, tool, key }),
+        fingerprint: nth ? hash(base, String(nth)) : base,
+      };
     });
   const findings = all.slice(0, MAX_FINDINGS);
   if (all.length > findings.length || runs.some((r) => r.ok && !r.complete)) {
@@ -407,5 +446,7 @@ export function readScan(raw: unknown): ScanReport {
     seen: data.files.seen,
     skipped: data.files.skipped.slice(0, MAX_SKIPPED).map((p) => clean(p, 1_000)),
     vulnerabilityDataAt: data.vulnerabilityDataAt ? new Date(data.vulnerabilityDataAt) : null,
+    source: (safe && data.source) || null,
+    review: null,
   };
 }

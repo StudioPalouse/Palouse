@@ -3,6 +3,8 @@ import type { ScanFinding, ScanReport } from "@palouse/sarif";
 import {
   type Finding,
   type FindingDetail,
+  type FindingEventType,
+  type FindingState,
   type ReachCounts,
   type Scan,
   type ScanStep,
@@ -11,13 +13,13 @@ import {
   type SeverityCounts,
   TOOL_LABEL,
 } from "@palouse/schemas";
-import { and, asc, count, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { notify } from "./notifications.ts";
 
-const { app, appSource, finding, findingEvent, person, scan, scanRun, sourceConnection, user } = schema;
+const { app, appSource, finding, findingEvent, organization, person, scan, scanRun, sourceConnection, user } = schema;
 type ScanRow = typeof scan.$inferSelect;
 type FindingRow = typeof finding.$inferSelect;
 
@@ -113,6 +115,8 @@ export type ScanJob = {
   private: boolean;
   /** The customer's connection to the account that owns the repo, if they have one. */
   installationId: string | null;
+  /** Whether an admin turned the AI review on. Read again for every scan, so turning it off works right away. */
+  aiReview: boolean;
 };
 
 /** Takes the scan that has waited longest, or one whose worker disappeared. */
@@ -152,6 +156,10 @@ export async function claimScan(db: Db): Promise<ScanJob | null> {
         .select()
         .from(appSource)
         .where(and(eq(appSource.organizationId, organizationId), eq(appSource.appId, row.appId)));
+      const [org] = await tx
+        .select({ aiReview: organization.aiReview })
+        .from(organization)
+        .where(eq(organization.id, organizationId));
       const owner = row.fullName.split("/")[0] ?? "";
       const [connection] = await tx
         .select({ id: sourceConnection.installationId })
@@ -172,6 +180,7 @@ export async function claimScan(db: Db): Promise<ScanJob | null> {
         folder: row.folder,
         private: source?.private ?? false,
         installationId: connection?.id ?? null,
+        aiReview: org?.aiReview ?? false,
       };
     });
     if (job) return job;
@@ -192,6 +201,41 @@ const held = (job: ScanJob) =>
 export function setScanStep(db: Db, job: ScanJob, step: ScanStep): Promise<void> {
   return withScope(db, { organizationId: job.organizationId }, async (tx) => {
     await tx.update(scan).set({ step }).where(held(job));
+  });
+}
+
+/** Problems that only earlier AI reviews found, so the next one can say whether they're still there. */
+export function reviewedBefore(db: Db, job: ScanJob): Promise<ScanFinding[]> {
+  return withScope(db, { organizationId: job.organizationId }, async (tx) => {
+    const rows = await tx
+      .select()
+      .from(finding)
+      .where(
+        and(
+          eq(finding.organizationId, job.organizationId),
+          eq(finding.appId, job.appId),
+          ne(finding.state, "resolved"),
+          sql`${finding.tools} = '["review"]'::jsonb`,
+        ),
+      )
+      .orderBy(asc(finding.firstSeenAt), asc(finding.id));
+    return rows.map((r) => ({
+      fingerprint: r.fingerprint,
+      category: r.category,
+      severity: r.severity,
+      confidence: r.confidence,
+      reach: r.reach,
+      ruleId: r.ruleId,
+      title: r.title,
+      message: r.message,
+      path: r.path,
+      line: r.line,
+      snippet: r.snippet,
+      package: null,
+      link: r.link,
+      tools: r.tools,
+      review: r.review,
+    }));
   });
 }
 
@@ -306,19 +350,20 @@ export function finishScan(
     );
     const finished = new Set(hidden ? [] : report.runs.filter((r) => r.ok && r.complete).map((r) => r.tool));
     const skipped = new Set(report.skipped);
+    const stateOf = (f: ScanFinding) => (f.review?.ruledOut ? ("ruled_out" as const) : ("open" as const));
     const values = (f: ScanFinding) => ({
       ...f,
       organizationId,
       appId,
       // A tool that failed this time still counts as one that reported it.
       tools: [...new Set([...f.tools, ...(before.get(f.fingerprint)?.tools ?? []).filter((t) => !finished.has(t))])],
-      state: "open" as const,
+      state: stateOf(f),
       firstSeenAt: now,
       lastSeenAt: now,
       lastScanId: row.id,
     });
     const events: (typeof findingEvent.$inferInsert)[] = [];
-    const event = (findingId: string, type: "opened" | "resolved" | "reopened") =>
+    const event = (findingId: string, type: FindingEventType) =>
       events.push({ organizationId, findingId, scanId: row.id, type, at: now });
     const latest = (column: string) => sql.raw(`excluded."${column}"`);
     for (const some of chunks(report.findings)) {
@@ -338,22 +383,26 @@ export function finishScan(
             package: latest("package"),
             link: latest("link"),
             tools: latest("tools"),
+            review: latest("review"),
             state: latest("state"),
             lastSeenAt: latest("last_seen_at"),
             lastScanId: latest("last_scan_id"),
           },
         })
-        .returning({ id: finding.id, fingerprint: finding.fingerprint });
-      for (const { id, fingerprint } of saved) {
-        const old = before.get(fingerprint);
-        if (!old) event(id, "opened");
-        else if (old.state === "resolved") event(id, "reopened");
+        .returning({ id: finding.id, fingerprint: finding.fingerprint, state: finding.state });
+      for (const { id, fingerprint, state } of saved) {
+        const old = before.get(fingerprint)?.state;
+        if (state === "ruled_out") {
+          if (old !== "ruled_out") event(id, "ruled_out");
+        } else if (!old) event(id, "opened");
+        // Also when a review ruled it out earlier and this scan had none, so it needs a person again.
+        else if (old !== "open") event(id, "reopened");
       }
     }
     const still = new Set(report.findings.map((f) => f.fingerprint));
     const gone = [...before.values()].filter(
       (f) =>
-        f.state === "open" &&
+        f.state !== "resolved" &&
         !still.has(f.fingerprint) &&
         !skipped.has(f.path) &&
         f.tools.every((t) => finished.has(t)),
@@ -386,7 +435,7 @@ export function finishScan(
       : 0;
     const counts = {
       ...(await openCounts(tx, organizationId, [appId])).bySeverity(appId),
-      opened: events.filter((e) => e.type !== "resolved").length,
+      opened: events.filter((e) => e.type === "opened" || e.type === "reopened").length,
       resolved: gone.length,
     };
     await tx
@@ -402,6 +451,7 @@ export function finishScan(
             : report.notes,
         vulnerabilityDataAt: report.vulnerabilityDataAt,
         counts,
+        review: report.review,
         finishedAt: now,
         leaseUntil: null,
       })
@@ -411,6 +461,10 @@ export function finishScan(
       commit,
       opened: counts.opened,
       resolved: counts.resolved,
+      // Findings that nobody has to act on, on the word of a model, so the log says how many and which model.
+      ...(report.review
+        ? { reviewedBy: report.review.model, ruledOut: events.filter((e) => e.type === "ruled_out").length }
+        : {}),
     });
   });
 }
@@ -475,11 +529,18 @@ export function getScan(ctx: Context, id: string): Promise<Scan> {
       app: { id: found.app.id, name: found.app.name },
       repo: { fullName, url: `https://github.com/${fullName}`, folder },
       files,
+      review: found.scan.review,
       vulnerabilityDataAt: vulnerabilityDataAt?.toISOString() ?? null,
       runs: runs.map(({ tool, version, ok, ms, error }) => ({ tool, version, ok, ms, error })),
     };
   });
 }
+
+/** What to fix first. A finding that no review covered goes with the ones to fix soon, so it isn't lost at the end. */
+export const mostUrgent = [
+  sql`coalesce(array_position(array['now', 'soon', 'routine'], ${finding.review}->>'priority'), 2)`,
+  sql`array_position(array['critical', 'high', 'medium', 'low'], ${finding.severity})`,
+];
 
 const findingOf = (row: FindingRow, name: string): Finding => ({
   id: row.id,
@@ -493,6 +554,7 @@ const findingOf = (row: FindingRow, name: string): Finding => ({
   line: row.line,
   // Scans before this was recorded don't have it.
   package: row.package && { ...row.package, via: row.package.via ?? null },
+  priority: row.review?.priority ?? null,
   state: row.state,
   firstSeenAt: row.firstSeenAt.toISOString(),
   lastSeenAt: row.lastSeenAt.toISOString(),
@@ -500,10 +562,9 @@ const findingOf = (row: FindingRow, name: string): Finding => ({
 
 export function listFindings(
   ctx: Context,
-  by: { appId?: string | undefined; state: "open" | "resolved" },
+  by: { appId?: string | undefined; state: FindingState },
 ): Promise<{ findings: Finding[]; more: boolean }> {
   return inTenant(ctx, async (tx) => {
-    const order = sql`array_position(array['critical', 'high', 'medium', 'low'], ${finding.severity})`;
     const rows = await tx
       .select({ finding, name: app.name })
       .from(finding)
@@ -518,7 +579,7 @@ export function listFindings(
           visibleTo(ctx),
         ),
       )
-      .orderBy(order, asc(app.name), asc(finding.path), asc(finding.line), asc(finding.id))
+      .orderBy(...mostUrgent, asc(app.name), asc(finding.path), asc(finding.line), asc(finding.id))
       .limit(LIST + 1);
     return { findings: rows.slice(0, LIST).map((r) => findingOf(r.finding, r.name)), more: rows.length > LIST };
   });
@@ -550,6 +611,7 @@ export function getFinding(ctx: Context, id: string): Promise<FindingDetail> {
       snippet: row.snippet,
       link: row.link,
       tools: row.tools,
+      review: row.review,
       sourceUrl:
         last.commit && row.path
           ? `https://github.com/${last.fullName}/blob/${encodeURIComponent(last.commit)}/${path}${row.line ? `#L${row.line}` : ""}`

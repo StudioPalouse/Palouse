@@ -23,6 +23,7 @@ Before other people can reach it, set these in `.env`, then run `docker compose 
 
 - `PALOUSE_BASE_URL` to the `https://` address people will use
 - `PALOUSE_CLIENT_IP_HEADER` to the header your reverse proxy puts the visitor's address in
+- `ANTHROPIC_API_KEY`, only if you want the optional AI review. An admin still has to turn it on, and scans then send code to Anthropic
 - `RESEND_API_KEY` and `MAIL_FROM` to send email. Without them, you pass invitation links on yourself
 
 To update to a new version:

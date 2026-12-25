@@ -1,4 +1,5 @@
 import { createSign } from "node:crypto";
+import type { RepoCheck } from "@palouse/schemas";
 import { filesToRead, type RepoFacts } from "./detect.ts";
 
 export type GitHubApp = { slug: string; clientId: string; clientSecret: string; privateKey: string };
@@ -281,6 +282,54 @@ export function createGitHub(config: GitHubConfig = {}) {
         return res.body;
       };
       return { commit: head.sha, files, download };
+    },
+
+    /** What protects the code on GitHub, as far as reading the repo shows it. It never fails a scan. */
+    async safeguards(target: { repoId: string; branch: string }, installationId: string | null): Promise<RepoCheck[]> {
+      const unknown = (name: string, detail: string): RepoCheck => ({ name, result: "not_checked", detail });
+      const history = unknown("Git history", "Palouse reads the newest version of the code, not older ones.");
+      const noAccess = "GitHub didn't let Palouse see this. Check it in the repo's settings.";
+      try {
+        const token = installationId ? await installationToken(installationId) : undefined;
+        const repo = await json<ApiRepo & { security_and_analysis?: { secret_scanning?: { status?: string } } | null }>(
+          `/repositories/${encodeURIComponent(target.repoId)}`,
+          { token },
+        );
+        const [owner = "", name = ""] = repo.full_name.split("/");
+        if (!OWNER.test(owner) || !REPO.test(name)) throw new GitHubError("not_found", "GitHub can't find that");
+        const at = `/repos/${owner}/${name}`;
+        const branch = encodeURIComponent(target.branch);
+        const [older, rules] = await Promise.all([
+          json<{ protected?: boolean }>(`${at}/branches/${branch}`, { token }).catch(() => null),
+          json<{ type?: string }[]>(`${at}/rules/branches/${branch}`, { token }).catch(() => null),
+        ]);
+        const isOn = older?.protected === true || (Array.isArray(rules) && rules.length > 0);
+        const isOff = older?.protected === false && Array.isArray(rules);
+        const scanning = repo.security_and_analysis?.secret_scanning?.status;
+        return [
+          isOn
+            ? { name: "Branch protection", result: "on", detail: "GitHub has rules for the branch that was scanned." }
+            : isOff
+              ? {
+                  name: "Branch protection",
+                  result: "off",
+                  detail: "Anyone who can write to the repo can change this branch without a review.",
+                }
+              : unknown("Branch protection", noAccess),
+          scanning === "enabled"
+            ? { name: "Secret scanning", result: "on", detail: "GitHub looks for leaked secrets in this repo." }
+            : scanning === "disabled"
+              ? {
+                  name: "Secret scanning",
+                  result: "off",
+                  detail: "GitHub doesn't look for leaked secrets in this repo.",
+                }
+              : unknown("Secret scanning", noAccess),
+          history,
+        ];
+      } catch {
+        return [unknown("Branch protection", noAccess), unknown("Secret scanning", noAccess), history];
+      }
     },
 
     /** Reads a few text files at one commit. Nothing is cloned, unpacked or run. */

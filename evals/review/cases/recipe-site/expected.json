@@ -1,0 +1,9 @@
+{
+  "about": "Nothing is wrong. The raw HTML is an icon and text from the repo itself, and comments from outside are cleaned first.",
+  "problems": [],
+  "safe": [
+    { "what": "icon from the repo", "path": "src/Page.tsx", "at": "icon(\"clock\")" },
+    { "what": "text from the repo", "path": "src/Page.tsx", "at": "soup.steps" },
+    { "what": "comments that are cleaned", "path": "src/Page.tsx", "at": "DOMPurify.sanitize" }
+  ]
+}
