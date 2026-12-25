@@ -42,7 +42,7 @@ Hosting is in [docs/operations.md](docs/operations.md).
 - Node runs the server's TypeScript directly: use `.ts` in imports, and no enums or parameter properties.
 - Database queries run inside `inTenant(ctx, ...)`, and also filter on `organizationId`.
 - UI values come from `design/tokens.json`. No hardcoded colors or spacing. See [docs/design-system.md](docs/design-system.md).
-- Glass is for floating layers only. Tables, code and findings sit on solid surfaces.
+- Navigation sits on night, everything else on solid surfaces. No glass, gradients or pills.
 - Every review flow works on a phone from 360px wide. See the Phones section of the design system.
 - Copyright holder is Studio Palouse. Use no other entity name.
 - UI text: plain words, sentence case, and say what to do next.

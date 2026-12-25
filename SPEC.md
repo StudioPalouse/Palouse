@@ -325,7 +325,7 @@ An agent makes one connection and asks one question: what should I know before b
 Reviewers and builders work together in Palouse, often from a phone.
 
 - Every review task works on a phone from 360px wide: see what needs you, read a finding, comment, approve or decline, and check an app or standard. Tables become lists, and nothing scrolls sideways except code.
-- On a phone the sidebar becomes a glass bar at the bottom. Touch targets are at least 44px and text inputs are 16px.
+- On a phone the sidebar becomes a dark bar at the bottom. Touch targets are at least 44px and text inputs are 16px.
 - Policy, standards and design system editing is built for larger screens. Phones can read them and approve changes.
 - Comments on findings, apps and approvals, with mentions. Builders can ask a question or say a fix is ready without leaving the page.
 - Notifications inside Palouse first, then by email, then web push. They're kept for 90 days. Palouse is an installable web app, and there is no native app in v1. Messages say what needs attention and link in, but leave out secrets and code.
