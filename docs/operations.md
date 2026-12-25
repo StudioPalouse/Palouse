@@ -98,6 +98,12 @@ docker exec -i palouse-db-1 psql -v ON_ERROR_STOP=1 -qU palouse restore_check < 
 docker exec palouse-db-1 dropdb -U palouse restore_check
 ```
 
+To restore into a new database server, make the app's login first, or the restore stops where the file gives it access. The next deploy sets its password:
+
+```bash
+docker exec NEW_DB psql -U palouse palouse -c 'create role palouse_app'
+```
+
 These files hold customer data, so keep them on an encrypted disk and out of the repo.
 
 ## Signing up

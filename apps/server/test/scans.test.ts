@@ -28,7 +28,7 @@ const answer = (
   error: null,
   files,
   notes: [],
-  vulnerabilityDataAt: new Date().toISOString(),
+  vulnerabilityDataAt: new Date().toISOString() as string | null,
   tools: TOOLS.map((name) => ({
     name,
     version: "1.0.0",
@@ -180,6 +180,17 @@ describe("scanning an app", () => {
     expect((await app(id)).status).toBe("scan_failed");
     gives({}, [...TOOLS]);
     expect((await scan(id)).counts).toMatchObject({ high: 2, resolved: 0 });
+  });
+
+  it("says to wait when a new Palouse hasn't downloaded the list of known vulnerabilities", async () => {
+    const id = await addApp(admin);
+    run = async () => ({ ...answer({}, ["trivy", "osv-scanner"]), vulnerabilityDataAt: null });
+    const early = await scan(id);
+    expect(early.status).toBe("failed");
+    expect(early.error).toMatch(/isn't downloaded yet.*Wait, then scan again/);
+    // Anything else that broke still gets the usual message.
+    run = async () => ({ ...answer({}, [...TOOLS]), vulnerabilityDataAt: null });
+    expect((await scan(id)).error).toContain("didn't finish");
   });
 
   it("doesn't call something fixed in a file it couldn't read", async () => {
