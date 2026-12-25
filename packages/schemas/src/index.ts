@@ -128,7 +128,7 @@ export type CreateTeamInput = z.infer<typeof createTeamInput>;
 export const createInvitationInput = z.strictObject({ email, role: z.enum(ROLES) });
 export type CreateInvitationInput = z.infer<typeof createInvitationInput>;
 export const updateOrganizationInput = z
-  .strictObject({ name, requireTwoStep: z.boolean() })
+  .strictObject({ name, requireTwoStep: z.boolean(), aiReview: z.boolean() })
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Nothing to change");
 export type UpdateOrganizationInput = z.infer<typeof updateOrganizationInput>;
@@ -189,7 +189,7 @@ export type AddStaffInput = z.infer<typeof addStaffInput>;
 
 export const findingsQuery = z.strictObject({
   appId: z.uuid().optional(),
-  state: z.enum(["open", "resolved"]).default("open"),
+  state: z.enum(["open", "ruled_out", "resolved"]).default("open"),
 });
 
 export const fixPromptQuery = z.strictObject({ findingId: z.uuid().optional() });
@@ -240,10 +240,11 @@ export const TOOL_LABEL: Record<string, string> = {
   opengrep: "Opengrep",
   trivy: "Trivy",
   "osv-scanner": "OSV-Scanner",
+  review: "AI review",
 };
 export type ScanStatus = "queued" | "running" | "done" | "failed";
-/** In the order they happen. "updating" downloads the lists of known flaws, about once a day. */
-export const SCAN_STEPS = ["preparing", "updating", "reading", "checking", "saving"] as const;
+/** In the order they happen. "updating" downloads the lists of known flaws, about once a day. "reviewing" is optional. */
+export const SCAN_STEPS = ["preparing", "updating", "reading", "checking", "reviewing", "saving"] as const;
 export type ScanStep = (typeof SCAN_STEPS)[number];
 export type ScanSummary = {
   id: string;
@@ -266,6 +267,8 @@ export type Scan = ScanSummary & {
   app: PersonRef;
   repo: { fullName: string; url: string; folder: string };
   files: number | null;
+  /** Null when the AI review is off or didn't finish. */
+  review: ScanReview | null;
   vulnerabilityDataAt: string | null;
   runs: { tool: string; version: string; ok: boolean; ms: number; error: string | null }[];
 };
@@ -278,6 +281,58 @@ export type Package = {
   /** The app's own packages that bring it in. Empty when the app asks for it directly, null when that isn't known. */
   via: string[] | null;
 };
+/** When to fix it, for this app. The severity stays what the rule or the advisory says. */
+export const PRIORITIES = ["now", "soon", "routine"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+export type Place = { path: string; line: number };
+/**
+ * What the AI review says about one finding. Palouse never runs the code, so nothing here is "confirmed":
+ * "likely" has a path through the code behind it, and "unverified" doesn't.
+ */
+export type FindingReview = {
+  priority: Priority;
+  priorityReason: string;
+  /** Null for packages. The advisory says that the flaw is real, not that this app is open to it. */
+  status: "likely" | "unverified" | null;
+  /** Who could use it, what they need first, and what they'd get. */
+  who: string | null;
+  needs: string | null;
+  gets: string | null;
+  /** From what someone outside controls to where it does harm. */
+  trace: (Place & { note: string })[];
+  fix: string | null;
+  /** A test that fails before the fix and passes after it. */
+  test: string | null;
+  /** For packages. Null means that it isn't known. */
+  usage: { imported: boolean | null; used: boolean | null } | null;
+  /** Why it isn't a problem here, with the code that shows it. */
+  ruledOut: (Place & { reason: string }) | null;
+};
+/** What the AI review says about the whole app. */
+export type ScanReview = {
+  model: string;
+  profile: {
+    exposure: "public" | "internal" | "unknown";
+    signIn: string | null;
+    secrets: string[];
+    canChange: string[];
+    hosting: string | null;
+  };
+  /** Where input from outside comes in, and where it goes. */
+  inputs: (Place & { from: string; to: string })[];
+  ruledOut: (Place & { title: string; reason: string })[];
+  /** Not security, such as a missing health check. */
+  advice: { title: string; detail: string }[];
+  /** Risks that the repo's own documents mention. */
+  knownRisks: { path: string; detail: string }[];
+  checks: RepoCheck[];
+  filesRead: number;
+  filesLeft: number;
+  notCovered: string[];
+  tokens: { input: number; output: number };
+};
+/** Something outside the code, such as branch protection. */
+export type RepoCheck = { name: string; result: "on" | "off" | "not_checked"; detail: string };
 export type Finding = {
   id: string;
   app: PersonRef;
@@ -289,11 +344,16 @@ export type Finding = {
   path: string;
   line: number | null;
   package: Package | null;
-  state: "open" | "resolved";
+  /** Null when no AI review covered it. */
+  priority: Priority | null;
+  state: FindingState;
   firstSeenAt: string;
   lastSeenAt: string;
 };
+export type FindingState = "open" | "ruled_out" | "resolved";
+export type FindingEventType = "opened" | "resolved" | "reopened" | "ruled_out";
 export type FindingDetail = Finding & {
+  review: FindingReview | null;
   ruleId: string;
   message: string;
   snippet: { startLine: number; text: string } | null;
@@ -301,7 +361,7 @@ export type FindingDetail = Finding & {
   tools: string[];
   /** Opens the line on GitHub, at the commit that was scanned. */
   sourceUrl: string | null;
-  events: { type: "opened" | "resolved" | "reopened"; at: string; scanId: string; commit: string | null }[];
+  events: { type: FindingEventType; at: string; scanId: string; commit: string | null }[];
 };
 /** Text to paste into a coding agent. */
 export type FixPrompt = { text: string; findings: number; more: boolean };
@@ -383,6 +443,8 @@ export type Organization = {
   role: Role;
   /** Whether everyone needs two-step sign-in, and not only admins and reviewers. */
   requireTwoStep: boolean;
+  /** Whether scans may send code to Anthropic for the AI review. */
+  aiReview: boolean;
   /** False until an admin has gone through the first choices. */
   onboarded: boolean;
 };
@@ -414,6 +476,8 @@ export type Me = {
   organizations: Organization[];
   /** Names of organizations they're in that Studio Palouse has closed for now. */
   suspended: string[];
+  /** Whether whoever runs this Palouse has set the AI review up. */
+  aiReviewAvailable: boolean;
 };
 /** Whether two-step sign-in has to be set up before this person can go on. */
 export const mustSetUpTwoStep = (org: Pick<Organization, "role" | "requireTwoStep">, user: Me["user"]) =>

@@ -1,4 +1,11 @@
-import { type Detected, type Package, SCAN_STEPS, type ScanCounts } from "@palouse/schemas";
+import {
+  type Detected,
+  type FindingReview,
+  type Package,
+  SCAN_STEPS,
+  type ScanCounts,
+  type ScanReview,
+} from "@palouse/schemas";
 import { sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
@@ -136,6 +143,8 @@ export const organization = pgTable(
     domain: text("domain"),
     /** Whether members need two-step sign-in too. Admins and reviewers always do. */
     requireTwoStep: boolean("require_two_step").notNull().default(false),
+    /** Whether scans may send code to Anthropic for the AI review. Only an admin can turn it on. */
+    aiReview: boolean("ai_review").notNull().default(false),
     /** When an admin finished the first choices. */
     onboardedAt: at("onboarded_at"),
     /** Nobody can open it from then on. Everything in it is erased six months later. */
@@ -389,6 +398,8 @@ export const scan = pgTable(
     vulnerabilityDataAt: at("vulnerability_data_at"),
     /** Open findings by severity once it finished, and how many it opened and resolved. */
     counts: jsonb("counts").$type<ScanCounts>(),
+    /** What the AI review said about the whole app. */
+    review: jsonb("review").$type<ScanReview>(),
     attempts: integer("attempts").notNull().default(0),
     /** Whoever runs it has until then. After that, another worker may take it. */
     leaseUntil: at("lease_until"),
@@ -451,7 +462,9 @@ export const finding = pgTable(
     package: jsonb("package").$type<Omit<Package, "via"> & Partial<Pick<Package, "via">>>(),
     link: text("link"),
     tools: jsonb("tools").$type<string[]>().notNull(),
-    state: text("state", { enum: ["open", "resolved"] }).notNull(),
+    /** From the AI review of the last scan that had one. The severity never comes from here. */
+    review: jsonb("review").$type<FindingReview>(),
+    state: text("state", { enum: ["open", "ruled_out", "resolved"] }).notNull(),
     firstSeenAt: at("first_seen_at").notNull(),
     lastSeenAt: at("last_seen_at").notNull(),
     lastScanId: uuid("last_scan_id").notNull(),
@@ -474,7 +487,7 @@ export const findingEvent = pgTable(
     organizationId: org(),
     findingId: uuid("finding_id").notNull(),
     scanId: uuid("scan_id").notNull(),
-    type: text("type", { enum: ["opened", "resolved", "reopened"] }).notNull(),
+    type: text("type", { enum: ["opened", "resolved", "reopened", "ruled_out"] }).notNull(),
     at: at("at").notNull(),
   },
   (t) => [

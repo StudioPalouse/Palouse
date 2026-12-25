@@ -6,6 +6,7 @@ import type {
   CreateAppInput,
   Finding,
   FindingDetail,
+  FindingState,
   FixPrompt,
   Inspection,
   InspectRepoInput,
@@ -123,7 +124,7 @@ export const queries = {
       ["connections", id, "repositories"],
       `/v1/connections/${id}/repositories`,
     ),
-  findings: (state: "open" | "resolved", appId?: string, at = "") =>
+  findings: (state: FindingState, appId?: string, at = "") =>
     get<{ findings: Finding[]; more: boolean }>(
       ["findings", state, appId ?? "", at],
       `/v1/findings?state=${state}${appId ? `&appId=${encodeURIComponent(appId)}` : ""}`,

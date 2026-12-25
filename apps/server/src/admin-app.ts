@@ -78,6 +78,7 @@ export function createAdminServer(deps: {
       user: { ...c.get("user"), twoStep: c.get("twoStep"), twoStepSkipUntil: null },
       organizations: [],
       suspended: [],
+      aiReviewAvailable: false,
     } satisfies Me),
   );
   api.post("/me/two-step", async (c) => {

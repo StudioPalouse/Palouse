@@ -1,0 +1,7 @@
+{
+  "name": "file-drop",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node src/app.ts" },
+  "dependencies": { "express": "^5.2.1" }
+}

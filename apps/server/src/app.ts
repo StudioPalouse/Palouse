@@ -149,6 +149,7 @@ export function createServer(deps: {
       user: { ...user, ...(await twoStepOf(c.get("signedIn"))) },
       organizations: await core.listOrganizations(db, user.id),
       suspended: await core.listSuspended(db, user.id),
+      aiReviewAvailable: !!config.review,
     } satisfies Me);
   });
   api.post("/me/two-step", async (c) => {
@@ -320,7 +321,14 @@ export function createServer(deps: {
   });
 
   api.patch("/organization", confirmed, async (c) => {
-    await core.updateOrganization(c.get("ctx"), await body(c, updateOrganizationInput));
+    const input = await body(c, updateOrganizationInput);
+    if (input.aiReview && !config.review) {
+      throw new core.AppError(
+        409,
+        "The AI review isn't set up on this Palouse. Whoever runs it has to add a key first.",
+      );
+    }
+    await core.updateOrganization(c.get("ctx"), input);
     return c.body(null, 204);
   });
   // Doesn't ask for a code: it works once, before there's anyone else here, and can only make sign-in stricter.

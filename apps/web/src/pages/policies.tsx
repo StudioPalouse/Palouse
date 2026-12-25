@@ -33,6 +33,10 @@ export function SecurityPolicy() {
         <li>Each scan gets its own machine with no internet access. The machine is destroyed when the scan ends.</li>
         <li>We don't keep your code. A finding keeps a few lines around the problem, so you can see it.</li>
         <li>
+          Your code goes to an AI company only if an admin turns on <Link to="/ai-policy">AI review</Link>. It's off to
+          start with.
+        </li>
+        <li>
           When we find a password or key, we remove it before anything is saved. We store where it is, not what it is.
         </li>
         <li>Palouse can only read the GitHub repos you choose. It can't change them.</li>
@@ -72,6 +76,10 @@ export function SecurityPolicy() {
       <ul>
         <li>In California, on Fly.io. It's encrypted on disk and on its way to and from your browser.</li>
         <li>Resend delivers our emails. They contain names and links, never findings or code.</li>
+        <li>
+          If AI review is on, Anthropic gets the code of each app you scan, with known secrets taken out, and its
+          findings.
+        </li>
         <li>We back up the database before each update.</li>
       </ul>
       <h2>How long we keep it</h2>
@@ -113,16 +121,43 @@ export function AiPolicy() {
       <h2>Inside Palouse</h2>
       <ul>
         <li>
-          Palouse doesn't use AI models. Findings come from scanners with fixed rules and from public lists of known
-          flaws.
+          Findings come from scanners with fixed rules and from public lists of known flaws. These don't use AI models.
         </li>
-        <li>Palouse doesn't send your code, findings or account details to an AI company.</li>
+        <li>
+          AI review is an extra step that does. It's off until an admin in your organization turns it on, and an admin
+          can turn it off again at any time.
+        </li>
+        <li>While it's off, Palouse doesn't send your code, findings or account details to an AI company.</li>
         <li>
           You can copy a prompt that asks your own coding agent to fix findings. Palouse doesn't send it anywhere. It
           goes to whichever agent you paste it into, under your agreement with that company.
         </li>
         <li>We don't train AI on your data, including your code and findings.</li>
         <li>Nothing in Palouse is approved by AI. A person makes that decision.</li>
+      </ul>
+      <h2>If you turn on AI review</h2>
+      <ul>
+        <li>
+          Each scan sends the app's code and findings to Anthropic, the company that makes Claude. Test files and
+          installed packages are left out. We don't send names or account details, but your code may contain some.
+        </li>
+        <li>
+          Secrets that our scanners find are taken out first, and so are the values in settings files. A secret that
+          they miss would be sent.
+        </li>
+        <li>
+          Anthropic keeps what we send for up to 30 days, and doesn't train its models on it. It can keep something
+          longer if its safety checks flag it.
+        </li>
+        <li>
+          Claude can add findings, say what to fix first and rule out what it thinks is a false alarm. It can't change a
+          scanner's severity, or rule out a leaked secret or a package with a known flaw.
+        </li>
+        <li>
+          A scanner's finding that it rules out stays in the list of findings under Ruled out, with the reason. Its own
+          ideas that it drops are on the scan's page.
+        </li>
+        <li>It can miss problems and get things wrong. Its findings say that they came from an AI review.</li>
       </ul>
       <h2>How we build Palouse</h2>
       <ul>
@@ -131,8 +166,8 @@ export function AiPolicy() {
       </ul>
       <h2>If this changes</h2>
       <p>
-        Before Palouse gets a feature that uses an AI model, this page will say what it sends and to which company. The
-        feature will be off until an admin in your organization turns it on.
+        Before Palouse uses an AI model for anything else, this page will say what it sends and to which company. It
+        will be off until an admin in your organization turns it on.
       </p>
       <p>
         See also <Link to="/security">Security and your data</Link>.

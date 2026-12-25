@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { deleteExpired } from "@palouse/core";
 import { assertRestrictedRole, createDb } from "@palouse/db";
 import { createGitHub } from "@palouse/ingest";
+import { claude } from "@palouse/review";
 import { createServer } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { config } from "./config.ts";
@@ -18,7 +19,8 @@ const webRoot = fileURLToPath(new URL("../../web/dist", import.meta.url));
 const github = createGitHub(config.github);
 const scanner =
   config.scan && ("folder" in config.scan ? folderScanner(config.scan.folder) : flyScanner(config.scan.fly));
-const worker = scanner ? createWorker({ db, github, scanner }) : null;
+const reviewer = config.review && { model: config.review.model, ask: claude(config.review) };
+const worker = scanner ? createWorker({ db, github, scanner, reviewer }) : null;
 const app = createServer({
   db,
   auth: createAuth(db, config),

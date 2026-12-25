@@ -48,6 +48,7 @@ TypeScript end to end, with Postgres as the only stateful service. The one excep
 | Auth | Better Auth: email and password, API tokens, OAuth for MCP clients | Same as Patch. SSO/SCIM added in `/ee` |
 | Web | React, Vite, TanStack Router and Query, Tailwind | Same as Patch |
 | Scanners | Opengrep, Gitleaks, Trivy, OSV-Scanner | Orchestrated, never reimplemented |
+| AI review | Claude, through Anthropic's API | Optional and off by default. Reasons about what the app does, which fixed rules can't |
 
 ### Layout
 
@@ -64,12 +65,14 @@ packages/
   policy/     policy parsing and evaluation (pure functions)
   sarif/      SARIF parsing and normalization
   rules/      Palouse rule pack for AI-built apps
+  review/     the AI review: prompts, and the checks on what the model answers
   design/     design token import, conformance check, agent file export
   ui/         components built on design/tokens.json
 scanner/      scanner image and entry point
 ee/           commercial features
 design/       Palouse's own design tokens (W3C format)
 fixtures/     deliberately vulnerable apps; never deployed
+evals/        measures the AI review on small apps with known problems
 ```
 
 Core never imports from `/ee`. The server loads `/ee` through a registration interface if it is present and licensed, and CI builds and tests core with `/ee` deleted.
@@ -93,6 +96,8 @@ Scanned code is untrusted and is never executed: no package installs, no build s
 2. The scanner reads the source read-only and writes raw results to a separate output directory.
 3. The worker treats that output as hostile: size limits, schema validation, and escaping on display.
 4. The source is deleted when the job ends, whether or not it succeeded. A sweeper removes leftovers.
+
+If the organization has turned on the AI review, the scanner also returns the text of the app's own files, up to 600,000 characters. Secrets that Gitleaks found and the values in settings files are taken out inside the scanner. If Gitleaks failed, no text is returned. The worker sends it to Anthropic, never stores it, and forgets it when the scan ends.
 
 | | Self-hosted | Hosted on Fly.io |
 |---|---|---|
@@ -148,7 +153,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 
 **App status** is derived, never edited by hand: `not_scanned`, `scanning`, `blocked`, `needs_review`, `approved`, `scan_failed`, `retired`. A failed scan never counts as a pass.
 
-**Finding state:** `open`, `resolved`, `waived`, `false_positive`. A finding resolves itself only when the tool that reported it runs successfully, could read the file, and no longer reports it. If the repo keeps files out of the download, the scan fails. It reopens if it returns.
+**Finding state:** `open`, `resolved`, `waived`, `false_positive`, `ruled_out`. Only the AI review sets `ruled_out`, and the finding opens again after a scan that doesn't rule it out. A finding resolves itself only when the tool that reported it runs successfully, could read the file, and no longer reports it. If the repo keeps files out of the download, the scan fails. It reopens if it returns.
 
 **Fingerprints** come from the rule, the file path and the normalized code around the match, not the line number, so findings survive unrelated edits. The same secret found by two tools becomes one finding with two sources.
 
@@ -182,6 +187,8 @@ This step reads text through GitHub's API, at one commit, with limits on file si
 
 Each scanner's output is normalized to SARIF 2.1.0 and then to `finding` rows. The raw SARIF is kept, with secrets redacted before storage.
 
+Advice about reliability, such as a missing health check, is a note on the scan and not a finding.
+
 ### Rule pack for AI-built apps
 
 | Rule | Detected from source | Detected from the URL |
@@ -196,6 +203,20 @@ Each scanner's output is normalized to SARIF 2.1.0 and then to `finding` rows. T
 "No auth" is a judgment, so those findings carry a confidence level. Low-confidence findings never block a release.
 
 Each finding also says whether it may affect the live app: yes, only building or testing, or not known. It comes from reading the code and the npm lockfile, never from running them. It only changes the order. It never changes the severity, hides a finding or counts as a pass, and not known is treated as yes. Supabase publishable and anon keys are public by design and are not reported as leaks.
+
+### AI review
+
+Runs after the scanners when an admin has turned it on. It asks Claude twice: once to profile the app, follow untrusted input, compare similar handlers and judge flawed packages, and once more to try to disprove each finding. The model gets no tools. Its answer is data that `packages/review` checks:
+
+- A place it names has to exist in the code it was sent, or it's dropped.
+- It can't change a scanner's severity. It adds a separate priority: now, soon or routine.
+- It can't rule out a leaked secret, a flawed package or anything in a file it wasn't sent. To rule out any other scanner finding, it has to quote a line of code that's really there and isn't a comment.
+- Whether our code imports a package is worked out by reading imports, not by the model.
+- Findings are "likely" or "unverified". Palouse never runs scanned code, so nothing is "confirmed" by a test.
+- An earlier AI finding closes only when the review shows the code that fixed it, or its file is gone.
+- A review that fails or is refused makes the scan fail. The scanners' findings are still saved.
+
+Each review records what it read, what it left out, what it ruled out and why, and what it didn't check. `evals/review` compares scans with and without it.
 
 ### External check
 
@@ -346,7 +367,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Repositories | `POST /repo-inspections`. Pass its id to `POST /apps` or `PATCH /apps/:id` to link the repository |
 | Connections | `GET /connections`, `POST /connections/github`, `GET /connections/:id/repositories`, `DELETE /connections/:id`, `POST /hooks/github`, `POST /hooks/gitlab` |
 | Events | `GET /events`, `GET, POST, DELETE /webhooks`, `POST /webhooks/:id/test` |
-| Organization | `PATCH, DELETE /organization` |
+| Organization | `PATCH, DELETE /organization`. Turning the AI review on or off needs an admin |
 | Audit | `GET /audit`, `GET /audit/verify` |
 
 ### Admin portal
@@ -399,6 +420,8 @@ There are deliberately no tools to approve, waive or change policy, standards or
 | Forged inbound webhooks | Signature check and replay protection |
 | A leaked secret is leaked again by Palouse | Taken out inside the scanner, before anything is stored, logged or sent. Findings are matched by rule, file and the code around the secret, never its value |
 | XSS from code snippets or SARIF | Rendered as text, never HTML. Strict content security policy |
+| A repository tells the AI review what to say | Repository text is marked as data, the model has no tools, and its answers are checked against the code. Ruling something out needs real code as proof, never a comment. An evaluation app plants such text |
+| Code sent to Anthropic holds a secret | Known secrets and setting values are taken out in the scanner. A secret that Gitleaks misses would be sent, and the policy page says so |
 | Prompt injection through findings | Untrusted text marked, no approval tools in MCP, write scope opt-in |
 | A tampered standard or design system misleads every build agent | Only admins publish, with a diff, immutable versions and an audit entry. Text imported from Storybook or npm is marked as untrusted until an admin publishes it |
 | Ticket tool account is over-privileged or leaked | Narrow OAuth scopes, encrypted credentials, signed inbound webhooks. Inbound data can only change ticket status |
