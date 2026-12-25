@@ -11,28 +11,40 @@ You need Docker.
 ```bash
 git clone https://github.com/StudioPalouse/palouse.git
 cd palouse
+scripts/setup.sh you@your-company.com
 docker compose up
 ```
 
-Find the invitation link in the output, open it, and create your account. Palouse runs at http://localhost:3100, on your machine only.
+`setup.sh` makes random passwords and saves them in `.env`. Keep a copy of that file somewhere safe.
 
-Before other people can reach it, copy `.env.example` to `.env` and set:
+Find the invitation link in the output, open it, and create your account. Palouse runs at http://localhost:3100, on your machine only. It downloads its list of known vulnerabilities in the first few minutes, so give it that long before your first scan.
 
-- `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` and `BETTER_AUTH_SECRET` to long random values from `openssl rand -hex 32`. Set the database passwords before the first start
-- `PALOUSE_BASE_URL` to the `https://` address people will use, and `PALOUSE_ADMIN_EMAIL` to yours
+Before other people can reach it, set these in `.env`, then run `docker compose up -d`:
+
+- `PALOUSE_BASE_URL` to the `https://` address people will use
 - `PALOUSE_CLIENT_IP_HEADER` to the header your reverse proxy puts the visitor's address in
 - `ANTHROPIC_API_KEY`, only if you want the optional AI review. An admin still has to turn it on, and scans then send code to Anthropic
-- `RESEND_API_KEY` to send email. Without it, you pass invitation links on yourself
+- `RESEND_API_KEY` and `MAIL_FROM` to send email. Without them, you pass invitation links on yourself
+
+To update to a new version:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Without `--build`, the old version keeps running. Back up first. [Running your own Palouse](docs/self-hosting.md) covers backups, moving to another server and changing passwords.
 
 ### Private repos
 
-Public GitHub repos work straight away. To read private ones, create a GitHub App for your install, then restart. It needs Node 24 or later:
+Public GitHub repos work straight away. To read private ones, create a GitHub App for your install. It needs Node 24 or later:
 
 ```bash
 node scripts/github-app.ts --org your-company
+docker compose up -d
 ```
 
-GitHub shows what the app can do before you agree, and the settings go in `.env`. Then open Palouse, choose **Add app** and **Connect GitHub**.
+GitHub shows what the app can do before you agree, and the settings go in `.env`. `docker compose restart` wouldn't read them. Then open Palouse, choose **Add app** and **Connect GitHub**.
 
 ## Development
 
@@ -41,7 +53,7 @@ Node 24 or later, pnpm and Docker.
 ```bash
 pnpm install
 pnpm dev         # starts the database, server and web app at http://localhost:3101
-pnpm test        # needs the database: docker compose up -d db
+pnpm test        # needs the database: pnpm db:up
 pnpm e2e         # builds the container and tests it in a browser
 ```
 

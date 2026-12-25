@@ -37,7 +37,7 @@ import { type Auth, createAccount, startTwoStep } from "./auth.ts";
 import { CONFIRM, handleAuth } from "./auth-routes.ts";
 import type { config as Config } from "./config.ts";
 import { openState, sealState } from "./github-state.ts";
-import { oneAtATime, perMinute } from "./limits.ts";
+import { atMost, oneAtATime, worthRecording } from "./limits.ts";
 import { logError } from "./log.ts";
 import { invitationEmail, invitationUrl, organizationDeletedEmail, sendMail, twoStepOffEmail } from "./mail.ts";
 import { signUpRoutes } from "./sign-up.ts";
@@ -119,10 +119,12 @@ export function createServer(deps: {
     await next();
     c.header("cache-control", "no-store");
   });
-  app.all("/api/auth/*", (c) => handleAuth(c.req.raw, clientIp(c), { db, auth, config }));
+  const worthSaving = worthRecording();
+  const withinReach = atMost(60);
+  app.all("/api/auth/*", (c) => handleAuth(c.req.raw, clientIp(c), { db, auth, config, withinReach, worthSaving }));
 
   const api = new Hono<Env>();
-  const allowed = perMinute(300);
+  const allowed = atMost(300);
   // Reading a large repo takes a good part of a small server's memory, so only one is read at a time.
   const reading = oneAtATime(5);
 
@@ -517,7 +519,9 @@ export function createServer(deps: {
           userAgent: c.req.header("user-agent"),
           detail: `${c.req.method} ${c.req.path}`,
         } as const;
-        void core.recordSecurityEvent(db, refused).catch((e) => logError("security-event", e));
+        if (worthSaving(refused)) {
+          void core.recordSecurityEvent(db, refused).catch((e) => logError("security-event", e));
+        }
       }
       return c.json({ error: error.message }, error.status);
     }

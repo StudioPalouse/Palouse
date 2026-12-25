@@ -98,7 +98,7 @@ const server = createServer(async (req, res) => {
     console.log(
       values.fly
         ? `Open ${base}/apps/new and choose Connect GitHub.`
-        : `Restart Palouse, open ${base}/apps/new and choose Connect GitHub.`,
+        : `Run docker compose up -d, open ${base}/apps/new and choose Connect GitHub.`,
     );
   } catch (error) {
     reply(500, page("<p>That didn't work. Look at the terminal.</p>"));

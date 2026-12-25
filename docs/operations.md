@@ -109,6 +109,12 @@ docker exec -i palouse-db-1 psql -v ON_ERROR_STOP=1 -qU palouse restore_check < 
 docker exec palouse-db-1 dropdb -U palouse restore_check
 ```
 
+To restore into a new database server, make the app's login first, or the restore stops where the file gives it access. The next deploy sets its password:
+
+```bash
+docker exec NEW_DB psql -U palouse palouse -c 'create role palouse_app'
+```
+
 These files hold customer data, so keep them on an encrypted disk and out of the repo.
 
 ## Signing up
@@ -158,7 +164,7 @@ The Palouse Support Team responds within 24 hours of hearing about one. Customer
 
 ## Looking into a stolen account
 
-`security_event` records sign-ins, password changes and refused requests, with the address they came from. Records are deleted after a year. The app can add to it but can't read or change it, so use the owner login:
+`security_event` records sign-ins, password changes and refused requests, with the address they came from. Refused requests are saved up to 60 an hour for each person or network, and 500 an hour from people who aren't signed in, so a flood can't fill the database. The app log says when some were left out. Successful sign-ins and changes are always saved. Records are deleted after a year. The app can add to it but can't read or change it, so use the owner login:
 
 ```bash
 fly ssh console -a palouse-test-db -C "psql -U palouse palouse -c 'select at, type, ok, email, user_id, ip, detail from security_event order by at desc limit 50'"

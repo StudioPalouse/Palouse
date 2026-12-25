@@ -9,7 +9,8 @@
   },
   "packageManager": "pnpm@12.25.1",
   "scripts": {
-    "dev": "docker compose up -d db && pnpm db:migrate && pnpm --parallel dev",
+    "db:up": "POSTGRES_PASSWORD=palouse APP_DB_PASSWORD=palouse_app BETTER_AUTH_SECRET=unused docker compose up -d --wait db",
+    "dev": "pnpm db:up && pnpm db:migrate && pnpm --parallel dev",
     "db:migrate": "pnpm --filter @palouse/server db:migrate",
     "db:generate": "pnpm --filter @palouse/db generate",
     "tokens": "node packages/ui/src/build-tokens.ts",
