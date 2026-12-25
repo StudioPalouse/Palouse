@@ -20,7 +20,7 @@ services:
       - ./apps/server/test/scan-result.json:/scan-result.json:ro
   scanner-db: !reset null
   github:
-    image: node:24-slim
+    image: node:26-slim
     network_mode: service:server
     command: ["node", "/fake-github.ts"]
     init: true
