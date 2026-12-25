@@ -35,11 +35,11 @@ test("sign up a company, let a colleague in, and delete it", async ({ browser },
   await page.goto(emailedLink(email));
   await expect(page.getByLabel("Organization name")).toHaveValue(/Freight$/);
   await page.getByLabel("Your name").fill("Ana Ruiz");
-  await page.getByLabel("Password").fill("a long test password");
+  await page.getByLabel("Password", { exact: true }).fill("a long test password");
+  await page.getByLabel("Confirm password").fill("a long test password");
   await check(page);
   await shot("create-organization");
   await page.getByRole("button", { name: "Create organization" }).click();
-  await page.getByLabel("Your password").fill("a long test password");
   await page.getByRole("button", { name: "Continue" }).click();
   const uri = (await page.getByRole("link", { name: "Open your authenticator app" }).getAttribute("href")) ?? "";
   await page.getByLabel("6-digit code").fill(totp(uri));
@@ -48,7 +48,8 @@ test("sign up a company, let a colleague in, and delete it", async ({ browser },
 
   await expect(page.getByRole("heading", { name: /^Set up / })).toBeVisible();
   await page.getByLabel(/^Only admins and reviewers/).check();
-  await page.getByRole("button", { name: "Delete A person reviews every change" }).click();
+  await page.getByLabel(/^Only work emails can sign up/).check();
+  await page.getByLabel(/^Don't test with real customer data/).check();
   await check(page);
   await shot("welcome");
   await page.getByRole("button", { name: "Finish" }).click();
@@ -60,7 +61,7 @@ test("sign up a company, let a colleague in, and delete it", async ({ browser },
 
   await page.goto("/policies");
   await expect(page.getByRole("heading", { name: "Only work emails can sign up" })).toBeVisible();
-  await expect(page.getByText("A person reviews every change")).toBeHidden();
+  await expect(page.getByText("Keep passwords and keys out of the code")).toBeHidden();
   await page.getByRole("button", { name: "Add policy" }).click();
   await page.getByLabel("Policy", { exact: true }).fill("Use our colors");
   await page.getByLabel("What builders should do").fill("Take them from the design tokens.");
@@ -72,7 +73,7 @@ test("sign up a company, let a colleague in, and delete it", async ({ browser },
   await expect(page.getByRole("heading", { name: "Use our colors" })).toBeHidden();
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByRole("button", { name: "Copy for a coding agent" }).click();
-  await expect(page.getByText(/^Copied 5 policies/)).toBeVisible();
+  await expect(page.getByText(/^Copied 2 policies/)).toBeVisible();
   await check(page);
   await shot("policies");
 
@@ -96,7 +97,8 @@ test("sign up a company, let a colleague in, and delete it", async ({ browser },
   await expect(page.getByText(/Send ben@.* this link yourself/)).toBeVisible();
   await other.goto(emailedLink(second));
   await other.getByLabel("Your name").fill("Ben Okafor");
-  await other.getByLabel("Password").fill("another long password");
+  await other.getByLabel("Password", { exact: true }).fill("another long password");
+  await other.getByLabel("Confirm password").fill("another long password");
   await other.getByRole("button", { name: "Create account" }).click();
   await expect(other.getByRole("complementary", { name: "Sign-in warning" })).toBeVisible();
   await expect(other.getByRole("link", { name: "Set up yours" })).toBeVisible();

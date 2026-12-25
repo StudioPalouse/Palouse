@@ -23,7 +23,7 @@ export default defineConfig({
         ...devices["Pixel 7"],
         viewport: { width: 360, height: 740 },
         colorScheme: "dark",
-        storageState: "test-results/admin.json",
+        storageState: "test-results/admin-phone.json",
       },
     },
   ],

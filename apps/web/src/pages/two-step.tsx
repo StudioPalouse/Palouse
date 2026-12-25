@@ -201,6 +201,7 @@ export function SetUpTwoStep() {
   const me = useQuery({ ...queries.me, retry: false });
   const [setup, setSetup] = useState<{ uri: string; backupCodes: string[] }>();
   const [on, setOn] = useState(false);
+  const start = useMutation({ mutationFn: api.startTwoStep, onSuccess: setSetup });
   if (me.error instanceof ApiError && me.error.status === 401) {
     return (
       <Door title="Two-step sign-in">
@@ -253,11 +254,10 @@ export function SetUpTwoStep() {
     <Door title="Set up two-step sign-in">
       <p>You'll enter a code from your phone when you sign in, so a stolen password isn't enough to get in.</p>
       <p>Any authenticator app works, such as 1Password, Google Authenticator or Microsoft Authenticator.</p>
-      <PasswordForm
-        action="Continue"
-        hint="To check it's you"
-        run={async (password) => setSetup(await api.startTwoStep(password))}
-      />
+      {start.error && <Alert>{start.error.message}</Alert>}
+      <button type="button" className="btn btn-primary" disabled={start.isPending} onClick={() => start.mutate()}>
+        Continue
+      </button>
       {me.data && <NotNow me={me.data} />}
     </Door>
   );
@@ -296,9 +296,7 @@ function NotNow({ me }: { me: Me }) {
       <button type="button" className="btn" disabled={skip.isPending} onClick={() => skip.mutate()}>
         Skip for {TWO_STEP_SKIP_DAYS} days
       </button>
-      <p className="small muted">
-        You can do this once. Until you set it up, you can't invite people, change roles or connect GitHub.
-      </p>
+      <p className="small muted">You can do this once. Until you set it up, you can't invite people or change roles.</p>
       {skip.error && <Alert>{skip.error.message}</Alert>}
     </>
   );

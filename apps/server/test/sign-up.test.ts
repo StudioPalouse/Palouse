@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { isWorkEmail } from "@palouse/core";
 import { schema } from "@palouse/db";
-import { STARTER_STANDARDS } from "@palouse/schemas";
+import { RESERVED_SLUGS, STARTER_STANDARDS } from "@palouse/schemas";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { createServer } from "../src/app.ts";
@@ -13,12 +13,12 @@ const newDomain = () => `co${randomBytes(5).toString("hex")}.com`;
 const linkFor = (email: string, from = Date.now()) => seal("sign-up", { email }, config.authSecret, from + 60_000);
 const anyone = client();
 
-async function signUp(domain = newDomain(), who = "first") {
+async function signUp(domain = newDomain(), who = "first", organizationName = "Ridgeline") {
   const email = `${who}@${domain}`;
   const token = linkFor(email);
   const done = await anyone("POST", "/sign-up/complete", {
     token,
-    organizationName: "Ridgeline",
+    organizationName,
     name: "First Person",
     password: PASSWORD,
   });
@@ -123,6 +123,36 @@ describe("signing up with a work email", () => {
   });
 });
 
+describe("an organization's address", () => {
+  const slugOf = async (o: { id: string; call: typeof anyone }) =>
+    (await o.call("GET", "/me")).body.organizations.find((x: { id: string }) => x.id === o.id).slug;
+  const word = () => `Co ${randomBytes(4).toString("hex")}`;
+
+  it("is its name, with a number when another company has it", async () => {
+    const name = word();
+    const [one, two] = [await signUp(newDomain(), "first", name), await signUp(newDomain(), "first", name)];
+    const slug = name.toLowerCase().replace(" ", "-");
+    expect([await slugOf(one), await slugOf(two)]).toEqual([slug, `${slug}-2`]);
+  });
+
+  it("is never one of Palouse's own pages", async () => {
+    for (const name of ["Apps", "sign in", "API"]) {
+      expect(RESERVED_SLUGS.has(await slugOf(await signUp(newDomain(), "first", name)))).toBe(false);
+    }
+  });
+
+  it("follows the name when that really changes", async () => {
+    const [name, next] = [word(), word()];
+    const org = await signUp(newDomain(), "first", name);
+    const before = await slugOf(org);
+    expect((await org.call("PATCH", "/organization", { name: name.toUpperCase() })).status).toBe(204);
+    expect(await slugOf(org)).toBe(before);
+    const taken = await signUp(newDomain(), "first", next);
+    expect((await org.call("PATCH", "/organization", { name: next })).status).toBe(204);
+    expect(await slugOf(org)).toBe(`${await slugOf(taken)}-2`);
+  });
+});
+
 describe("the next person from the same company", () => {
   it("asks to join, sees nothing until an admin answers, and joins with an invitation", async () => {
     const first = await signUp();
@@ -170,7 +200,7 @@ describe("the next person from the same company", () => {
 });
 
 describe("the first choices", () => {
-  it("are made once, by an admin, and only add the examples that were kept", async () => {
+  it("are made once, by an admin, and only add the examples that were picked", async () => {
     const first = await signUp();
     const member = await join(first.id, "member");
     const input = { requireTwoStep: true, standards: ["secrets", "made-up"] };

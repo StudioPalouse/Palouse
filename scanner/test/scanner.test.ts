@@ -75,7 +75,12 @@ describe("unpacking someone else's archive", () => {
     await expect(unpack(big, "", { ...LIMITS, files: 4 })).rejects.toThrow("too many files");
     await expect(unpack(big, "", { ...LIMITS, totalBytes: 3000 })).rejects.toThrow("too large");
     expect((await unpack(big, "", { ...LIMITS, fileBytes: 999 }).catch((e) => e)).message).toMatch(/no files/);
-    await expect(unpack([{ name: "repo/a", body: "x", size: 5000 }])).rejects.toThrow("ends too soon");
+    await expect(unpack([{ name: "repo/a", body: "x", size: 5000 }])).rejects.toThrow("didn't arrive whole");
+    // The download itself was cut off, which Node calls "unexpected end of file".
+    const box = await mkdtemp(join(tmpdir(), "palouse-extract-"));
+    const whole = tar(big);
+    await writeFile(join(box, "in.tar.gz"), whole.subarray(0, whole.length - 20));
+    await expect(extract(join(box, "in.tar.gz"), join(box, "out"))).rejects.toThrow("didn't arrive whole");
   });
 
   it("refuses names that mean something else on disk", () => {

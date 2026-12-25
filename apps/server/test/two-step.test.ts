@@ -34,7 +34,7 @@ async function newPerson(role: "admin" | "reviewer" | "member", organizationId =
 }
 async function withTwoStep(role: "admin" | "reviewer" | "member", organizationId = org.id) {
   const person = await newPerson(role, organizationId);
-  const { body } = await person.call("POST", `${TF}/enable`, { password: PASSWORD });
+  const { body } = await person.call("POST", "/me/two-step");
   const on = await person.call("POST", `${TF}/verify-totp`, { code: totp(body.uri) });
   expect([on.status, on.body]).toEqual([200, { ok: true }]);
   const cookie = cookiesOf(on.headers);
@@ -62,10 +62,15 @@ describe("two-step sign-in", () => {
     expect((await (await newPerson("member")).call("GET", "/apps")).status).toBe(200);
   });
 
-  it("needs the password to start, and a working code to finish", async () => {
+  it("starts without the password, and needs a working code to finish", async () => {
     const { call } = await newPerson("admin");
-    expect((await call("POST", `${TF}/enable`, { password: "wrong wrong wrong" })).status).toBe(400);
-    const { body } = await call("POST", `${TF}/enable`, { password: PASSWORD });
+    expect((await client()("POST", "/me/two-step")).status).toBe(401);
+    expect((await call("POST", "/me/two-step", undefined, { origin: "https://evil.example" })).status).toBe(403);
+    // The library's own way in asks for the password, and isn't open.
+    expect((await call("POST", `${TF}/enable`, { password: PASSWORD })).status).toBe(404);
+    await call("POST", "/me/two-step");
+    // Starting over replaces the first key, which was never used.
+    const { body } = await call("POST", "/me/two-step");
     expect(new URL(body.uri).searchParams.get("issuer")).toBe("Palouse");
     expect(body.backupCodes).toHaveLength(10);
     const wrong = await call("POST", `${TF}/verify-totp`, { code: "000000" });
@@ -73,10 +78,18 @@ describe("two-step sign-in", () => {
     expect((await call("GET", "/apps")).status).toBe(403);
   });
 
+  it("can't be started again once it's on, so an open session can't swap the phone", async () => {
+    const { email, call, uri } = await withTwoStep("admin");
+    const again = await call("POST", "/me/two-step");
+    expect([again.status, again.body.uri]).toEqual([409, undefined]);
+    const { pending } = await startSignIn(email);
+    expect((await pending("POST", `${TF}/verify-totp`, { code: totp(uri, 1) })).status).toBe(200);
+  });
+
   it("signs out sessions opened with only a password when it's turned on", async () => {
     const person = await newPerson("reviewer");
     const elsewhere = client((await signIn(person.email)).cookie);
-    const { body } = await person.call("POST", `${TF}/enable`, { password: PASSWORD });
+    const { body } = await person.call("POST", "/me/two-step");
     const on = await person.call("POST", `${TF}/verify-totp`, { code: totp(body.uri) });
     expect((await client(cookiesOf(on.headers))("GET", "/apps")).status).toBe(200);
     expect((await elsewhere("GET", "/me")).status).toBe(401);
@@ -183,7 +196,6 @@ describe("putting it off", () => {
       ["PATCH", `/members/${id}`, { role: "admin" }],
       ["DELETE", `/members/${id}`],
       ["DELETE", `/members/${id}/two-step`],
-      ["POST", "/connections/github", { installed: true }],
       ["DELETE", `/connections/${id}`],
       ["PATCH", "/organization", { name: "Mine" }],
       ["DELETE", "/organization", { name: "Two step" }],
@@ -191,6 +203,13 @@ describe("putting it off", () => {
       const res = await call(method, path, body);
       expect([path, res.status, res.body?.code]).toEqual([path, 403, "two_step"]);
     }
+  });
+
+  it("doesn't stop an admin from connecting GitHub, with or without a fresh sign-in", async () => {
+    const { email, call } = await newPerson("admin");
+    await call("POST", "/me/two-step-skip");
+    await leaveOpen(email);
+    expect((await call("POST", "/connections/github", { installed: true })).status).toBe(200);
   });
 
   it("isn't offered again after it was on, or to someone who isn't signed in", async () => {
@@ -215,7 +234,6 @@ describe("a session left open", () => {
       ["PATCH", `/members/${id}`, { role: "admin" }],
       ["DELETE", `/members/${id}`],
       ["DELETE", `/members/${id}/two-step`],
-      ["POST", "/connections/github", { installed: true }],
       ["DELETE", `/connections/${id}`],
       ["PATCH", "/organization", { name: "Mine" }],
       ["DELETE", "/organization", { name: "Two step" }],
@@ -240,7 +258,7 @@ describe("a lost phone", () => {
     expect(off.status).toBe(200);
     const call = client(cookiesOf(off.headers), org.id);
     expect((await call("GET", "/apps")).body.code).toBe("two_step");
-    expect((await call("POST", `${TF}/enable`, { password: PASSWORD })).body.backupCodes).toHaveLength(10);
+    expect((await call("POST", "/me/two-step")).body.backupCodes).toHaveLength(10);
   });
 
   it("can be cleared by an admin, which signs the person out and is recorded", async () => {

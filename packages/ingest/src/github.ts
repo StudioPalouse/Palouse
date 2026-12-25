@@ -236,13 +236,13 @@ export function createGitHub(config: GitHubConfig = {}) {
 
     /**
      * The newest code on a branch, packed by GitHub. Found by id, so a renamed repo still works.
-     * The caller has to read the stream or cancel it.
+     * The download starts when it's asked for, and then has to be read right away or canceled.
      */
     async archive(
       target: { repoId: string; branch: string; folder: string; private: boolean },
       installationId: string | null,
       signal: AbortSignal,
-    ): Promise<{ commit: string; files: number; body: ReadableStream<Uint8Array> }> {
+    ): Promise<{ commit: string; files: number; download: () => Promise<ReadableStream<Uint8Array>> }> {
       const token = installationId ? await installationToken(installationId) : undefined;
       const gone = (message: string) => (error: unknown) => {
         if (error instanceof GitHubError && error.reason === "not_found") throw new GitHubError("not_found", message);
@@ -275,9 +275,12 @@ export function createGitHub(config: GitHubConfig = {}) {
         (f) =>
           f.type === "blob" && f.mode.startsWith("100") && (!target.folder || f.path.startsWith(`${target.folder}/`)),
       ).length;
-      const res = await request(`${api}${base}/tarball/${head.sha}`, { token, signal });
-      if (!res.body) throw new GitHubError("unavailable", "GitHub sent no code. Try again in a minute.");
-      return { commit: head.sha, files, body: res.body };
+      const download = async () => {
+        const res = await request(`${api}${base}/tarball/${head.sha}`, { token, signal });
+        if (!res.body) throw new GitHubError("unavailable", "GitHub sent no code. Try again in a minute.");
+        return res.body;
+      };
+      return { commit: head.sha, files, download };
     },
 
     /** Reads a few text files at one commit. Nothing is cloned, unpacked or run. */

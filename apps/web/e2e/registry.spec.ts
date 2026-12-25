@@ -27,6 +27,7 @@ test("connect GitHub and add an app from its repo", async ({ page }, info) => {
   await page.getByRole("link", { name: "Add app" }).first().click();
   await page.getByRole("button", { name: "Connect GitHub" }).click();
   await expect(page.getByText("GitHub is connected")).toBeVisible();
+  await expect(page).toHaveURL(/\/ridgeline-freight\/apps\/new\?github=connected$/);
   await expect(page.getByRole("button", { name: "Add ridgeline/invoice-matcher" })).toBeVisible();
   await check(page);
   await shot("repo");
@@ -79,6 +80,10 @@ test("scan an app and follow a finding", async ({ page }, info) => {
     .click();
   await page.getByRole("button", { name: "Scan", exact: true }).click();
   await expect(page.getByRole("button", { name: "Scanning" })).toBeDisabled();
+  await expect(page.getByRole("list", { name: "Scan progress" }).locator("[aria-current=step]")).toHaveText(
+    /^Check the code/,
+  );
+  await shot("scanning");
   await check(page);
   // Shows up without a reload.
   await expect(page.getByText("Needs review")).toBeVisible({ timeout: 15_000 });
@@ -220,7 +225,8 @@ test("invite someone and pass the link on", async ({ page, browser }, info) => {
   const other = await theirs.newPage();
   await other.goto(link);
   await other.getByLabel("Your name").fill("Lena Fischer");
-  await other.getByLabel("Password").fill("another long password");
+  await other.getByLabel("Password", { exact: true }).fill("another long password");
+  await other.getByLabel("Confirm password").fill("another long password");
   await check(other);
   await other.getByRole("button", { name: "Create account" }).click();
   await expect(other.getByRole("heading", { name: "Set up two-step sign-in" })).toBeVisible();
@@ -233,7 +239,6 @@ test("invite someone and pass the link on", async ({ page, browser }, info) => {
   await other.screenshot({ path: `test-results/shots/${info.project.name}-skipped.png` });
   await other.getByRole("complementary", { name: "Two-step sign-in" }).getByRole("link", { name: "Set it up" }).click();
   await expect(other.getByRole("button", { name: /^Skip/ })).toBeHidden();
-  await other.getByLabel("Your password").fill("another long password");
   await check(other);
   await other.getByRole("button", { name: "Continue" }).click();
   const uri = (await other.getByRole("link", { name: "Open your authenticator app" }).getAttribute("href")) ?? "";
@@ -310,7 +315,64 @@ test("move between organizations", async ({ page }, info) => {
   await page.screenshot({ path: `test-results/shots/${info.project.name}-switch.png` });
   await pick.selectOption("Ridgeline Labs");
   await expect(page.getByRole("heading", { name: "Add your first app" })).toBeVisible();
+  await expect(page).toHaveURL(/\/labs$/);
   expect(asked.at(-1)).toBe(second.id);
+
+  // The address decides, even though the other one was used last.
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Ridgeline Freight", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Apps" }).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/ridgeline-freight$/);
+  await expect.poll(() => asked.at(-1)).not.toBe(second.id);
+  await page.goto("/labs");
+  await expect.poll(() => asked.at(-1)).toBe(second.id);
+});
+
+test("the address says which organization a page is in", async ({ page }, info) => {
+  // Links from before addresses had a name in them still work.
+  await page.goto("/findings?from=old#top");
+  await expect(page).toHaveURL(/\/ridgeline-freight\/findings\?from=old#top$/);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Findings", level: 1 })).toBeVisible();
+  await page.goto("/someone-else/findings");
+  await expect(page.getByText("There's no organization at this address, or you aren't in it.")).toBeVisible();
+  // The browser logs the refusal itself.
+  forgive("no organization at this address");
+  await check(page);
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-wrong-address.png` });
+  await page.getByRole("link", { name: "Go to apps" }).click();
+  await expect(page).toHaveURL(/\/ridgeline-freight$/);
+});
+
+test("the menu stays put while the next area loads", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Apps", level: 1 })).toBeVisible();
+  const menu = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
+  // Longer than the router waits before it shows that it's loading.
+  await page.route("**/api/v1/systems", async (route) => {
+    await new Promise((r) => setTimeout(r, 1_800));
+    await route.continue();
+  });
+  await page.evaluate(() => {
+    const seen = { hidden: 0, frames: 0 };
+    Object.assign(window, { seen });
+    const nav = [...document.querySelectorAll("nav")].find((n) => n.checkVisibility());
+    const look = () => {
+      seen.frames++;
+      if (!nav?.isConnected || !nav.checkVisibility()) seen.hidden++;
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await menu.getByRole("link", { name: "Systems" }).click();
+  await expect(page.getByText("Loading", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Systems", level: 1 })).toBeVisible();
+  await menu.getByRole("link", { name: "Members" }).click();
+  await expect(page.getByRole("heading", { name: "Members", level: 1 })).toBeVisible();
+  // Also shows that the page was never loaded again, or this would be gone.
+  const seen = await page.evaluate(() => (window as unknown as { seen: { hidden: number; frames: number } }).seen);
+  expect(seen.frames).toBeGreaterThan(30);
+  expect(seen.hidden).toBe(0);
 });
 
 test("the activity log shows the changes and that they're intact", async ({ page }, info) => {

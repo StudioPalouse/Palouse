@@ -18,10 +18,11 @@ export {
   releaseScan,
   requestScan,
   type ScanJob,
+  setScanStep,
 } from "./scans.ts";
 export * from "./security.ts";
 export { askToJoin, createOrganization, previewSignUp } from "./sign-up.ts";
-export { slugify } from "./slug.ts";
+export { claimAddress, slugify } from "./slug.ts";
 export {
   connectGitHub,
   disconnect,

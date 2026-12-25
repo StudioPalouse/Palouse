@@ -7,6 +7,7 @@ import { join as path } from "node:path";
 import { claimScan, finishScan } from "@palouse/core";
 import { schema } from "@palouse/db";
 import { readScan, TOOLS } from "@palouse/sarif";
+import type { ScanStep } from "@palouse/schemas";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { flyScanner } from "../src/scan-fly.ts";
@@ -14,7 +15,7 @@ import { folderScanner } from "../src/scan-folder.ts";
 import { capped, ScanError, type Scanner } from "../src/scanner.ts";
 import { createWorker } from "../src/worker.ts";
 import { repos } from "./fake-github.ts";
-import { type Client, db, githubClient, join, newOrganization, ownerDb, scans } from "./helpers.ts";
+import { type Client, db, github, githubClient, join, newOrganization, ownerDb, scans } from "./helpers.ts";
 
 type Hit = { rule: string; path?: string; code?: string };
 /** What the scanner container sends back. */
@@ -65,7 +66,7 @@ let run: Scanner = async () => answer();
 const worker = createWorker({ db, github: githubClient, scanner: (job) => run(job) });
 const gives = (...args: Parameters<typeof answer>) => {
   run = async ({ archive }) => {
-    for await (const _ of archive);
+    for await (const _ of await archive());
     return answer(...args);
   };
 };
@@ -351,7 +352,7 @@ describe("the code that's scanned", () => {
     const id = await addApp(admin, "ridgeline/invoice-matcher");
     let bytes = 0;
     run = async ({ archive }) => {
-      for await (const chunk of archive) bytes += chunk.length;
+      for await (const chunk of await archive()) bytes += chunk.length;
       return answer();
     };
     expect((await scan(id)).status).toBe("done");
@@ -400,6 +401,41 @@ describe("the code that's scanned", () => {
     await scan(branched);
     await ownerDb.update(schema.appSource).set({ branch: "dev" }).where(eq(schema.appSource.appId, branched));
     expect((await app(branched)).status).toBe("not_scanned");
+  });
+});
+
+describe("the progress of a scan", () => {
+  it("is shown while it runs, and starts the download only when the scanner asks for the code", async () => {
+    const id = await addApp(admin);
+    const downloads = () => github.requests.filter((r) => r.url.includes("/tarball/")).length;
+    const before = downloads();
+    const pause = { ready: () => {}, checked: () => {} };
+    const ready = new Promise<void>((resolve) => {
+      pause.ready = resolve;
+    });
+    const checked = new Promise<void>((resolve) => {
+      pause.checked = resolve;
+    });
+    run = async ({ archive, onStep }) => {
+      onStep("updating");
+      await ready;
+      onStep("reading");
+      for await (const _ of await archive());
+      onStep("checking");
+      await checked;
+      return answer();
+    };
+    expect((await admin("POST", `/apps/${id}/scans`)).body).toMatchObject({ status: "queued", step: null });
+    const step = async () => (await app(id)).lastScan.step;
+    await expect.poll(step).toBe("updating");
+    expect((await app(id)).lastScan.startedAt).toBeTruthy();
+    expect(downloads()).toBe(before);
+    pause.ready();
+    await expect.poll(step).toBe("checking");
+    expect(downloads()).toBe(before + 1);
+    pause.checked();
+    await worker.idle();
+    expect((await app(id)).lastScan).toMatchObject({ status: "done", step: null });
   });
 });
 
@@ -469,9 +505,10 @@ const code = async function* () {
   yield Buffer.from("code");
 };
 const jobOf = (signal = AbortSignal.timeout(10_000)) => ({
-  archive: code(),
+  archive: async () => code(),
   folder: "apps/ünïcode",
   signal,
+  onStep: (_: ScanStep) => {},
 });
 
 describe("handing code to the self-hosted scanner", () => {
@@ -591,8 +628,17 @@ describe("scanning on a machine of its own", () => {
 
   it("refreshes old vulnerability data first, on a machine that gets no code", async () => {
     const fly = await fakeFly({ dataAge: 25 * 3_600_000 });
-    await fly.scanner(jobOf());
+    const steps: ScanStep[] = [];
+    let before: string[] = [];
+    const archive = async () => {
+      // GitHub cuts off a download that waits for minutes, so it can't have started before the machine was ready.
+      before = [...fly.log];
+      return code();
+    };
+    await fly.scanner({ ...jobOf(), archive, onStep: (step) => steps.push(step) });
     expect(fly.log).toEqual(["start scan", "destroy scan", "start data", "destroy data", "start scan", "destroy scan"]);
+    expect(before).toEqual(fly.log.slice(0, -1));
+    expect(steps).toEqual(["updating", "preparing", "reading", "checking"]);
     fly.close();
   });
 

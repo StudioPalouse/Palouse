@@ -6,7 +6,7 @@ import type { Context } from "./context.ts";
 import { AppError } from "./errors.ts";
 import { newInvitationToken } from "./members.ts";
 import { notify } from "./notifications.ts";
-import { slugify } from "./slug.ts";
+import { claimAddress } from "./slug.ts";
 import { domainOf, isWorkEmail, WORK_EMAIL } from "./work-email.ts";
 
 const { invitation, member, organization, person, user } = schema;
@@ -45,8 +45,7 @@ export function createOrganization(db: Db, who: Context["user"], name: string) {
     if (taken) throw new AppError(409, `${taken.name} is already on Palouse. Ask to join it instead.`);
     const id = randomUUID();
     await setScope(tx, { organizationId: id });
-    // Names can repeat between companies, so the slug gets a part that doesn't.
-    await tx.insert(organization).values({ id, name, domain, slug: `${slugify(name)}-${id.slice(0, 8)}` });
+    await claimAddress(tx, { id, name }, (step, slug) => step.insert(organization).values({ id, name, domain, slug }));
     await tx.insert(member).values({ organizationId: id, userId: who.id, role: "admin" });
     await tx.insert(person).values({ organizationId: id, name: who.name, email: who.email, userId: who.id });
     await audit(
@@ -94,7 +93,7 @@ export function askToJoin(db: Db, email: string) {
       .from(member)
       .innerJoin(user, eq(user.id, member.userId))
       .where(and(eq(member.organizationId, org.id), eq(member.role, "admin")));
-    if (open) return { organizationName: org.name, tell: [] };
+    if (open) return { organizationName: org.name, slug: org.slug, tell: [] };
     const [row] = await tx
       .insert(invitation)
       .values({
@@ -113,6 +112,6 @@ export function askToJoin(db: Db, email: string) {
     );
     const ids = admins.map((a) => a.id);
     await notify(tx, org.id, ids, { type: "join_requested", detail: email });
-    return { organizationName: org.name, tell: admins.map((a) => a.email) };
+    return { organizationName: org.name, slug: org.slug, tell: admins.map((a) => a.email) };
   });
 }

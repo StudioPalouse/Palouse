@@ -1,7 +1,8 @@
-import { claimScan, failScan, finishScan, releaseScan, type ScanJob } from "@palouse/core";
+import { claimScan, failScan, finishScan, releaseScan, type ScanJob, setScanStep } from "@palouse/core";
 import type { Db } from "@palouse/db";
 import { type GitHub, GitHubError } from "@palouse/ingest";
 import { readScan } from "@palouse/sarif";
+import type { ScanStep } from "@palouse/schemas";
 import { logError } from "./log.ts";
 import { ScanError, type Scanner } from "./scanner.ts";
 
@@ -16,11 +17,25 @@ export function createWorker(deps: { db: Db; github: GitHub; scanner: Scanner })
 
   async function run(job: ScanJob) {
     const signal = AbortSignal.any([stopping.signal, AbortSignal.timeout(MAX_TIME)]);
+    let body: ReadableStream<Uint8Array> | undefined;
+    // One after another, so a slow one can't overwrite the next. Not knowing the step never stops a scan.
+    let told = Promise.resolve();
+    const onStep = (step: ScanStep) => {
+      told = told.then(() => setScanStep(db, job, step)).catch((error) => logError("scan-step", error));
+    };
     try {
-      const { body, ...code } = await github.archive(job, job.installationId, signal);
-      const raw = await scanner({ archive: body, folder: job.folder, signal }).finally(() =>
-        body.locked ? undefined : body.cancel(),
+      const { download, ...code } = await github.archive(job, job.installationId, signal);
+      // The server may have been told to stop while GitHub was answering.
+      signal.throwIfAborted();
+      const archive = async () => {
+        body = await download();
+        return body;
+      };
+      const raw = await scanner({ archive, folder: job.folder, signal, onStep }).finally(() =>
+        body?.locked ? undefined : body?.cancel(),
       );
+      onStep("saving");
+      await told;
       await finishScan(db, job, code, readScan(raw));
     } catch (error) {
       if (stopping.signal.aborted) return releaseScan(db, job);

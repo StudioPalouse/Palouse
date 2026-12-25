@@ -1,6 +1,14 @@
+import type { ScanStep } from "@palouse/schemas";
+
 /** Runs the scanner on one archive, somewhere it can't reach anything. Gives back its answer, unread. */
 export type Scanner = (job: {
-  archive: AsyncIterable<Uint8Array>;
+  /**
+   * Starts the download. Call it when there's somewhere to put the code: GitHub cuts off a download that
+   * nobody reads, and getting a scanner ready can take minutes.
+   */
+  archive: () => Promise<AsyncIterable<Uint8Array>>;
+  /** Tells the person waiting what's happening. */
+  onStep: (step: ScanStep) => void;
   folder: string;
   signal: AbortSignal;
 }) => Promise<unknown>;

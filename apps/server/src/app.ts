@@ -33,7 +33,7 @@ import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
-import { type Auth, createAccount } from "./auth.ts";
+import { type Auth, createAccount, startTwoStep } from "./auth.ts";
 import { CONFIRM, handleAuth } from "./auth-routes.ts";
 import type { config as Config } from "./config.ts";
 import { openState, sealState } from "./github-state.ts";
@@ -206,6 +206,19 @@ export function createServer(deps: {
       organizations: await core.listOrganizations(db, user.id),
     } satisfies Me);
   });
+  api.post("/me/two-step", async (c) => {
+    const { user } = c.get("signedIn");
+    const setup = await startTwoStep(auth, db, user);
+    await core.recordSecurityEvent(db, {
+      type: "two_step_started",
+      ok: !!setup,
+      userId: user.id,
+      ip: clientIp(c),
+      userAgent: c.req.header("user-agent"),
+    });
+    if (!setup) throw new core.AppError(409, "Two-step sign-in is already on. Change your phone on the account page.");
+    return c.json(setup);
+  });
   api.post("/me/two-step-skip", async (c) => {
     const { user } = c.get("signedIn");
     const until = await core.skipTwoStep(db, user.id);
@@ -222,11 +235,13 @@ export function createServer(deps: {
   // GitHub sends the admin back here. The state says which organization they started from.
   api.get("/connections/github/callback", async (c) => {
     const user = c.get("user");
-    const back = (result: string) => c.redirect(`/apps/new?github=${result}`);
+    let place = "";
+    const back = (result: string) => c.redirect(`${place}/apps/new?github=${result}`);
     const state = openState(c.req.query("state"), config.authSecret);
     if (!state || state.userId !== user.id) return back("expired");
     const org = (await core.listOrganizations(db, user.id)).find((o) => o.id === state.organizationId);
-    if (org?.role !== "admin" || !c.get("signedIn").twoStep) return back("not-allowed");
+    if (org) place = `/${org.slug}`;
+    if (org?.role !== "admin") return back("not-allowed");
     const code = c.req.query("code");
     // An organization member who isn't a GitHub admin can only ask for the install.
     if (c.req.query("setup_action") === "request") return back("requested");
@@ -343,7 +358,8 @@ export function createServer(deps: {
       connections: await core.listConnections(c.get("ctx"), github),
     } satisfies Connections),
   );
-  api.post("/connections/github", confirmed, async (c) => {
+  // Doesn't ask for a code. GitHub asks who they are, and it only lets Palouse read what they pick there.
+  api.post("/connections/github", async (c) => {
     const { organizationId, user, role } = c.get("ctx");
     if (role !== "admin") throw fail(403, "Only admins can do this");
     const { installed } = await body(c, z.strictObject({ installed: z.boolean() }));

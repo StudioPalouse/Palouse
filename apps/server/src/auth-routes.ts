@@ -2,7 +2,7 @@ import * as core from "@palouse/core";
 import type { Db } from "@palouse/db";
 import { type Auth, CLIENT_IP_HEADER } from "./auth.ts";
 import { logError } from "./log.ts";
-import { type MailConfig, sendMail, twoStepOffEmail } from "./mail.ts";
+import { type MailConfig, sendMail, twoStepOffEmail, twoStepOnEmail } from "./mail.ts";
 
 /**
  * The only sign-in addresses anyone can reach. Better Auth has many more, such as changing your
@@ -14,7 +14,6 @@ const ROUTES = {
   "/request-password-reset": "password_reset_requested",
   "/reset-password": "password_reset",
   "/change-password": "password_changed",
-  "/two-factor/enable": "two_step_started",
   "/two-factor/verify-totp": "two_step_code",
   "/two-factor/verify-backup-code": "backup_code",
   "/two-factor/disable": "two_step_off",
@@ -23,7 +22,7 @@ const ROUTES = {
 type Type = (typeof ROUTES)[keyof typeof ROUTES];
 
 /** Checked against the password of whoever is signed in. */
-const PASSWORD_AGAIN: Type[] = ["password_changed", "two_step_started", "two_step_off", "backup_codes_replaced"];
+const PASSWORD_AGAIN: Type[] = ["password_changed", "two_step_off", "backup_codes_replaced"];
 const CODES: Type[] = ["two_step_code", "backup_code"];
 /** Someone who finds an open session shouldn't be able to remove the second step, even with the password. */
 const RECENT: Type[] = ["two_step_off", "backup_codes_replaced"];
@@ -52,7 +51,6 @@ type Answer = {
   message?: string;
   error?: string;
   twoFactorRedirect?: boolean;
-  totpURI?: string;
   backupCodes?: string[];
 };
 
@@ -138,10 +136,9 @@ export async function handleAuth(
       }
     }
   }
-  if (response.ok && current && type === "two_step_off") {
-    void sendMail(twoStepOffEmail({ to: current.user.email, baseUrl: config.baseUrl }), config).catch((error) =>
-      logError("mail", error),
-    );
+  if (response.ok && current && (type === "two_step_off" || turnedOn)) {
+    const mail = (turnedOn ? twoStepOnEmail : twoStepOffEmail)({ to: current.user.email, baseUrl: config.baseUrl });
+    void sendMail(mail, config).catch((error) => logError("mail", error));
   }
 
   const twoStep = answer?.twoFactorRedirect === true;
@@ -167,7 +164,6 @@ export async function handleAuth(
     {
       ok: true,
       ...(twoStep ? { twoStep } : {}),
-      ...(type === "two_step_started" ? { uri: answer?.totpURI, backupCodes: answer?.backupCodes } : {}),
       ...(type === "backup_codes_replaced" ? { backupCodes: answer?.backupCodes } : {}),
     },
     new Headers(response.headers),

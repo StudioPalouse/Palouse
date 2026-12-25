@@ -4,6 +4,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { claimAddress, slugify } from "./slug.ts";
 import { addStarters } from "./standards.ts";
 
 const { invitation, member, organization, scan, sourceConnection, user } = schema;
@@ -30,6 +31,12 @@ export function updateOrganization(ctx: Context, input: UpdateOrganizationInput)
     const org = await lock(tx, ctx);
     const { name = org.name, requireTwoStep = org.requireTwoStep } = input;
     await tx.update(organization).set({ name, requireTwoStep }).where(eq(organization.id, ctx.organizationId));
+    // The address follows the name, but a change such as capital letters doesn't move it.
+    if (slugify(name) !== slugify(org.name)) {
+      await claimAddress(tx, { id: org.id, name }, (step, slug) =>
+        step.update(organization).set({ slug }).where(eq(organization.id, ctx.organizationId)),
+      );
+    }
     if (name !== org.name) {
       await audit(tx, ctx, {
         action: "organization.renamed",

@@ -81,9 +81,9 @@ export function signUpRoutes(deps: {
 
   routes.post("/ask", async (c) => {
     const email = emailIn((await read(c, signUpTokenInput)).token);
-    const { organizationName, tell } = await core.askToJoin(db, email);
+    const { organizationName, slug, tell } = await core.askToJoin(db, email);
     for (const to of tell) {
-      const mail = joinRequestEmail({ to, email, organization: organizationName, baseUrl: config.baseUrl });
+      const mail = joinRequestEmail({ to, email, organization: organizationName, slug, baseUrl: config.baseUrl });
       await sendMail(mail, config).catch((error) => logError("mail", error));
     }
     return c.body(null, 204);

@@ -1,7 +1,7 @@
 import { KEEP_DELETED_MONTHS, TWO_STEP_SKIP_DAYS } from "@palouse/schemas";
 import { Alert, Icon, SelectField, TextField } from "@palouse/ui";
 import { useMutation } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, currentOrg, queries, queryClient } from "../api.ts";
 import { ROLE_LABEL } from "../format.ts";
@@ -15,11 +15,8 @@ export function SwitchOrganization() {
     <SelectField
       label="Switch organization"
       value={org.id}
-      onChange={(e) => {
-        currentOrg.set(e.target.value);
-        // Start clean, so nothing from the other organization stays on screen.
-        location.assign("/");
-      }}
+      // A new page, so nothing from the other organization stays on screen.
+      onChange={(e) => location.assign(`/${organizations.find((o) => o.id === e.target.value)?.slug ?? ""}`)}
     >
       {organizations.map((o) => (
         <option key={o.id} value={o.id}>
@@ -76,7 +73,7 @@ export function Organization() {
       )}
       {isAdmin ? (
         <>
-          <Rename key={org.id} name={org.name} />
+          <Rename key={org.id} name={org.name} slug={org.slug} />
           <TwoStepSetting key={`${org.id}${org.requireTwoStep}`} required={org.requireTwoStep} />
         </>
       ) : (
@@ -98,10 +95,15 @@ export function Organization() {
   );
 }
 
-function Rename({ name }: { name: string }) {
+function Rename({ name, slug }: { name: string; slug: string }) {
+  const navigate = useNavigate();
   const save = useMutation({
     mutationFn: (form: FormData) => api.updateOrganization({ name: String(form.get("name")).trim() }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queries.me.queryKey }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queries.me.queryKey });
+      // The address follows the name.
+      await navigate({ to: "/organization", replace: true });
+    },
   });
   return (
     <form
@@ -111,7 +113,14 @@ function Rename({ name }: { name: string }) {
         save.mutate(new FormData(e.currentTarget));
       }}
     >
-      <TextField label="Organization name" name="name" defaultValue={name} maxLength={120} required />
+      <TextField
+        label="Organization name"
+        name="name"
+        defaultValue={name}
+        maxLength={120}
+        hint={`It's in the address of your pages: ${location.host}/${slug}. Links people saved stop working if you change it.`}
+        required
+      />
       {save.error && <Alert>{save.error.message}</Alert>}
       {save.isSuccess && <p role="status">Saved.</p>}
       <button type="submit" className="btn self-start" disabled={save.isPending}>
