@@ -21,7 +21,7 @@ const start = async (call: Client) => {
 const finish = async (call: Client, query: Record<string, string>) => {
   const res = await call("GET", `/connections/github/callback?${new URLSearchParams(query)}`);
   expect(res.status).toBe(302);
-  return res.headers.get("location")?.replace("/apps/new?github=", "");
+  return res.headers.get("location")?.replace(/^.*\/apps\/new\?github=/, "");
 };
 const connections = async (call: Client) => (await call("GET", "/connections")).body.connections;
 const inspect = (call: Client, repo: string, folder?: string) =>

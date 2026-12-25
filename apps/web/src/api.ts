@@ -43,17 +43,21 @@ export class ApiError extends Error {
 }
 
 const ORG_KEY = "palouse.organization";
+/** The one this page shows. Kept here because the browser's Back button can bring a page back after another switched. */
+let onScreen: string | null = null;
 /**
- * Each tab stays in the organization it opened, so switching in one can't make another save to the wrong
- * place. New tabs start in whichever was used last.
+ * The address says which organization a page belongs to, so switching in one tab can't make another save to the
+ * wrong place. This remembers it for addresses that don't say, such as "/".
  */
 export const currentOrg = {
-  get: () => sessionStorage.getItem(ORG_KEY) ?? localStorage.getItem(ORG_KEY),
+  get: () => onScreen ?? sessionStorage.getItem(ORG_KEY) ?? localStorage.getItem(ORG_KEY),
   set: (id: string) => {
+    onScreen = id;
     sessionStorage.setItem(ORG_KEY, id);
     localStorage.setItem(ORG_KEY, id);
   },
   clear: () => {
+    onScreen = null;
     sessionStorage.removeItem(ORG_KEY);
     localStorage.removeItem(ORG_KEY);
   },
@@ -143,8 +147,7 @@ export const api = {
     call<{ twoStep?: boolean }>("POST", "/auth/sign-in/email", { email, password }),
   sendCode: (code: string) => call("POST", "/auth/two-factor/verify-totp", { code }),
   sendBackupCode: (code: string) => call("POST", "/auth/two-factor/verify-backup-code", { code }),
-  startTwoStep: (password: string) =>
-    call<{ uri: string; backupCodes: string[] }>("POST", "/auth/two-factor/enable", { password }),
+  startTwoStep: () => call<{ uri: string; backupCodes: string[] }>("POST", "/v1/me/two-step"),
   stopTwoStep: (password: string) => call("POST", "/auth/two-factor/disable", { password }),
   newBackupCodes: (password: string) =>
     call<{ backupCodes: string[] }>("POST", "/auth/two-factor/generate-backup-codes", { password }),

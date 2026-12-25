@@ -50,7 +50,7 @@ async function add(tx: Tx, ctx: Context, input: StandardInput) {
   return view(row);
 }
 
-/** The examples someone chose to keep while setting up. */
+/** The examples someone picked while setting up. */
 export async function addStarters(tx: Tx, ctx: Context, keys: string[]) {
   for (const { key, ...s } of STARTER_STANDARDS) if (keys.includes(key)) await add(tx, ctx, s);
 }

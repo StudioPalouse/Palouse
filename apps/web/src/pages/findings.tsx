@@ -4,6 +4,7 @@ import {
   type FindingCategory,
   packageAdvice,
   type ScanStatus,
+  type ScanStep,
   type ScanSummary,
   SEVERITIES,
   type SeverityCounts,
@@ -12,7 +13,7 @@ import {
 import { Alert, Icon, type IconName, Severity, Status } from "@palouse/ui";
 import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
 import { formatMoment, plural } from "../format.ts";
 import { Back, PageHeader } from "../layout.tsx";
@@ -363,6 +364,60 @@ export function ScanState({ status }: { status: ScanStatus }) {
   return <State icon={icon} tone={tone} label={label} />;
 }
 
+const STEPS: { label: string; is: ScanStep[] }[] = [
+  { label: "Get a scanner ready", is: ["preparing", "updating"] },
+  { label: "Copy the code to it", is: ["reading"] },
+  { label: "Check the code and its packages", is: ["checking"] },
+  { label: "Save what it found", is: ["saving"] },
+];
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1_000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/** How far a scan is. The steps don't take equally long, so it doesn't guess at a percentage. */
+function Progress({ scan }: { scan: ScanSummary }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, []);
+  if (scan.status === "queued") return <p>Waiting for another scan to finish. This one starts by itself.</p>;
+  const current = STEPS.findIndex((s) => scan.step && s.is.includes(scan.step));
+  return (
+    <div className="flex flex-col gap-2">
+      <ol className="flex flex-col gap-1.5" aria-label="Scan progress">
+        {STEPS.map(({ label }, i) => (
+          <li
+            key={label}
+            aria-current={i === current ? "step" : undefined}
+            className={`flex gap-2 ${i === current ? "font-semibold" : "muted"}`}
+          >
+            <span className={`pt-0.5 ${i < current ? "text-(--ok)" : ""}`}>
+              <Icon name={i < current ? "ok" : i === current ? "wait" : "none"} />
+            </span>
+            <span>
+              {label}
+              {i < current && <span className="sr-only">, done</span>}
+              {i === current && scan.step === "updating" && (
+                <span className="small block font-normal">
+                  Downloading today's lists of known flaws. This happens about once a day and takes about 3 minutes.
+                </span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {scan.startedAt && (
+        // Not read out, because it changes every second.
+        <p className="small muted tabular-nums" aria-live="off">
+          {clock(now - Date.parse(scan.startedAt))} so far
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function useScan(id: string) {
   return useMutation({
     mutationFn: () => api.scan(id),
@@ -457,6 +512,7 @@ export function ReleaseStatus({ app }: { app: App }) {
         <Status status={app.status} />
       </div>
       <p className="max-w-[70ch]">{text}</p>
+      {app.status === "scanning" && last && <Progress scan={last} />}
       {app.status !== "retired" && last && <Notes notes={last.notes} />}
       {app.status === "scan_failed" && counts && <p>Open findings: {counts}.</p>}
       {last?.finishedAt && app.status !== "retired" && (
@@ -528,7 +584,7 @@ export function ScanDetail() {
   const { id } = useParams({ from: "/shell/scans/$id" });
   const { data: s } = useSuspenseQuery({
     ...queries.scan(id),
-    refetchInterval: (q) => (q.state.data?.finishedAt ? false : 3_000),
+    refetchInterval: (q) => (q.state.data?.finishedAt ? false : 2_000),
   });
   return (
     <>
@@ -553,6 +609,7 @@ export function ScanDetail() {
                 ? `${s.counts.opened} new and ${s.counts.resolved} fixed. After this scan, the app had ${countsText(s.counts) || "no"} open findings.`
                 : "This usually takes a minute or two.")}
           </p>
+          {!s.finishedAt && <Progress scan={s} />}
           <Notes notes={s.notes} />
           {s.counts && SEVERITIES.some((level) => s.counts?.[level]) && (
             <CopyPrompt appId={s.app.id} what="Covers everything open in the app now, for a coding agent.">

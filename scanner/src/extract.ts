@@ -73,10 +73,14 @@ export async function extract(archive: string, target: string, folder = "", limi
     let need = n;
     while (need > 0) {
       if (!buffer.length) {
-        const next = await chunks.next();
+        const next = await chunks.next().catch((error) => {
+          // Node's own words, like "unexpected end of file", don't say what happened or what to do.
+          if (!String(error?.code).startsWith("Z_")) throw error;
+          throw new Error("GitHub's copy of the code didn't arrive whole. Scan again.");
+        });
         if (next.done) {
           if (need === n) return null;
-          throw new Error("The archive ends too soon");
+          throw new Error("GitHub's copy of the code didn't arrive whole. Scan again.");
         }
         buffer = next.value;
         unpacked += buffer.length;

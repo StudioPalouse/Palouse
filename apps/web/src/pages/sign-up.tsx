@@ -1,11 +1,10 @@
-import { PASSWORD_MIN } from "@palouse/schemas";
 import { Alert, TextField } from "@palouse/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, currentOrg, queries, queryClient } from "../api.ts";
 import { Door } from "../layout.tsx";
-import { newPassword, SIGN_UP_KEY, takeToken, values } from "./door.tsx";
+import { ChoosePassword, SIGN_UP_KEY, takeToken, values } from "./door.tsx";
 
 /** From the link, or an earlier one. Kept for this tab, so it survives going to sign in and back. */
 function keptToken() {
@@ -192,7 +191,7 @@ function FromEmail({ token, startOver }: { token: string; startOver: () => void 
         {!signedInAs && (
           <>
             <TextField label="Your name" name="name" autoComplete="name" maxLength={120} required />
-            <TextField label="Password" {...newPassword} hint={`At least ${PASSWORD_MIN} characters`} />
+            <ChoosePassword />
           </>
         )}
         {create.error && <Alert>{create.error.message}</Alert>}

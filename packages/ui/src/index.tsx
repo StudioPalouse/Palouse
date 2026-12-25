@@ -1,6 +1,6 @@
 import { type AppStatus, type Severity as Level, SEVERITIES } from "@palouse/schemas";
 import {
-  type InputHTMLAttributes,
+  type ComponentProps,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -143,13 +143,7 @@ export const RequiredNote = () => (
   </p>
 );
 
-export function TextField({
-  label,
-  hint,
-  error,
-  required,
-  ...rest
-}: FieldProps & InputHTMLAttributes<HTMLInputElement>) {
+export function TextField({ label, hint, error, required, ...rest }: FieldProps & ComponentProps<"input">) {
   return (
     <Field label={label} hint={hint} error={error} required={required}>
       {(props) => <input className="input" required={required} {...rest} {...props} />}
@@ -182,6 +176,13 @@ export function SelectField({
     </Field>
   );
 }
+
+/** Where something will be, while it's on its way. */
+export const Loading = () => (
+  <p role="status" className="muted p-5">
+    Loading
+  </p>
+);
 
 export function Alert({ children }: { children: ReactNode }) {
   return (

@@ -68,13 +68,19 @@ export const signUpEmail = (opts: { to: string; url: string; hours: number }) =>
     url: opts.url,
   });
 
-export const joinRequestEmail = (opts: { to: string; email: string; organization: string; baseUrl: string }) =>
+export const joinRequestEmail = (opts: {
+  to: string;
+  email: string;
+  organization: string;
+  slug: string;
+  baseUrl: string;
+}) =>
   actionEmail({
     to: opts.to,
     subject: `${opts.email} wants to join ${opts.organization} on Palouse`,
     intro: `${opts.email} asked to join ${opts.organization}. They can't see anything until an admin lets them in.`,
     action: "Review the request",
-    url: `${opts.baseUrl}/members`,
+    url: `${opts.baseUrl}/${opts.slug}/members`,
     outro: "If you don't know this person, open the members page and turn them down.",
   });
 
@@ -86,6 +92,17 @@ export const twoStepOffEmail = (opts: { to: string; by?: string; baseUrl: string
     action: "Open Palouse",
     url: opts.baseUrl,
     outro: "If you didn't expect this, reset your password now and tell your admin.",
+  });
+
+/** Turning it on doesn't ask for the password, so the owner of the account should hear about it. */
+export const twoStepOnEmail = (opts: { to: string; baseUrl: string }) =>
+  actionEmail({
+    to: opts.to,
+    subject: "Two-step sign-in is on for your Palouse account",
+    intro: "You'll need a code from your authenticator app to sign in from now on.",
+    action: "Open Palouse",
+    url: opts.baseUrl,
+    outro: "If this wasn't you, tell your admin now. They can remove the other phone.",
   });
 
 /** To every admin, with no button: there's nothing left to open. */

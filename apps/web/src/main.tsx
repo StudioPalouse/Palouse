@@ -1,5 +1,6 @@
 import "./styles.css";
 import { mustSetUpTwoStep } from "@palouse/schemas";
+import { Loading } from "@palouse/ui";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   createRootRoute,
@@ -8,11 +9,13 @@ import {
   type ErrorComponentProps,
   Link,
   Outlet,
+  type ParsedLocation,
   RouterProvider,
   redirect,
 } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { addressOutput, inAddress, withoutOrg } from "./address.ts";
 import { ApiError, currentOrg, queries, queryClient } from "./api.ts";
 import { Door, Shell } from "./layout.tsx";
 import { Account } from "./pages/account.tsx";
@@ -36,15 +39,21 @@ const at = <P extends string>(path: P, component: () => React.ReactNode) =>
   createRoute({ getParentRoute: () => root, path, component });
 
 /** Who's signed in and where, sending them to whatever has to happen first. */
-async function enter() {
+async function enter({ location, preload }: { location: ParsedLocation; preload: boolean }) {
   const me = await queryClient.ensureQueryData(queries.me).catch((error) => {
     if (error instanceof ApiError && error.status === 401) throw redirect({ to: "/sign-in" });
     throw error;
   });
-  const org = currentOrg.pick(me.organizations);
-  if (!org) throw redirect({ to: "/no-organization" });
-  // Kept, so that requests name the organization that's on screen and not one they've left.
-  currentOrg.set(org.id);
+  const slug = inAddress(location.publicHref);
+  const org = slug ? me.organizations.find((o) => o.slug === slug) : currentOrg.pick(me.organizations);
+  if (!me.organizations.length) throw redirect({ to: "/no-organization" });
+  if (!org) throw new ApiError(404, "There's no organization at this address, or you aren't in it.");
+  // Following a link only looks ahead. Moving there is what counts.
+  if (!preload && currentOrg.get() !== org.id) {
+    // Requests name the organization that's on screen, and nothing from the last one may stay there.
+    currentOrg.set(org.id);
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== queries.me.queryKey[0] });
+  }
   if (mustSetUpTwoStep(org, me.user)) throw redirect({ to: "/two-step" });
   return { choosing: org.role === "admin" && !org.onboarded };
 }
@@ -53,20 +62,45 @@ const shell = createRoute({
   getParentRoute: () => root,
   id: "shell",
   component: Shell,
-  beforeLoad: async () => {
-    if ((await enter()).choosing) throw redirect({ to: "/welcome" });
+  errorComponent: (props) => (
+    <Door title={problemTitle(props.error)}>
+      <ProblemText error={props.error} />
+    </Door>
+  ),
+  beforeLoad: async (going) => {
+    if ((await enter(going)).choosing) throw redirect({ to: "/welcome" });
+    // Older links and bookmarks don't say which organization they're for. Put it in the address.
+    if (!going.preload && !inAddress(going.location.publicHref)) {
+      const { pathname, search, hash } = going.location;
+      throw redirect({ to: pathname as "/", search, hash, replace: true });
+    }
   },
 });
 const welcome = createRoute({
   getParentRoute: () => root,
   path: "/welcome",
   component: Welcome,
-  beforeLoad: async () => {
-    if (!(await enter()).choosing) throw redirect({ to: "/" });
+  beforeLoad: async (going) => {
+    if (!(await enter(going)).choosing) throw redirect({ to: "/" });
   },
 });
-const page = <P extends string>(path: P, component: () => React.ReactNode) =>
-  createRoute({ getParentRoute: () => shell, path, component });
+type Needs = { queryKey: string[]; queryFn?: unknown };
+/** `needs` is read before the page is shown, so the last one stays on screen until the next is ready. */
+const page = <P extends string>(
+  path: P,
+  component: () => React.ReactNode,
+  needs: (params: { id: string }) => Needs[] = () => [],
+) =>
+  createRoute({
+    getParentRoute: () => shell,
+    path,
+    component,
+    loader: async ({ params }) => {
+      await Promise.all(
+        needs(params as { id: string }).map((q) => queryClient.ensureQueryData(q as typeof queries.me)),
+      );
+    },
+  });
 
 const router = createRouter({
   routeTree: root.addChildren([
@@ -79,18 +113,18 @@ const router = createRouter({
     at("/no-organization", NoOrganization),
     at("/two-step", SetUpTwoStep),
     shell.addChildren([
-      page("/", Apps),
-      page("/apps/new", NewApp),
-      page("/apps/new/by-hand", NewAppByHand),
-      page("/apps/$id", AppDetail),
-      page("/apps/$id/repo", LinkRepo),
-      page("/apps/$id/edit", EditApp),
-      page("/findings", Findings),
-      page("/findings/$id", FindingDetail),
-      page("/scans/$id", ScanDetail),
-      page("/policies", Standards),
-      page("/systems", Systems),
-      page("/members", Members),
+      page("/", Apps, () => [queries.apps]),
+      page("/apps/new", NewApp, () => [queries.connections]),
+      page("/apps/new/by-hand", NewAppByHand, () => [queries.people, queries.teams, queries.systems]),
+      page("/apps/$id", AppDetail, ({ id }) => [queries.app(id)]),
+      page("/apps/$id/repo", LinkRepo, ({ id }) => [queries.app(id), queries.connections]),
+      page("/apps/$id/edit", EditApp, ({ id }) => [queries.app(id), queries.people, queries.teams, queries.systems]),
+      page("/findings", Findings, () => [queries.apps]),
+      page("/findings/$id", FindingDetail, ({ id }) => [queries.finding(id)]),
+      page("/scans/$id", ScanDetail, ({ id }) => [queries.scan(id)]),
+      page("/policies", Standards, () => [queries.standards]),
+      page("/systems", Systems, () => [queries.systems]),
+      page("/members", Members, () => [queries.members]),
       page("/activity", Activity),
       page("/account", Account),
       page("/organization", Organization),
@@ -98,7 +132,12 @@ const router = createRouter({
       page("/ai-policy", AiPolicy),
     ]),
   ]),
+  rewrite: { input: ({ url }) => withoutOrg(url), output: ({ url }) => addressOutput(url) },
   defaultPreload: "intent",
+  // The query cache decides what's fresh.
+  defaultPreloadStaleTime: 0,
+  // Without one, a page that waits for data blanks everything around it, menu included.
+  defaultPendingComponent: Loading,
   defaultErrorComponent: Problem,
   scrollRestoration: true,
 });
@@ -108,14 +147,23 @@ declare module "@tanstack/react-router" {
   }
 }
 
-function Problem({ error }: ErrorComponentProps) {
+const problemTitle = (error: unknown) =>
+  error instanceof ApiError && error.status === 404 ? "We can't find that" : "That didn't load";
+function ProblemText({ error }: { error: unknown }) {
   return (
-    <section role="alert" className="card flex flex-col items-start gap-3 p-6">
-      <h1>{error instanceof ApiError && error.status === 404 ? "We can't find that" : "That didn't load"}</h1>
-      <p>{error instanceof ApiError ? error.message : "Something went wrong. Try again."}</p>
+    <>
+      <p role="alert">{error instanceof ApiError ? error.message : "Something went wrong. Try again."}</p>
       <a href="/" className="btn">
         Go to apps
       </a>
+    </>
+  );
+}
+function Problem({ error }: ErrorComponentProps) {
+  return (
+    <section className="card flex flex-col items-start gap-3 p-6">
+      <h1>{problemTitle(error)}</h1>
+      <ProblemText error={error} />
     </section>
   );
 }

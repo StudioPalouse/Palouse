@@ -5,6 +5,7 @@ import {
   type FindingDetail,
   type ReachCounts,
   type Scan,
+  type ScanStep,
   type ScanSummary,
   SEVERITIES,
   type SeverityCounts,
@@ -34,6 +35,7 @@ const ownerJoin = and(eq(person.organizationId, app.organizationId), eq(person.i
 const summaryOf = (row: ScanRow, requestedBy: string | null): ScanSummary => ({
   id: row.id,
   status: row.status,
+  step: row.status === "running" ? row.step : null,
   requestedBy,
   branch: row.branch,
   commit: row.commit,
@@ -41,6 +43,7 @@ const summaryOf = (row: ScanRow, requestedBy: string | null): ScanSummary => ({
   notes: row.notes,
   counts: row.counts,
   createdAt: row.createdAt.toISOString(),
+  startedAt: row.startedAt?.toISOString() ?? null,
   finishedAt: row.finishedAt?.toISOString() ?? null,
 });
 
@@ -129,6 +132,7 @@ export async function claimScan(db: Db): Promise<ScanJob | null> {
         .update(scan)
         .set({
           status: "running",
+          step: "preparing",
           attempts: sql`${scan.attempts} + 1`,
           startedAt: new Date(),
           leaseUntil: new Date(Date.now() + LEASE_MINUTES * 60_000),
@@ -183,6 +187,13 @@ const held = (job: ScanJob) =>
     eq(scan.status, "running"),
     eq(scan.attempts, job.attempt),
   );
+
+/** Says what a running scan is doing. Only for the person waiting, so it isn't part of the activity log. */
+export function setScanStep(db: Db, job: ScanJob, step: ScanStep): Promise<void> {
+  return withScope(db, { organizationId: job.organizationId }, async (tx) => {
+    await tx.update(scan).set({ step }).where(held(job));
+  });
+}
 
 async function record(tx: Tx, row: ScanRow, after: Record<string, unknown>) {
   const [found] = await tx

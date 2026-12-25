@@ -89,7 +89,7 @@ Core never imports from `/ee`. The server loads `/ee` through a registration int
 
 Scanned code is untrusted and is never executed: no package installs, no build steps, no lockfile resolution.
 
-1. The worker, part of the server, streams the source from GitHub to the scanner with a short-lived token. Archive extraction rejects symlinks, absolute paths and `..`, and caps file count, file size and total size.
+1. The worker, part of the server, gets a scanner ready first, then streams the source from GitHub to it with a short-lived token. GitHub drops a download that waits for minutes. Archive extraction rejects symlinks, absolute paths and `..`, and caps file count, file size and total size.
 2. The scanner reads the source read-only and writes raw results to a separate output directory.
 3. The worker treats that output as hostile: size limits, schema validation, and escaping on display.
 4. The source is deleted when the job ends, whether or not it succeeded. A sweeper removes leftovers.
@@ -117,7 +117,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 
 | Entity | Key fields |
 |---|---|
-| `organization`, `member`, `invitation` | Managed by `packages/core`, so every change is checked and audited in the same transaction. Better Auth handles sign-in only, with two-step sign-in required for admins and reviewers, and for everyone when an admin says so. People can put it off once for 7 days. Deleting an organization closes it to everyone at once, and it is erased six months later. Roles: admin, reviewer, member |
+| `organization`, `member`, `invitation` | Managed by `packages/core`, so every change is checked and audited in the same transaction. Better Auth handles sign-in only, with two-step sign-in required for admins and reviewers, and for everyone when an admin says so. People can put it off once for 7 days. Deleting an organization closes it to everyone at once, and it is erased six months later. Its slug is the first part of its web address, as in `/ridgeline/findings`, and follows its name. Roles: admin, reviewer, member |
 | `team` | name, external_refs |
 | `person` | name, email, linked user (optional). Owners need not have a login |
 | `app` | name, slug, owner, team, builder_tool, source_kind, deployed_url, deployed_at, risk_tier, status, last_scan_id, external_refs |

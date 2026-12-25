@@ -1,4 +1,4 @@
-import type { Detected, Package, ScanCounts } from "@palouse/schemas";
+import { type Detected, type Package, SCAN_STEPS, type ScanCounts } from "@palouse/schemas";
 import { sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
@@ -369,6 +369,8 @@ export const scan = pgTable(
     status: text("status", { enum: ["queued", "running", "done", "failed"] })
       .notNull()
       .default("queued"),
+    /** What it's doing now, for the person waiting. Only means something while it runs. */
+    step: text("step", { enum: SCAN_STEPS }),
     trigger: text("trigger", { enum: ["manual"] }).notNull(),
     requestedBy: text("requested_by"),
     /** Where the code came from. An app can be linked to another repository later. */

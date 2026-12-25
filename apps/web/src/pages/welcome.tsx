@@ -14,10 +14,9 @@ export function Welcome() {
   const { data: me } = useSuspenseQuery(queries.me);
   const org = currentOrg.pick(me.organizations);
   const [requireTwoStep, setRequireTwoStep] = useState(true);
-  const [deleted, setDeleted] = useState<string[]>([]);
-  const kept = STARTER_STANDARDS.filter((s) => !deleted.includes(s.key));
+  const [picked, setPicked] = useState<string[]>([]);
   const finish = useMutation({
-    mutationFn: () => api.finishOnboarding({ requireTwoStep, standards: kept.map((s) => s.key) }),
+    mutationFn: () => api.finishOnboarding({ requireTwoStep, standards: picked }),
     onSuccess: async () => {
       queryClient.clear();
       await navigate({ to: "/" });
@@ -31,28 +30,25 @@ export function Welcome() {
         <h2 id="starter-policies">Policies for the people who build your apps</h2>
         <p>
           Write down how apps get built here, once. Builders and their coding agents read these, so nobody has to repeat
-          them in every prompt. These are examples. Keep the ones that fit, and delete the rest.
+          them in every prompt. Add any of these examples that fit. You can write your own later.
         </p>
         <ul className="flex flex-col rounded-(--radius-card) border border-(--line)">
-          {STARTER_STANDARDS.map((s) => {
-            const gone = deleted.includes(s.key);
-            return (
-              <li key={s.key} className="flex flex-wrap items-start gap-3 border-b border-(--line) p-4 last:border-0">
-                <div className="min-w-0 flex-[1_1_260px]">
-                  <h3 className={`font-semibold ${gone ? "muted line-through" : ""}`}>{s.title}</h3>
-                  {!gone && <p>{s.guidance}</p>}
-                </div>
-                <button
-                  type="button"
-                  className="btn"
-                  aria-label={`${gone ? "Keep" : "Delete"} ${s.title}`}
-                  onClick={() => setDeleted(gone ? deleted.filter((k) => k !== s.key) : [...deleted, s.key])}
-                >
-                  {gone ? "Keep" : "Delete"}
-                </button>
-              </li>
-            );
-          })}
+          {STARTER_STANDARDS.map((s) => (
+            <li key={s.key} className="border-b border-(--line) last:border-0">
+              <label className="flex cursor-pointer items-start gap-3 p-4">
+                <input
+                  type="checkbox"
+                  className="mt-1 size-4 shrink-0 accent-(--primary)"
+                  checked={picked.includes(s.key)}
+                  onChange={(e) => setPicked(e.target.checked ? [...picked, s.key] : picked.filter((k) => k !== s.key))}
+                />
+                <span>
+                  <span className="font-semibold">{s.title}</span>
+                  <span className="block">{s.guidance}</span>
+                </span>
+              </label>
+            </li>
+          ))}
         </ul>
       </section>
       {finish.error && <Alert>{finish.error.message}</Alert>}
@@ -61,7 +57,7 @@ export function Welcome() {
           Finish
         </button>
         <p className="small muted" role="status">
-          Keeping {plural(kept.length, "policy", "policies")}
+          {picked.length ? `Adding ${plural(picked.length, "policy", "policies")}` : "No policies picked"}
         </p>
       </div>
     </Door>

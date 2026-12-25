@@ -129,7 +129,7 @@ An admin can delete their organization from its settings page. It closes to ever
 To bring one back before then, check who's asking some other way than email, then use the owner login. An admin has to connect GitHub again afterwards.
 
 ```sql
-update organization set deleted_at = null where slug = 'ridgeline-freight';
+update organization set deleted_at = null where slug = 'ridgeline-freight'; -- the first part of its web address
 ```
 
 Backups in `~/palouse-backups` still hold erased data. Delete the ones made before the erase, unless you need them.
@@ -159,7 +159,7 @@ To end all of one person's sessions, run `delete from session where user_id = '.
 
 ## Two-step sign-in
 
-Admins and reviewers always need it, and an admin can require it for everyone in the organization settings. Until then the app shows a warning on every page. People can put it off once, for 7 days, and until it's on they can't change members, invitations, GitHub connections or the organization. Changing members, invitations, GitHub connections or two-step sign-in itself needs a sign-in or a code from the last 15 minutes.
+Admins and reviewers always need it, and an admin can require it for everyone in the organization settings. Until then the app shows a warning on every page. People can put it off once, for 7 days, and until it's on they can't change members, invitations or the organization, or disconnect GitHub. Those changes, and turning two-step sign-in off, need a sign-in or a code from the last 15 minutes. Turning it on doesn't ask for the password, so the person gets an email when it happens. Connecting GitHub only takes an admin.
 
 Someone who loses their phone can sign in with a backup code, then choose **Use a different phone** on their account page. If they lost the codes too, another admin can reset them from the members page. When there's no other admin, or the person belongs to several organizations, check who's asking some other way than email, then use the owner login:
 

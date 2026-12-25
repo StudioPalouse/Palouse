@@ -1,9 +1,12 @@
+import { createOTP } from "@better-auth/utils/otp";
 import { withinLimit } from "@palouse/core";
 import { type Db, schema } from "@palouse/db";
 import { PASSWORD_MIN } from "@palouse/schemas";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { generateRandomString, symmetricEncrypt } from "better-auth/crypto";
 import { twoFactor } from "better-auth/plugins";
+import { eq } from "drizzle-orm";
 import type { config as Config } from "./config.ts";
 import { describeError, logError } from "./log.ts";
 import { actionEmail, sendMail } from "./mail.ts";
@@ -87,4 +90,33 @@ export async function createAccount(auth: Auth, input: { email: string; name: st
   );
   await ctx.internalAdapter.linkAccount({ userId: user.id, providerId: "credential", accountId: user.id, password });
   return { id: user.id, name: user.name, email: user.email };
+}
+
+/**
+ * Starts setting up two-step sign-in for someone who's signed in. Better Auth asks for the password here,
+ * which people have just typed when they sign up. Nothing changes until they enter a code from their phone.
+ * Gives back null when it's already on, so an open session can't swap someone's phone for another.
+ */
+export async function startTwoStep(auth: Auth, db: Db, user: { id: string; email: string }) {
+  const { secretConfig: key } = await auth.$context;
+  const secret = generateRandomString(32);
+  const backupCodes = Array.from({ length: 10 }, () => {
+    const code = generateRandomString(10, "a-z", "0-9", "A-Z");
+    return `${code.slice(0, 5)}-${code.slice(5)}`;
+  });
+  // Stored the way Better Auth reads it.
+  const saved = {
+    secret: await symmetricEncrypt({ key, data: secret }),
+    backupCodes: await symmetricEncrypt({ key, data: JSON.stringify(backupCodes) }),
+  };
+  const [row] = await db
+    .insert(schema.twoFactor)
+    .values({ id: generateRandomString(32), userId: user.id, verified: false, ...saved })
+    .onConflictDoUpdate({
+      target: schema.twoFactor.userId,
+      set: saved,
+      setWhere: eq(schema.twoFactor.verified, false),
+    })
+    .returning({ id: schema.twoFactor.id });
+  return row ? { uri: createOTP(secret, { digits: 6, period: 30 }).url("Palouse", user.email), backupCodes } : null;
 }

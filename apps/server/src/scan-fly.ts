@@ -148,21 +148,23 @@ export function flyScanner(config: FlyConfig, pause = 1_000): Scanner {
     }
   }
 
-  return async ({ archive, folder, signal }) => {
+  return async ({ archive, folder, signal, onStep }) => {
     let box = await open(signal);
     try {
       if (box.age > 24 * HOUR) {
         await destroy(box.id);
+        onStep("updating");
         // If this fails, scan with the data there is. The scan says how old it was, or fails without any.
         await refresh(signal).catch((error) => {
           signal.throwIfAborted();
           console.error("[scan-data]", String(error));
         });
+        onStep("preparing");
         box = await open(signal);
       }
-      return JSON.parse(
-        await send(box.url, { ...box.headers, "x-folder": encodeURIComponent(folder) }, archive, signal),
-      );
+      onStep("reading");
+      const headers = { ...box.headers, "x-folder": encodeURIComponent(folder) };
+      return JSON.parse(await send(box.url, headers, await archive(), signal, () => onStep("checking")));
     } finally {
       await destroy(box.id);
     }
@@ -170,7 +172,13 @@ export function flyScanner(config: FlyConfig, pause = 1_000): Scanner {
 }
 
 /** Streams the code out and the answer in. A plain request, because fetch gives up on answers that take minutes. */
-function send(url: string, headers: Record<string, string>, archive: AsyncIterable<Uint8Array>, signal: AbortSignal) {
+function send(
+  url: string,
+  headers: Record<string, string>,
+  archive: AsyncIterable<Uint8Array>,
+  signal: AbortSignal,
+  onSent: () => void,
+) {
   return new Promise<string>((resolve, reject) => {
     const req = request(url, { method: "POST", headers, signal }, async (res) => {
       try {
@@ -188,6 +196,6 @@ function send(url: string, headers: Record<string, string>, archive: AsyncIterab
       }
     });
     req.on("error", reject);
-    pipeline(Readable.from(capped(archive)), req).catch(reject);
+    pipeline(Readable.from(capped(archive)), req).then(onSent, reject);
   });
 }

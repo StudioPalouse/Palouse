@@ -20,7 +20,7 @@ export function folderScanner(root: string, opts = { startWithin: 120_000, every
     }
   };
   const swept = sweep();
-  return async ({ archive, folder, signal }) => {
+  return async ({ archive, folder, signal, onStep }) => {
     await swept;
     await sweep();
     // New for every try, so an old result can't be taken for this one.
@@ -33,10 +33,12 @@ export function folderScanner(root: string, opts = { startWithin: 120_000, every
         () => false,
       );
     try {
-      await pipeline(Readable.from(capped(archive)), createWriteStream(input(".tar.gz")), { signal });
+      onStep("reading");
+      await pipeline(Readable.from(capped(await archive())), createWriteStream(input(".tar.gz")), { signal });
       // Written under another name first, so the scanner never sees half a job.
       await writeFile(input(".new"), JSON.stringify({ folder }));
       await rename(input(".new"), input(".json"));
+      onStep("checking");
       const deadline = Date.now() + opts.startWithin;
       while (!(await there(output))) {
         if (Date.now() > deadline && (await there(input(".json")))) {

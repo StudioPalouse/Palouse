@@ -203,6 +203,9 @@ importers:
 
   apps/server:
     dependencies:
+      '@better-auth/utils':
+        specifier: ^0.5.3
+        version: 0.5.3
       '@hono/node-server':
         specifier: ^2.1.9
         version: 2.1.13(hono@5.0.5)

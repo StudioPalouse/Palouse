@@ -105,6 +105,31 @@ export const newPassword = {
   hint: `At least ${PASSWORD_MIN} characters`,
 } as const;
 
+/** Typed twice, because a slip in a new account's password would lock its owner out. */
+export function ChoosePassword() {
+  const [first, setFirst] = useState("");
+  const [again, setAgain] = useState("");
+  const [left, setLeft] = useState(false);
+  const differs = again !== first;
+  return (
+    <>
+      <TextField label="Password" {...newPassword} value={first} onChange={(e) => setFirst(e.target.value)} />
+      {/* No name, so it isn't sent. */}
+      <TextField
+        label="Confirm password"
+        type="password"
+        autoComplete="new-password"
+        required
+        value={again}
+        onChange={(e) => setAgain(e.target.value)}
+        onBlur={() => setLeft(true)}
+        ref={(input) => input?.setCustomValidity(differs ? "The passwords don't match" : "")}
+        error={left && again && differs ? "The passwords don't match" : undefined}
+      />
+    </>
+  );
+}
+
 export function ResetPassword() {
   const [token] = useState(takeToken);
   const reset = useMutation({
@@ -204,7 +229,7 @@ export function AcceptInvitation() {
       ) : (
         <form className="flex flex-col gap-4" onSubmit={(e) => accept.mutate(values(e))}>
           <TextField label="Your name" name="name" autoComplete="name" maxLength={120} required />
-          <TextField label="Password" {...newPassword} />
+          <ChoosePassword />
           <button type="submit" className="btn btn-primary" disabled={accept.isPending}>
             Create account
           </button>

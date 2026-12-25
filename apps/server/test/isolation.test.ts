@@ -234,6 +234,7 @@ const cases: Record<string, () => Promise<void>> = {
 const outside = [
   "GET /connections/github/callback",
   "GET /me",
+  "POST /me/two-step",
   "POST /me/two-step-skip",
   "POST /invitations/preview",
   "POST /invitations/accept",

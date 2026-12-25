@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { newInvitationToken, slugify } from "@palouse/core";
+import { claimAddress, newInvitationToken } from "@palouse/core";
 import { createDb, schema } from "@palouse/db";
 import { and, eq } from "drizzle-orm";
 
@@ -18,10 +18,9 @@ export async function bootstrap(ownerUrl: string, input: { organization: string;
       let [org] = await tx.select().from(organization).limit(1);
       if (!org) {
         const name = input.organization;
-        [org] = await tx
-          .insert(organization)
-          .values({ id: randomUUID(), name, slug: slugify(name) })
-          .returning();
+        const id = randomUUID();
+        await claimAddress(tx, { id, name }, (step, slug) => step.insert(organization).values({ id, name, slug }));
+        [org] = await tx.select().from(organization).where(eq(organization.id, id));
       }
       if (!org) throw new Error("Could not create the organization");
       const email = input.adminEmail.trim().toLowerCase();

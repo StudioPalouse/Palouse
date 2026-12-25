@@ -132,7 +132,7 @@ export const updateOrganizationInput = z
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Nothing to change");
 export type UpdateOrganizationInput = z.infer<typeof updateOrganizationInput>;
-/** The choices a new organization's admin makes once. Standards are the keys of the examples they keep. */
+/** The choices a new organization's admin makes once. Standards are the keys of the examples they pick. */
 export const onboardingInput = z.strictObject({
   requireTwoStep: z.boolean(),
   standards: z.array(z.string().max(60)).max(50),
@@ -144,6 +144,16 @@ export const standardInput = z.strictObject({
   guidance: z.string().trim().min(1, "Say what builders should do").max(4_000, "Use 4,000 characters or fewer"),
 });
 export type StandardInput = z.infer<typeof standardInput>;
+/**
+ * The first part of every address in the web app that isn't an organization's, and a few kept for later. An
+ * organization called "Apps" gets "apps-2", or its pages would be mistaken for these.
+ */
+export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
+  ...["sign-in", "sign-up", "forgot-password", "reset-password", "invite", "welcome", "two-step", "no-organization"],
+  ...["apps", "findings", "scans", "policies", "systems", "members", "activity", "account", "organization"],
+  ...["security", "ai-policy", "api", "assets", "healthz", "mcp", "oauth", "well-known"],
+  ...["admin", "billing", "design-systems", "docs", "help", "new", "releases", "settings", "status", "support"],
+]);
 /** Typing the name shows that they mean this organization. */
 export const deleteOrganizationInput = z.strictObject({ name: z.string().trim().max(200) });
 export const updateMemberInput = z.strictObject({ role: z.enum(ROLES) });
@@ -218,9 +228,14 @@ export const TOOL_LABEL: Record<string, string> = {
   "osv-scanner": "OSV-Scanner",
 };
 export type ScanStatus = "queued" | "running" | "done" | "failed";
+/** In the order they happen. "updating" downloads the lists of known flaws, about once a day. */
+export const SCAN_STEPS = ["preparing", "updating", "reading", "checking", "saving"] as const;
+export type ScanStep = (typeof SCAN_STEPS)[number];
 export type ScanSummary = {
   id: string;
   status: ScanStatus;
+  /** What a running scan is doing. */
+  step: ScanStep | null;
   /** Missing when the account is gone. */
   requestedBy: string | null;
   branch: string;
@@ -230,6 +245,7 @@ export type ScanSummary = {
   notes: string[];
   counts: ScanCounts | null;
   createdAt: string;
+  startedAt: string | null;
   finishedAt: string | null;
 };
 export type Scan = ScanSummary & {
