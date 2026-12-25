@@ -1,6 +1,7 @@
 import * as core from "@palouse/core";
 import type { Db } from "@palouse/db";
 import { type Auth, CLIENT_IP_HEADER } from "./auth.ts";
+import { type atMost, networkOf, type worthRecording } from "./limits.ts";
 import { logError } from "./log.ts";
 import { type MailConfig, sendMail, twoStepOffEmail, twoStepOnEmail } from "./mail.ts";
 
@@ -54,15 +55,34 @@ type Answer = {
   backupCodes?: string[];
 };
 
+/** The session a response signs the person in to. */
+const openedBy = (auth: Auth, response: Response) => {
+  const cookie = response.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+  return auth.api.getSession({ headers: new Headers({ cookie }) });
+};
+
 export async function handleAuth(
   request: Request,
   ip: string | undefined,
-  deps: { db: Db; auth: Auth; config: MailConfig & { baseUrl: string } },
+  deps: {
+    db: Db;
+    auth: Auth;
+    config: MailConfig & { baseUrl: string; rateLimit: boolean };
+    withinReach: ReturnType<typeof atMost>;
+    worthSaving: ReturnType<typeof worthRecording>;
+  },
 ) {
   const { db, auth, config } = deps;
   const route = new URL(request.url).pathname.replace("/api/auth", "");
   const type = Object.hasOwn(ROUTES, route) ? ROUTES[route as keyof typeof ROUTES] : null;
   if (!type || request.method !== "POST") return json(404, { error: "Not found" });
+  // Before anything is read or saved, so a flood costs us as little as possible.
+  if (config.rateLimit && !deps.withinReach(networkOf(ip))) {
+    return json(429, { error: "That's a lot of requests at once. Wait a minute, then try again." });
+  }
 
   const headers = new Headers(request.headers);
   headers.delete(CLIENT_IP_HEADER);
@@ -96,6 +116,8 @@ export async function handleAuth(
   else if (type === "backup_code") body = { code };
   else if (PASSWORD_AGAIN.includes(type)) body = { password: text(input.password) };
 
+  const before = type === "password_changed" && current ? await core.confirmationOf(db, current.session.id) : null;
+
   let response: Response;
   if (guarded && !(await core.withinLimit(db, guarded, { max: 10, minutes: 15 }))) {
     response = json(429, { error: "Too many tries. Wait 15 minutes, then try again." });
@@ -120,13 +142,17 @@ export async function handleAuth(
   }
   if (response.ok && guarded) await core.clearLimit(db, guarded);
 
+  // Changing the password opens a new session. Knowing the password doesn't stand in for a code.
+  if (response.ok && type === "password_changed") {
+    const now = await openedBy(auth, response);
+    if (!before || !now) throw new Error("No session after changing the password");
+    await core.keepConfirmation(db, now.session.id, before);
+  }
+
   const turnedOn = type === "two_step_code" && !!current && !current.user.twoFactorEnabled;
   if (response.ok && current && CODES.includes(type)) {
     // Turning it on replaces the session, so read whichever one the person now has.
-    const fresh = response.headers.getSetCookie().map((c) => c.split(";")[0]);
-    const now = fresh.length
-      ? await auth.api.getSession({ headers: new Headers({ cookie: fresh.join("; ") }) })
-      : current;
+    const now = response.headers.getSetCookie().length ? await openedBy(auth, response) : current;
     if (now) {
       await core.confirmSession(db, now.session.id);
       // The others were opened with only a password.
@@ -142,18 +168,20 @@ export async function handleAuth(
   }
 
   const twoStep = answer?.twoFactorRedirect === true;
-  await core
-    .recordSecurityEvent(db, {
-      type: turnedOn ? "two_step_on" : type,
-      ok: response.ok,
-      userId: current?.user.id ?? answer?.user?.id,
-      // People sometimes type a password here by mistake, so keep only what looks like an address.
-      email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : undefined,
-      ip,
-      userAgent: headers.get("user-agent") ?? undefined,
-      detail: response.ok ? (twoStep ? "password only, code still needed" : undefined) : String(response.status),
-    })
-    .catch((error) => logError("security-event", error));
+  const event: core.SecurityEvent = {
+    type: turnedOn ? "two_step_on" : type,
+    ok: response.ok,
+    userId: current?.user.id ?? answer?.user?.id,
+    // People sometimes type a password here by mistake, so keep only what looks like an address.
+    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : undefined,
+    ip,
+    userAgent: headers.get("user-agent") ?? undefined,
+    detail: response.ok ? (twoStep ? "password only, code still needed" : undefined) : String(response.status),
+  };
+  const nobodyLeft = type === "sign_out" && !current;
+  if (!nobodyLeft && deps.worthSaving(event)) {
+    await core.recordSecurityEvent(db, event).catch((error) => logError("security-event", error));
+  }
   if (!response.ok) {
     const error = MESSAGES[answer?.code ?? ""] ?? answer?.error ?? answer?.message ?? "Request refused";
     return json(response.status, { error, code: answer?.code }, new Headers(response.headers));

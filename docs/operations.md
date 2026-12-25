@@ -147,7 +147,7 @@ The Palouse Support Team responds within 24 hours of hearing about one. Customer
 
 ## Looking into a stolen account
 
-`security_event` records sign-ins, password changes and refused requests, with the address they came from. Records are deleted after a year. The app can add to it but can't read or change it, so use the owner login:
+`security_event` records sign-ins, password changes and refused requests, with the address they came from. Refused requests are saved up to 60 an hour for each person or network, and 500 an hour from people who aren't signed in, so a flood can't fill the database. The app log says when some were left out. Successful sign-ins and changes are always saved. Records are deleted after a year. The app can add to it but can't read or change it, so use the owner login:
 
 ```bash
 fly ssh console -a palouse-test-db -C "psql -U palouse palouse -c 'select at, type, ok, email, user_id, ip, detail from security_event order by at desc limit 50'"
