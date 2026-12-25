@@ -372,8 +372,12 @@ export function finishScan(
       .values(report.runs.map(({ complete, ...r }) => ({ ...r, organizationId, scanId: row.id })));
 
     const broken = report.runs.filter((r) => !r.ok).map((r) => TOOL_LABEL[r.tool] ?? r.tool);
+    const readsList = (tool: string) => tool === "trivy" || tool === "osv-scanner";
+    const noList = !report.vulnerabilityDataAt && report.runs.every((r) => r.ok || readsList(r.tool));
     const error = broken.length
-      ? `${broken.join(" and ")} didn't finish, so this scan doesn't count as a pass. You can still see what the others found.`
+      ? noList
+        ? `${broken.join(" and ")} couldn't check for known vulnerabilities, because the list of them isn't downloaded yet. A new Palouse needs a few minutes for that. Wait, then scan again. Until then this doesn't count as a pass.`
+        : `${broken.join(" and ")} didn't finish, so this scan doesn't count as a pass. You can still see what the others found.`
       : hidden
         ? `The repo keeps ${hidden === 1 ? "1 file" : `${hidden} files`} out of downloads, so nobody checked ${hidden === 1 ? "it" : "them"}. Remove "export-ignore" from its .gitattributes files, then scan again.`
         : null;

@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PALOUSE_PORT=3200 POSTGRES_PORT=5435 PALOUSE_BASE_URL=http://localhost:3200
 export PALOUSE_ADMIN_EMAIL=admin@example.com PALOUSE_ORG_NAME="Ridgeline Freight" RESEND_API_KEY=
+export POSTGRES_PASSWORD=palouse APP_DB_PASSWORD=palouse_app BETTER_AUTH_SECRET=only-for-the-browser-tests-0123456789
 export GITHUB_APP_SLUG=palouse-fake GITHUB_APP_CLIENT_ID=fake-client GITHUB_APP_CLIENT_SECRET=fake-secret
 GITHUB_APP_PRIVATE_KEY=$(openssl genrsa 2048 2>/dev/null | base64 | tr -d '\n')
 export GITHUB_APP_PRIVATE_KEY

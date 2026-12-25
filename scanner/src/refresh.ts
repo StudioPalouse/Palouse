@@ -56,7 +56,9 @@ const age = () =>
 if (process.argv.includes("--watch")) {
   for (;;) {
     if ((await age()) > 24 * HOUR) await refresh().catch((error) => console.error("Refresh failed:", error));
-    await new Promise((r) => setTimeout(r, HOUR));
+    // Without any data no scan can pass, so try again soon.
+    const wait = (await age()) === Number.POSITIVE_INFINITY ? 5 * 60_000 : HOUR;
+    await new Promise((r) => setTimeout(r, wait));
   }
 }
 await refresh();
