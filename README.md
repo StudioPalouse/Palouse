@@ -21,6 +21,7 @@ Before other people can reach it, copy `.env.example` to `.env` and set:
 - `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` and `BETTER_AUTH_SECRET` to long random values from `openssl rand -hex 32`. Set the database passwords before the first start
 - `PALOUSE_BASE_URL` to the `https://` address people will use, and `PALOUSE_ADMIN_EMAIL` to yours
 - `PALOUSE_CLIENT_IP_HEADER` to the header your reverse proxy puts the visitor's address in
+- `ANTHROPIC_API_KEY`, only if you want the optional AI review. An admin still has to turn it on, and scans then send code to Anthropic
 - `RESEND_API_KEY` to send email. Without it, you pass invitation links on yourself
 
 ### Private repos

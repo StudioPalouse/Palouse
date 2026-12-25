@@ -14,10 +14,12 @@ import {
 } from "./excerpts.ts";
 import { extract } from "./extract.ts";
 import { originsOf, reportedIn } from "./origins.ts";
+import { readSource } from "./source.ts";
 import { isDevList, isTestPath } from "./uses.ts";
 
 /**
- * One scan, run inside the isolation: node job.ts <archive> <result file> <folder>
+ * One scan, run inside the isolation: node job.ts <archive> <result file> <folder> [review]
+ * With "review", the result also holds the code for the AI review, without its secrets.
  * It reads files and never runs, installs or builds them.
  */
 type Tool = { name: string; version: string[]; run: string[]; ok: number[]; data?: string };
@@ -206,7 +208,7 @@ async function notes(tooLarge: string[], partly: string[]) {
   ];
 }
 
-const [archive = "", output = "", folder = ""] = process.argv.slice(2);
+const [archive = "", output = "", folder = "", review = ""] = process.argv.slice(2);
 let result: object;
 try {
   await Promise.all([src, raw, empty, env.HOME, env.TMPDIR].map((d) => mkdir(d, { recursive: true })));
@@ -267,6 +269,10 @@ try {
     },
     secrets,
   );
+  // Gitleaks says which values are secret, so without it the code stays here.
+  if (review === "review" && tools.find((t) => t.name === "gitleaks")?.ok) {
+    Object.assign(result, { source: await readSource(src, secrets, reported) });
+  }
 } catch (error) {
   console.error(error);
   result = { version: 1, error: error instanceof Error ? error.message : "The scan failed", tools: [] };

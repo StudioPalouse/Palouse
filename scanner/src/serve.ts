@@ -87,7 +87,8 @@ const server = createServer(async (req, res) => {
     await pipeline(req, cap, createWriteStream("/work/source.tar.gz"));
     await chown("/work", 65534, 65534);
     await chown("/work/result", 65534, 65534);
-    await run(["node", "/scanner/job.ts", "/work/source.tar.gz", "/work/result/result.json", folder]);
+    const review = req.headers["x-review"] === "1" ? "review" : "";
+    await run(["node", "/scanner/job.ts", "/work/source.tar.gz", "/work/result/result.json", folder, review]);
     const result = await lstat("/work/result/result.json");
     if (!result.isFile() || result.size > MAX_RESULT) throw new Error("The result couldn't be read");
     res.writeHead(200, { "content-type": "application/json", "content-length": result.size });

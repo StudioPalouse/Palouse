@@ -92,7 +92,7 @@ test("scan an app and follow a finding", async ({ page }, info) => {
   await expect(page.getByRole("heading", { name: /^May affect the live app/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: /^Build and test only/ })).toBeVisible();
   await page.getByText(/marked 0.3.5 has 6 known flaws/).click();
-  await expect(page.getByText(/^Update to marked/)).toBeVisible();
+  await expect(page.getByText(/^Fix now. Update to marked/)).toBeVisible();
   await check(page);
   await shot("scanned");
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -124,10 +124,13 @@ test("scan an app and follow a finding", async ({ page }, info) => {
 
   await page.getByRole("link", { name: /src\/Notes.tsx:5/ }).click();
   await expect(page.getByRole("region", { name: "Code" })).toBeVisible();
+  await expect(page.getByText("Any carrier who can write a note")).toBeVisible();
+  await expect(page.getByText("Clean the HTML with DOMPurify")).toBeVisible();
   await check(page);
   await shot("finding");
   await page.getByRole("link", { name: "Found", exact: true }).click();
   await expect(page.getByText("OSV-Scanner")).toBeVisible();
+  await expect(page.getByText("The database rules that are set by hand in Supabase")).toBeVisible();
   await check(page);
   await shot("scan");
 
@@ -138,6 +141,11 @@ test("scan an app and follow a finding", async ({ page }, info) => {
   await shot("findings");
   await page.getByRole("button", { name: "Fixed" }).click();
   await expect(page.getByText("No findings match that search.")).toBeVisible();
+  await page.getByRole("button", { name: "Ruled out" }).click();
+  await page.getByRole("link", { name: /HTML added to the page without cleaning/ }).click();
+  await expect(page.getByText("React shows this one as text.")).toBeVisible();
+  await check(page);
+  await shot("ruled-out");
 });
 
 test("combine a system that was entered twice", async ({ page }, info) => {
@@ -279,7 +287,7 @@ test("change the organization, and read how data is looked after", async ({ page
     ["AI policy", "ai-policy"],
   ] as const) {
     await page.goto("/organization");
-    await page.getByRole("link", { name: link }).click();
+    await page.getByRole("link", { name: new RegExp(`^${link}`) }).click();
     await expect(page.getByRole("heading", { name: link, level: 1 })).toBeVisible();
     await check(page);
     await shot(title);

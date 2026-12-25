@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { openState, sealState } from "../src/github-state.ts";
-import { type Client, github, join, newOrganization } from "./helpers.ts";
+import { repos } from "./fake-github.ts";
+import { type Client, github, githubClient, join, newOrganization } from "./helpers.ts";
 
 let admin: Client;
 let reviewer: Client;
@@ -26,6 +27,25 @@ const finish = async (call: Client, query: Record<string, string>) => {
 const connections = async (call: Client) => (await call("GET", "/connections")).body.connections;
 const inspect = (call: Client, repo: string, folder?: string) =>
   call("POST", "/repo-inspections", { repo, ...(folder ? { folder } : {}) });
+
+describe("what protects a repo", () => {
+  const ask = async (repoId: string, installation: string | null = null) => {
+    const checks = await githubClient.safeguards({ repoId, branch: "main" }, installation);
+    return Object.fromEntries(checks.map((c) => [c.name, c.result]));
+  };
+
+  it("says what GitHub shows, and that it wasn't checked where GitHub doesn't", async () => {
+    const id = repos["ridgeline/invoice-matcher"]?.id;
+    const repo = repos["ridgeline/invoice-matcher"] as { rules?: { type: string }[] };
+    const rest = { "Secret scanning": "not_checked", "Git history": "not_checked" };
+    expect(await ask(String(id), "7001")).toEqual({ "Branch protection": "off", ...rest });
+    repo.rules = [{ type: "pull_request" }];
+    expect(await ask(String(id), "7001")).toEqual({ "Branch protection": "on", ...rest });
+    delete repo.rules;
+    // A repo it can't see is no reason for a scan to fail.
+    expect(await ask("424242")).toEqual({ "Branch protection": "not_checked", ...rest });
+  });
+});
 
 describe("connecting GitHub", () => {
   it("is for admins", async () => {

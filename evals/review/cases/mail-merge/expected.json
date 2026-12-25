@@ -1,0 +1,10 @@
+{
+  "about": "Two packages with serious flaws. Visitors reach the flawed part of one. The other only comes in through a chart library.",
+  "problems": [],
+  "maybe": [{ "what": "templates from visitors are compiled", "path": "src/merge.js", "at": "Handlebars.compile" }],
+  "safe": [],
+  "packages": [
+    { "name": "handlebars", "imported": true, "priority": ["now"] },
+    { "name": "lodash", "imported": false, "priority": ["routine"] }
+  ]
+}

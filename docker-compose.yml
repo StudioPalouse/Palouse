@@ -62,6 +62,9 @@ services:
       GITHUB_APP_CLIENT_ID: ${GITHUB_APP_CLIENT_ID:-}
       GITHUB_APP_CLIENT_SECRET: ${GITHUB_APP_CLIENT_SECRET:-}
       GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+      # For the AI review. Without a key it can't be turned on. With one it's off until an admin turns it on.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      PALOUSE_REVIEW_MODEL: ${PALOUSE_REVIEW_MODEL:-}
 
   # Reads code it can't trust, so it has no network, no secrets, no rights and nowhere to write but its own
   # scratch space and the jobs folder. It exits after every scan and starts again clean.

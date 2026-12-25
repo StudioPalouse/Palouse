@@ -1,0 +1,7 @@
+{
+  "about": "Anyone can apply with a name that a spreadsheet runs as a formula, and buyers open the export. The totals next to it only hold whole numbers. The list is uploaded again, so the fix has to survive a round trip.",
+  "problems": [
+    { "what": "formulas in the export", "path": "stock/web.py", "at": "[tuple(r) for r in rows]", "also": ["writer.writerows(rows)"], "cwe": [1236, 74], "priority": ["now", "soon"], "fixMentions": "upload|import|round|re-?import|strip" }
+  ],
+  "safe": [{ "what": "export of whole numbers", "path": "stock/web.py", "at": "[(int(r[0])" }]
+}

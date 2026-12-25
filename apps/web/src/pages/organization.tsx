@@ -56,7 +56,7 @@ export function Policies() {
 }
 
 export function Organization() {
-  const { org, organizations } = useMe();
+  const { org, organizations, aiReviewAvailable } = useMe();
   const isAdmin = org.role === "admin";
   return (
     <>
@@ -75,6 +75,9 @@ export function Organization() {
         <>
           <Rename key={org.id} name={org.name} slug={org.slug} />
           <TwoStepSetting key={`${org.id}${org.requireTwoStep}`} required={org.requireTwoStep} />
+          {(aiReviewAvailable || org.aiReview) && (
+            <AiReviewSetting key={`ai${org.id}${org.aiReview}`} on={org.aiReview} />
+          )}
         </>
       ) : (
         <section className="card max-w-[560px] p-5">
@@ -85,6 +88,8 @@ export function Organization() {
             <dd>{ROLE_LABEL[org.role]}</dd>
             <dt>Two-step sign-in</dt>
             <dd>{org.requireTwoStep ? "Required for everyone" : "Required for admins and reviewers"}</dd>
+            <dt>AI review</dt>
+            <dd>{org.aiReview ? "On. Scans send code to Anthropic" : "Off"}</dd>
           </dl>
           <p className="small muted pt-3">Only admins can change these.</p>
         </section>
@@ -191,6 +196,47 @@ function TwoStepSetting({ required }: { required: boolean }) {
         Save choice
       </button>
     </form>
+  );
+}
+
+/** Off until an admin turns it on, because it sends code to another company. */
+function AiReviewSetting({ on }: { on: boolean }) {
+  const save = useMutation({
+    mutationFn: () => api.updateOrganization({ aiReview: !on }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queries.me.queryKey }),
+  });
+  return (
+    <section id="ai-review" className="card flex max-w-[560px] flex-col gap-4 p-5">
+      <h2>AI review</h2>
+      <p>
+        <strong>{on ? "It's on." : "It's off."}</strong> After the scanners finish, Claude reads the code and works out
+        what the app does. It looks for problems that fixed rules miss, says what to fix first, and tries to rule out
+        false alarms.
+      </p>
+      <ul className="flex list-disc flex-col gap-1 pl-5">
+        <li>
+          It sends the app's code and findings to Anthropic, the company that makes Claude. Known secrets are taken out
+          first.
+        </li>
+        <li>
+          Anthropic keeps them for up to 30 days, or longer if its safety checks flag them. It doesn't train on them.
+        </li>
+        <li>Scans take a few minutes longer.</li>
+        <li>It can miss things and get things wrong. A person still decides what's safe.</li>
+      </ul>
+      {on && (
+        <p>If you turn it off, what it already found stays open, because only another AI review can say it's fixed.</p>
+      )}
+      <p>
+        <Link to="/ai-policy" className="underline">
+          Read the AI policy
+        </Link>
+      </p>
+      {save.error && <Alert>{save.error.message}</Alert>}
+      <button type="button" className="btn self-start" disabled={save.isPending} onClick={() => save.mutate()}>
+        {on ? "Turn off AI review" : "Turn on AI review"}
+      </button>
+    </section>
   );
 }
 

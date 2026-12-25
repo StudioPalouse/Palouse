@@ -28,6 +28,7 @@ const ACTIONS: Record<string, string> = {
   "organization.created": "created",
   "organization.set_up": "finished setting up",
   "organization.two_step_changed": "changed two-step sign-in for",
+  "organization.ai_review_changed": "changed the AI review for",
   "member.asked": "asked to join",
   "standard.created": "added the policy",
   "standard.updated": "changed the policy",
@@ -42,6 +43,7 @@ const FIELDS: Record<string, string> = {
   systems: "Systems",
   source: "Repo",
   requireTwoStep: "Required for everyone",
+  aiReview: "Send code to Anthropic",
   // Entries from before systems were records of their own.
   dataSources: "Data",
 };

@@ -148,7 +148,7 @@ export function flyScanner(config: FlyConfig, pause = 1_000): Scanner {
     }
   }
 
-  return async ({ archive, folder, signal, onStep }) => {
+  return async ({ archive, folder, review, signal, onStep }) => {
     let box = await open(signal);
     try {
       if (box.age > 24 * HOUR) {
@@ -163,7 +163,7 @@ export function flyScanner(config: FlyConfig, pause = 1_000): Scanner {
         box = await open(signal);
       }
       onStep("reading");
-      const headers = { ...box.headers, "x-folder": encodeURIComponent(folder) };
+      const headers = { ...box.headers, "x-folder": encodeURIComponent(folder), "x-review": review ? "1" : "0" };
       return JSON.parse(await send(box.url, headers, await archive(), signal, () => onStep("checking")));
     } finally {
       await destroy(box.id);

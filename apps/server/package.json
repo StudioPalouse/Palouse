@@ -14,6 +14,7 @@
     "@palouse/core": "workspace:*",
     "@palouse/db": "workspace:*",
     "@palouse/ingest": "workspace:*",
+    "@palouse/review": "workspace:*",
     "@palouse/sarif": "workspace:*",
     "@palouse/schemas": "workspace:*",
     "@better-auth/utils": "^0.5.3",

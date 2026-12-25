@@ -6,6 +6,7 @@
 .env.*
 docs
 fixtures
+evals
 **/test
 test-results
 playwright-report

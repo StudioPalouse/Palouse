@@ -29,8 +29,11 @@ export function updateOrganization(ctx: Context, input: UpdateOrganizationInput)
   requireRole(ctx, "admin");
   return inTenant(ctx, async (tx) => {
     const org = await lock(tx, ctx);
-    const { name = org.name, requireTwoStep = org.requireTwoStep } = input;
-    await tx.update(organization).set({ name, requireTwoStep }).where(eq(organization.id, ctx.organizationId));
+    const { name = org.name, requireTwoStep = org.requireTwoStep, aiReview = org.aiReview } = input;
+    await tx
+      .update(organization)
+      .set({ name, requireTwoStep, aiReview })
+      .where(eq(organization.id, ctx.organizationId));
     // The address follows the name, but a change such as capital letters doesn't move it.
     if (slugify(name) !== slugify(org.name)) {
       await claimAddress(tx, { id: org.id, name }, (step, slug) =>
@@ -51,6 +54,14 @@ export function updateOrganization(ctx: Context, input: UpdateOrganizationInput)
         entity: { type: "organization", id: org.id, name },
         before: { requireTwoStep: org.requireTwoStep },
         after: { requireTwoStep },
+      });
+    }
+    if (aiReview !== org.aiReview) {
+      await audit(tx, ctx, {
+        action: "organization.ai_review_changed",
+        entity: { type: "organization", id: org.id, name },
+        before: { aiReview: org.aiReview },
+        after: { aiReview },
       });
     }
   });

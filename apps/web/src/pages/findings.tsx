@@ -2,7 +2,10 @@ import {
   type App,
   type Finding,
   type FindingCategory,
+  type FindingReview,
+  type Priority,
   packageAdvice,
+  type ScanReview,
   type ScanStatus,
   type ScanStep,
   type ScanSummary,
@@ -13,10 +16,10 @@ import {
 import { Alert, Icon, type IconName, Severity, Status } from "@palouse/ui";
 import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
 import { formatMoment, plural } from "../format.ts";
-import { Back, PageHeader } from "../layout.tsx";
+import { Back, PageHeader, useMe } from "../layout.tsx";
 
 const CATEGORY: Record<FindingCategory, string> = {
   secrets: "Secret in the code",
@@ -44,7 +47,14 @@ function reachText({ reach, category, package: pack }: Finding) {
     : "Palouse can't tell until the next scan, so treat it as if it does.";
 }
 
-const FILTERS = { open: "Open", resolved: "Fixed" } as const;
+const PRIORITY: Record<Priority, string> = { now: "Fix now", soon: "Fix soon", routine: "Routine update" };
+/** How sure the AI review is. Palouse never runs the code, so it never says "confirmed". */
+const STATUS = {
+  likely: "Likely. The path through the code was followed, but nobody has run it.",
+  unverified: "Unverified. Not every step could be followed, so check it first.",
+} as const;
+
+const FILTERS = { open: "Open", ruled_out: "Ruled out", resolved: "Fixed" } as const;
 
 export const countsText = (counts: SeverityCounts) =>
   SEVERITIES.filter((s) => counts[s])
@@ -111,11 +121,13 @@ export function Findings() {
           <p className="card p-5">
             {wanted
               ? "No findings match that search."
-              : state === "resolved"
-                ? "Nothing fixed yet. When a scan stops finding a problem, it moves here."
-                : unscanned
-                  ? "Nothing open. Scan your other apps to check them too."
-                  : "Nothing open."}
+              : state === "ruled_out"
+                ? "Nothing ruled out. When the AI review finds code that makes a finding harmless, it moves here with the reason."
+                : state === "resolved"
+                  ? "Nothing fixed yet. When a scan stops finding a problem, it moves here."
+                  : unscanned
+                    ? "Nothing open. Scan your other apps to check them too."
+                    : "Nothing open."}
           </p>
         ))}
     </>
@@ -183,7 +195,10 @@ export function FindingList({ findings, showApp }: { findings: Finding[]; showAp
                     <span className="font-semibold [overflow-wrap:anywhere]">
                       {first.package.name} {first.package.version} has {plural(all.length, "known flaw")}
                     </span>
-                    <span>{advice(all)}</span>
+                    <span>
+                      {first.priority && `${PRIORITY[first.priority]}. `}
+                      {advice(all)}
+                    </span>
                     {where}
                   </span>
                 </summary>
@@ -203,6 +218,7 @@ export function FindingList({ findings, showApp }: { findings: Finding[]; showAp
                 <Severity level={first.severity} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="font-semibold [overflow-wrap:anywhere]">{first.title}</span>
+                  {first.priority && first.state === "open" && <span>{PRIORITY[first.priority]}</span>}
                   {where}
                 </span>
               </Link>
@@ -243,8 +259,23 @@ export function FindingDetail() {
               <h2>What to do</h2>
               <Severity level={f.severity} />
               {f.state === "resolved" && <State icon="ok" tone="ok" label="Fixed" />}
+              {f.state === "ruled_out" && <State icon="none" tone="muted" label="Ruled out" />}
+              {f.state === "open" && f.review && <strong>{PRIORITY[f.review.priority]}</strong>}
             </div>
-            <p className="max-w-[70ch] [overflow-wrap:anywhere]">{f.message}</p>
+            {f.review?.ruledOut ? (
+              <>
+                <p className="max-w-[70ch] [overflow-wrap:anywhere]">Nothing. {f.review.ruledOut.reason}</p>
+                <p className="small muted [overflow-wrap:anywhere]">
+                  The AI review found this in {f.review.ruledOut.path}:{f.review.ruledOut.line}. Every scan checks it
+                  again.
+                </p>
+              </>
+            ) : (
+              <>
+                {f.review && <p className="max-w-[70ch] [overflow-wrap:anywhere]">{f.review.priorityReason}</p>}
+                <p className="max-w-[70ch] [overflow-wrap:anywhere]">{f.review?.fix ?? f.message}</p>
+              </>
+            )}
             {f.link && (
               <a href={f.link} target="_blank" rel="noreferrer" className="self-start">
                 Read more about this
@@ -252,6 +283,7 @@ export function FindingDetail() {
             )}
             {f.state === "open" && <CopyPrompt appId={f.app.id} findingId={f.id} />}
           </section>
+          {f.review && !f.review.ruledOut && <Reasoning review={f.review} />}
           {f.snippet && (
             <section className="card overflow-hidden">
               <h2 className="px-4 py-3 font-mono text-[13px] [overflow-wrap:anywhere]">{place}</h2>
@@ -293,8 +325,25 @@ export function FindingDetail() {
               )}
               <dt>Affects the live app</dt>
               <dd>{reachText(f)}</dd>
-              <dt>Confidence</dt>
-              <dd>{CONFIDENCE[f.confidence]}</dd>
+              {f.review?.usage && (
+                <>
+                  <dt>Imported by your code</dt>
+                  <dd>{known(f.review.usage.imported)}</dd>
+                  <dt>Uses the part with the flaw</dt>
+                  <dd>{known(f.review.usage.used)}</dd>
+                </>
+              )}
+              {f.review?.status ? (
+                <>
+                  <dt>Status</dt>
+                  <dd>{STATUS[f.review.status]}</dd>
+                </>
+              ) : (
+                <>
+                  <dt>Confidence</dt>
+                  <dd>{CONFIDENCE[f.confidence]}</dd>
+                </>
+              )}
               <dt>Found by</dt>
               <dd>{f.tools.map((t) => TOOL_LABEL[t] ?? t).join(", ")}</dd>
               <dt>Rule</dt>
@@ -311,7 +360,7 @@ export function FindingDetail() {
               {f.events.map((e) => (
                 <li key={`${e.scanId}${e.type}`}>
                   <Link to="/scans/$id" params={{ id: e.scanId }}>
-                    {{ opened: "Found", resolved: "Fixed", reopened: "Came back" }[e.type]}
+                    {{ opened: "Found", resolved: "Fixed", reopened: "Came back", ruled_out: "Ruled out" }[e.type]}
                   </Link>
                   <div className="small muted">
                     {formatMoment(e.at)}
@@ -324,6 +373,58 @@ export function FindingDetail() {
         </aside>
       </div>
     </>
+  );
+}
+
+const known = (value: boolean | null) => (value === null ? "Not known" : value ? "Yes" : "No");
+
+/** Who could use a problem and how, from the AI review. */
+function Reasoning({ review: r }: { review: FindingReview }) {
+  if (!r.who && !r.trace.length && !r.test) return null;
+  return (
+    <section className="card flex flex-col gap-4 p-5">
+      <h2>How it could be used</h2>
+      <dl className="facts">
+        {(
+          [
+            ["Who", r.who],
+            ["What they need first", r.needs],
+            ["What they'd get", r.gets],
+          ] as const
+        ).map(
+          ([label, text]) =>
+            text && (
+              <Fragment key={label}>
+                <dt>{label}</dt>
+                <dd>{text}</dd>
+              </Fragment>
+            ),
+        )}
+      </dl>
+      {r.trace.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="font-semibold">Path through the code</h3>
+          <ol className="flex list-decimal flex-col gap-2 pl-5">
+            {r.trace.map((t, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the steps never change place
+              <li key={i} className="[overflow-wrap:anywhere]">
+                {t.note}
+                <span className="small muted block font-mono">
+                  {t.path}:{t.line}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {r.test && (
+        <div className="flex flex-col gap-2">
+          <h3 className="font-semibold">Test to add</h3>
+          <p className="max-w-[70ch] whitespace-pre-line [overflow-wrap:anywhere]">{r.test}</p>
+        </div>
+      )}
+      <p className="small muted">Written by the AI review. Check it before you act on it.</p>
+    </section>
   );
 }
 
@@ -368,6 +469,7 @@ const STEPS: { label: string; is: ScanStep[] }[] = [
   { label: "Get a scanner ready", is: ["preparing", "updating"] },
   { label: "Read the code", is: ["reading"] },
   { label: "Check the code and its packages", is: ["checking"] },
+  { label: "AI review", is: ["reviewing"] },
   { label: "Save the findings", is: ["saving"] },
 ];
 const clock = (ms: number) => {
@@ -377,17 +479,19 @@ const clock = (ms: number) => {
 
 /** How far a scan is. The steps don't take equally long, so it doesn't guess at a percentage. */
 function Progress({ scan }: { scan: ScanSummary }) {
+  const { org } = useMe();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
   }, []);
   if (scan.status === "queued") return <p>Waiting for another scan to finish. This one starts by itself.</p>;
-  const current = STEPS.findIndex((s) => scan.step && s.is.includes(scan.step));
+  const steps = STEPS.filter((s) => org.aiReview || scan.step === "reviewing" || !s.is.includes("reviewing"));
+  const current = steps.findIndex((s) => scan.step && s.is.includes(scan.step));
   return (
     <div className="flex flex-col gap-2">
       <ol className="flex flex-col gap-1.5" aria-label="Scan progress">
-        {STEPS.map(({ label }, i) => (
+        {steps.map(({ label }, i) => (
           <li
             key={label}
             aria-current={i === current ? "step" : undefined}
@@ -530,6 +634,95 @@ export function ReleaseStatus({ app }: { app: App }) {
   );
 }
 
+/** What the AI review learned about the app, what it ruled out and what nobody looked at. */
+function Review({ review: r }: { review: ScanReview }) {
+  const exposure = { public: "Anyone on the internet", internal: "Only people inside the company", unknown: null };
+  const missing = "The repo doesn't say";
+  const list = (items: string[]) => items.join(", ") || missing;
+  const RESULT = { on: "On", off: "Off", not_checked: "Not checked" };
+  const parts: { title: string; items: { key: string; head: string; text?: string; place?: string }[] }[] = [
+    {
+      title: "Ruled out",
+      items: r.ruledOut.map((o) => ({
+        key: `${o.path}${o.line}${o.title}`,
+        head: o.title,
+        text: o.reason,
+        place: `${o.path}:${o.line}`,
+      })),
+    },
+    {
+      title: "Input from outside",
+      items: r.inputs.map((i) => ({
+        key: `${i.path}${i.line}${i.from}${i.to}`,
+        head: i.from,
+        text: i.to,
+        place: `${i.path}:${i.line}`,
+      })),
+    },
+    {
+      title: "Known risks in the docs",
+      items: r.knownRisks.map((k) => ({ key: k.path + k.detail, head: k.detail, place: k.path })),
+    },
+    {
+      title: "Not covered",
+      items: r.notCovered.map((n) => ({ key: n, head: n })),
+    },
+    {
+      title: "Reliability advice, not security",
+      items: r.advice.map((a) => ({ key: a.title, head: a.title, text: a.detail })),
+    },
+  ];
+  return (
+    <section className="card flex flex-col gap-4 p-5" aria-labelledby="ai-review">
+      <div>
+        <h2 id="ai-review">AI review</h2>
+        <p className="small muted">
+          {r.model} read {plural(r.filesRead, "file")}
+          {r.filesLeft > 0 && `. ${r.filesLeft} more didn't fit`}. It can be wrong, so check what matters.
+        </p>
+      </div>
+      <dl className="facts">
+        <dt>Who can reach it</dt>
+        <dd>{exposure[r.profile.exposure] ?? missing}</dd>
+        <dt>Who signs in</dt>
+        <dd>{r.profile.signIn ?? missing}</dd>
+        <dt>Secrets it holds</dt>
+        <dd>{list(r.profile.secrets)}</dd>
+        <dt>What it can change</dt>
+        <dd>{list(r.profile.canChange)}</dd>
+        <dt>Hosted on</dt>
+        <dd>{r.profile.hosting ?? missing}</dd>
+        {r.checks.map((c) => (
+          <Fragment key={c.name}>
+            <dt>{c.name}</dt>
+            <dd>
+              {RESULT[c.result]}. {c.detail}
+            </dd>
+          </Fragment>
+        ))}
+      </dl>
+      {parts
+        .filter((p) => p.items.length)
+        .map((p) => (
+          <details key={p.title} className="border-t border-(--line) pt-2" open={p.title === "Not covered"}>
+            <summary className="min-h-11 cursor-pointer py-2 font-semibold">
+              {p.title} <span className="muted font-normal tabular-nums">{p.items.length}</span>
+            </summary>
+            <ul className="flex flex-col gap-3 pb-2">
+              {p.items.map((i) => (
+                <li key={i.key} className="[overflow-wrap:anywhere]">
+                  <span className={i.text ? "font-medium" : ""}>{i.head}</span>
+                  {i.text && <span className="block">{i.text}</span>}
+                  {i.place && <span className="small muted block font-mono">{i.place}</span>}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ))}
+    </section>
+  );
+}
+
 export function AppFindings({ app }: { app: App }) {
   // Part of the key, so a finished scan brings new results without a reload.
   const at = app.lastScan?.finishedAt ?? "";
@@ -598,41 +791,44 @@ export function ScanDetail() {
         sub={s.requestedBy ? `Started by ${s.requestedBy}` : "Started by someone who has left"}
       />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="card flex flex-col gap-3 p-5" aria-live="polite">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2>Result</h2>
-            <ScanState status={s.status} />
-          </div>
-          <p className="max-w-[70ch]">
-            {s.error ??
-              (s.counts
-                ? `${s.counts.opened} new and ${s.counts.resolved} fixed. After this scan, the app had ${countsText(s.counts) || "no"} open findings.`
-                : "This usually takes a minute or two.")}
-          </p>
-          {!s.finishedAt && <Progress scan={s} />}
-          <Notes notes={s.notes} />
-          {s.counts && SEVERITIES.some((level) => s.counts?.[level]) && (
-            <CopyPrompt appId={s.app.id} what="Covers everything open in the app now, for a coding agent.">
-              <Link to="/apps/$id" params={{ id: s.app.id }} hash="open-findings" className="btn">
-                See open findings
-              </Link>
-            </CopyPrompt>
-          )}
-          {s.runs.length > 0 && (
-            <ul>
-              {s.runs.map((r) => (
-                <li key={r.tool} className="flex items-center gap-3 border-t border-(--line) py-2.5 last:pb-0">
-                  <span className="min-w-0 flex-1">
-                    {TOOL_LABEL[r.tool] ?? r.tool} <span className="muted">{r.version}</span>
-                    {r.error && <span className="small danger block">{r.error}</span>}
-                  </span>
-                  <span className="muted tabular-nums">{(r.ms / 1000).toFixed(1)}s</span>
-                  <ScanState status={r.ok ? "done" : "failed"} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        <div className="flex min-w-0 flex-col gap-4">
+          <section className="card flex flex-col gap-3 p-5" aria-live="polite">
+            <div className="flex flex-wrap items-center gap-3">
+              <h2>Result</h2>
+              <ScanState status={s.status} />
+            </div>
+            <p className="max-w-[70ch]">
+              {s.error ??
+                (s.counts
+                  ? `${s.counts.opened} new and ${s.counts.resolved} fixed. After this scan, the app had ${countsText(s.counts) || "no"} open findings.`
+                  : "This usually takes a minute or two.")}
+            </p>
+            {!s.finishedAt && <Progress scan={s} />}
+            <Notes notes={s.notes} />
+            {s.counts && SEVERITIES.some((level) => s.counts?.[level]) && (
+              <CopyPrompt appId={s.app.id} what="Covers everything open in the app now, for a coding agent.">
+                <Link to="/apps/$id" params={{ id: s.app.id }} hash="open-findings" className="btn">
+                  See open findings
+                </Link>
+              </CopyPrompt>
+            )}
+            {s.runs.length > 0 && (
+              <ul>
+                {s.runs.map((r) => (
+                  <li key={r.tool} className="flex items-center gap-3 border-t border-(--line) py-2.5 last:pb-0">
+                    <span className="min-w-0 flex-1">
+                      {TOOL_LABEL[r.tool] ?? r.tool} <span className="muted">{r.version}</span>
+                      {r.error && <span className="small danger block">{r.error}</span>}
+                    </span>
+                    <span className="muted tabular-nums">{(r.ms / 1000).toFixed(1)}s</span>
+                    <ScanState status={r.ok ? "done" : "failed"} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          {s.review && <Review review={s.review} />}
+        </div>
         <aside className="card flex flex-col gap-3.5 p-5">
           <h2>What was scanned</h2>
           <dl className="facts">

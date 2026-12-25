@@ -35,6 +35,7 @@ Check with `fly certs check test.palouse.ai -a palouse-test`.
 | App | `PALOUSE_SCAN_TOKEN` | Manages the scan app and nothing else. `scripts/scan-app.sh` sets it |
 | App, release | `RESEND_API_KEY` | A key for this environment only, limited to sending from `palouse.ai`. The server won't start without it |
 | App      | `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | Reads private repos. See [GitHub](#github). Without them, only public repos work |
+| App | `ANTHROPIC_API_KEY` | Optional. Lets admins turn on the AI review. See [AI review](#ai-review) |
 | Release, production | `PALOUSE_PRINT_EMAILS` | `true`, so this app needs no mail key. It only sends mail to invite a first admin, and production has open sign-ups instead |
 | Release, closed sign-ups only | `PALOUSE_ORG_NAME`, `PALOUSE_ADMIN_EMAIL` | Used once, to create the organization and invite its first admin |
 
@@ -80,6 +81,16 @@ scripts/deploy.sh test
 This gives the server a key that can only manage the scan app, and creates the network policy that cuts scan machines off. The key works for a year. Run both commands again to replace it. If the policy is missing, scan machines refuse to take any code. See [scanner isolation](scanner-isolation.md).
 
 If scans fail, look at `fly logs -a palouse-test` first, then `fly logs -a palouse-test-scan`. The server clears away scan machines that were left behind when the next scan starts.
+
+## AI review
+
+After the scanners finish, Claude can read the code, look for problems that fixed rules miss, set priorities and rule out false alarms. Two switches have to be on: the server needs `ANTHROPIC_API_KEY`, and an admin has to turn it on for their organization. Until then no code goes to Anthropic.
+
+Use a key from a workspace that's only for Palouse, with a spending limit. The default model, `claude-opus-5-6`, needs an Anthropic organization with 30-day data retention. If yours has zero retention, set `PALOUSE_REVIEW_MODEL=claude-opus-5-5`. What customers are told is on the AI policy page, so change both together.
+
+It costs about 10 to 20 cents a scan for a small app. A repo at the size limit, which Palouse itself is, used 566,000 tokens in and 29,000 out over four minutes. That's about $2.85 at list prices.
+
+If the review fails, the scan counts as failed. The scanners' findings are still saved. The scan page says what went wrong. [evals/review](../evals/review/README.md) measures how good the review is. Run it after changing the prompts or the model.
 
 ## Backups
 

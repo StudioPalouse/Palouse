@@ -10,6 +10,8 @@ export type Scanner = (job: {
   /** Tells the person waiting what's happening. */
   onStep: (step: ScanStep) => void;
   folder: string;
+  /** Whether to send the code back too, without its secrets, for the AI review. */
+  review: boolean;
   signal: AbortSignal;
 }) => Promise<unknown>;
 
