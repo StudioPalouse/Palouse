@@ -32,7 +32,7 @@ export function buildCss() {
   return `/* Made from design/tokens.json by \`pnpm tokens\`. Don't edit by hand. */
 :root {
   color-scheme: light dark;
-${block([...colors("light"), ...fonts, ...["space", "radius", "blur", "duration"].flatMap(sizes)])}
+${block([...colors("light"), ...fonts, ...["space", "radius", "duration"].flatMap(sizes)])}
 }
 @media (prefers-color-scheme: dark) {
   :root {

@@ -3,7 +3,7 @@
   "short_name": "Palouse",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4f8f6",
-  "theme_color": "#0b6148",
+  "background_color": "#f5f6f3",
+  "theme_color": "#0c130f",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }

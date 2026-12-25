@@ -164,7 +164,7 @@ function Act({
   }
   return (
     <form
-      className="flex basis-full flex-col gap-3 rounded-[9px] border border-(--line) p-4"
+      className="flex basis-full flex-col gap-3 rounded-(--radius-control) border border-(--line) p-4"
       aria-label={label}
       onSubmit={(e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();

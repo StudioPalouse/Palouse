@@ -18,10 +18,10 @@
     color: var(--ink);
   }
   h1 {
-    font-size: 26px;
-    line-height: 32px;
+    font-size: 28px;
+    line-height: 34px;
     font-weight: 600;
-    letter-spacing: -0.3px;
+    letter-spacing: -0.4px;
   }
   h2 {
     font-size: 17px;
@@ -35,15 +35,14 @@
 }
 
 @layer components {
-  .glass {
-    background: var(--glass);
-    -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.7);
-    backdrop-filter: blur(var(--blur-glass)) saturate(1.7);
-    border: 1px solid var(--glassEdge);
-    border-radius: var(--radius-glass);
-    box-shadow:
-      inset 0 1px 0 var(--glassEdge),
-      0 14px 36px color-mix(in srgb, var(--shade) 12%, transparent);
+  /* The dark frame around the page: the sidebar, and the bar at the bottom on phones. */
+  .night {
+    background: var(--night);
+    color: var(--onNight);
+    border-color: var(--nightLine);
+  }
+  .night :focus-visible {
+    outline-color: var(--onNight);
   }
   .card {
     background: var(--surface);
@@ -131,17 +130,22 @@
     gap: 10px;
     min-height: 40px;
     padding: 0 12px;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     font-weight: 500;
     text-decoration: none;
   }
-  .nav,
-  .nav:hover {
-    color: var(--ink);
+  .nav {
+    color: var(--onNightMuted);
+  }
+  .nav:hover,
+  .nav[aria-current="page"] {
+    color: var(--onNight);
   }
   .nav[aria-current="page"] {
-    background: var(--primary);
-    color: var(--onPrimary);
+    background: var(--nightRaised);
+  }
+  :is(.nav, .tab)[aria-current="page"] svg {
+    color: var(--wheat);
   }
   .tab {
     flex: 1;
@@ -151,19 +155,55 @@
     align-items: center;
     justify-content: center;
     gap: 3px;
-    border-radius: 14px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     line-height: 14px;
     font-weight: 500;
     text-decoration: none;
   }
-  .tab,
-  .tab:hover {
-    color: var(--ink);
+  .tab {
+    color: var(--onNightMuted);
+  }
+  .tab:hover,
+  .tab[aria-current="page"] {
+    color: var(--onNight);
   }
   .tab[aria-current="page"] {
-    background: var(--primary);
-    color: var(--onPrimary);
+    background: var(--nightRaised);
+  }
+
+  /* Two or three choices side by side, such as which apps to show. */
+  .choices {
+    display: flex;
+    border: 1px solid var(--control);
+    border-radius: var(--radius-control);
+    overflow: hidden;
+  }
+  .choices > button {
+    min-height: 36px;
+    padding: 0 14px;
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .choices > button:hover {
+    background: var(--sunken);
+  }
+  .choices > button[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--surface);
+  }
+  .choices > button:focus-visible {
+    outline-offset: -4px;
+  }
+  .choices > button[aria-pressed="true"]:focus-visible {
+    outline-color: var(--surface);
+  }
+  @media (width < 64rem) {
+    .choices > button {
+      min-height: 44px;
+    }
   }
 
   .table {
@@ -197,8 +237,8 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 10px 3px 8px;
-    border-radius: var(--radius-pill);
+    padding: 2px 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     line-height: 18px;
     font-weight: 500;
@@ -228,7 +268,7 @@
     flex: none;
     width: 86px;
     padding: 3px 8px;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-control);
     font-size: 13px;
     line-height: 18px;
     font-weight: 500;
@@ -404,48 +444,4 @@
     background: white;
     fill: black;
   }
-
-  .horizon {
-    position: fixed;
-    inset: 0 0 auto;
-    width: 100%;
-    height: 460px;
-    mask-image: linear-gradient(black 25%, transparent);
-    pointer-events: none;
-  }
-}
-
-:root {
-  --shade: var(--primary);
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --shade: black;
-  }
-}
-/* Fingers need bigger targets, and iOS zooms the page for inputs under 16px. */
-@media (max-width: 899px), (pointer: coarse) {
-  .btn,
-  .input {
-    min-height: 44px;
-  }
-  .input {
-    font-size: 16px;
-  }
-}
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .glass {
-    background: var(--surface);
-    border-color: var(--control);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  /* biome-ignore-start lint/complexity/noImportantStyles: this has to win over every other rule */
-  * {
-    transition: none !important;
-    animation: none !important;
-  }
-  /* biome-ignore-end lint/complexity/noImportantStyles: see above */
 }

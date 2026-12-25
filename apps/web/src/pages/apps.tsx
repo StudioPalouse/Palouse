@@ -62,15 +62,9 @@ export function Apps() {
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <fieldset className="glass flex gap-0.5 rounded-[14px] p-1" aria-label="Show">
+            <fieldset className="choices" aria-label="Show">
               {(Object.keys(FILTERS) as (keyof typeof FILTERS)[]).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={filter === key}
-                  className={`min-h-9 cursor-pointer rounded-[10px] px-3 font-medium max-lg:min-h-11 ${filter === key ? "bg-(--primary) text-(--onPrimary)" : ""}`}
-                  onClick={() => setFilter(key)}
-                >
+                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
                   {FILTERS[key]}
                 </button>
               ))}

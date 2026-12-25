@@ -88,15 +88,9 @@ export function Findings() {
           .join(" ")}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <fieldset className="glass flex gap-0.5 rounded-[14px] p-1" aria-label="Show">
+        <fieldset className="choices" aria-label="Show">
           {(Object.keys(FILTERS) as (keyof typeof FILTERS)[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={state === key}
-              className={`min-h-9 cursor-pointer rounded-[10px] px-3 font-medium max-lg:min-h-11 ${state === key ? "bg-(--primary) text-(--onPrimary)" : ""}`}
-              onClick={() => setState(key)}
-            >
+            <button key={key} type="button" aria-pressed={state === key} onClick={() => setState(key)}>
               {FILTERS[key]}
             </button>
           ))}

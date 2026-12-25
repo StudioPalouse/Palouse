@@ -1,4 +1,4 @@
-import { Horizon, Icon, type IconName } from "@palouse/ui";
+import { Icon, type IconName, Wordmark } from "@palouse/ui";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, Outlet, useLocation } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext } from "react";
@@ -40,18 +40,17 @@ export function Shell() {
   ];
   return (
     <>
-      <Horizon />
       <a href="#main" className="btn sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">
         Skip to content
       </a>
-      <div className="relative flex min-h-dvh gap-5 p-4 pb-28 lg:pb-4">
+      <div className="flex min-h-dvh">
         <nav
           aria-label="Main"
-          className="glass sticky top-4 hidden h-[calc(100dvh-2rem)] w-[216px] shrink-0 flex-col gap-1 px-3 py-4 lg:flex"
+          className="night sticky top-0 hidden h-dvh w-[224px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r px-3 py-5 lg:flex"
         >
           <div className="flex items-center gap-2.5 px-2.5 pt-0.5 pb-3.5 text-[19px] font-semibold tracking-tight">
             <img src="/icon.svg" alt="" width="30" height="30" />
-            Palouse
+            <Wordmark />
           </div>
           {items.map((item) => (
             <Link key={item.to} to={item.to} className="nav" {...(item.to === "/account" ? {} : current(item.to))}>
@@ -78,7 +77,7 @@ export function Shell() {
             </div>
           </div>
         </nav>
-        <main id="main" className="flex min-w-0 flex-1 flex-col gap-4">
+        <main id="main" className="flex min-w-0 flex-1 flex-col gap-4 p-4 pb-28 lg:px-8 lg:py-7">
           <TwoStepReminder />
           <TwoStepWarning />
           <Outlet />
@@ -87,7 +86,7 @@ export function Shell() {
       </div>
       <nav
         aria-label="Main"
-        className="glass fixed right-3 bottom-[max(14px,env(safe-area-inset-bottom))] left-3 z-10 flex gap-0.5 p-[5px] lg:hidden"
+        className="night fixed inset-x-0 bottom-0 z-10 flex gap-0.5 border-t p-[5px] pb-[max(5px,env(safe-area-inset-bottom))] lg:hidden"
       >
         {items
           .filter((item) => !item.wideOnly)
@@ -129,7 +128,7 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="glass flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
+    <header className="flex flex-wrap items-center gap-x-4 gap-y-3 pb-1">
       <div className="min-w-0 flex-[1_1_180px]">
         {back}
         <h1 className="[overflow-wrap:anywhere]">{title}</h1>
@@ -150,20 +149,17 @@ export const Brand = createContext("Palouse");
 export function Door({ title, wide, children }: { title: string; wide?: boolean; children: ReactNode }) {
   const brand = useContext(Brand);
   return (
-    <>
-      <Horizon />
-      <main
-        className={`relative mx-auto flex min-h-dvh flex-col justify-center gap-5 p-4 ${wide ? "max-w-[720px]" : "max-w-[420px]"}`}
-      >
-        <div className="flex items-center gap-2.5 px-1 text-[19px] font-semibold tracking-tight">
-          <img src="/icon.svg" alt="" width="34" height="34" />
-          {brand}
-        </div>
-        <div className="card flex flex-col gap-4 p-6">
-          <h1>{title}</h1>
-          {children}
-        </div>
-      </main>
-    </>
+    <main
+      className={`mx-auto flex min-h-dvh flex-col justify-center gap-5 p-4 ${wide ? "max-w-[720px]" : "max-w-[420px]"}`}
+    >
+      <div className="flex items-center gap-2.5 px-1 text-[19px] font-semibold tracking-tight">
+        <img src="/icon.svg" alt="" width="34" height="34" />
+        {brand === "Palouse" ? <Wordmark /> : brand}
+      </div>
+      <div className="card flex flex-col gap-4 p-6">
+        <h1>{title}</h1>
+        {children}
+      </div>
+    </main>
   );
 }
