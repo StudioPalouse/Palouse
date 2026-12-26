@@ -259,7 +259,7 @@ export function changeMember(ctx: StaffContext, id: string, memberId: string, { 
     await tx.delete(session).where(eq(session.userId, who.userId));
     const action = change === "reset_two_step" ? "member.two_step_reset" : "member.signed_out";
     const memberships = await tx
-      .select({ id: member.id, organizationId: member.organizationId })
+      .select({ organizationId: member.organizationId })
       .from(member)
       .where(eq(member.userId, who.userId))
       // Always in the same order, so two of these can't wait for each other.
@@ -272,7 +272,7 @@ export function changeMember(ctx: StaffContext, id: string, memberId: string, { 
       await audit(
         tx,
         { organizationId: m.organizationId, user: US },
-        { action, entity: { type: "member", id: m.id, name: who.name } },
+        { action, entity: { type: "user", id: who.userId } },
       );
     }
     await record(tx, ctx, { action, organizationId: id, target: who.email, reason });

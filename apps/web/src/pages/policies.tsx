@@ -76,7 +76,10 @@ export function SecurityPolicy() {
           their two-step sign-in, which also ends that person's API tokens. Each time, your activity log says that
           Palouse Support did it.
         </li>
-        <li>Changes are recorded in an activity log that nobody can edit from Palouse.</li>
+        <li>
+          Changes are recorded in an activity log that nobody can edit from Palouse. New entries hold an ID for each
+          person and not their name, which we look up when someone reads the log. Older entries hold names.
+        </li>
       </ul>
       <h2>Where it is</h2>
       <ul>
@@ -94,6 +97,10 @@ export function SecurityPolicy() {
           For as long as you're a customer, plus {KEEP_DELETED_MONTHS} months. When an admin deletes the organization,
           everyone loses access right away. We erase it {KEEP_DELETED_MONTHS} months later. Older backups can hold a
           copy for a while after that.
+        </li>
+        <li>
+          When someone leaves your organization, we keep their name and email address, so the activity log still says
+          who did what.
         </li>
         <li>Records of sign-ins are kept for a year, and notifications for 90 days.</li>
       </ul>

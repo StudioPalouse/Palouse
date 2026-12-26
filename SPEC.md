@@ -148,7 +148,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `notification`, `push_subscription` | person, event, channel, read_at. A notification keeps ids and a type, and its words are put together when shown |
 | `ticket_link` | finding, app or approval, provider, external id, URL, external status, synced_at |
 | `staff.action` | What staff changed from the admin portal, for whom and why. Insert-only. The `staff` schema also holds staff accounts, in copies of the sign-in tables |
-| `audit_event` | actor, action, entity, before and after, previous hash, hash |
+| `audit_event` | actor, action, entity, before and after, previous hash, hash. People are kept as ids, never names or email addresses |
 | `webhook_endpoint`, `event`, `webhook_delivery` | outbox and delivery log |
 | `api_token` | member, name, scope, hash, expiry, last used. Acts as the person who made it, in one organization, with the role they have at that moment. It goes when they leave |
 
@@ -158,7 +158,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 
 **Fingerprints** come from the rule, the file path and the normalized code around the match, not the line number, so findings survive unrelated edits. The same secret found by two tools becomes one finding with two sources.
 
-**Audit log.** The app role can only insert and read. Each event stores the hash of the one before it for that organization, so tampering is detectable. This does not stop a database superuser who rewrites the whole chain, and we say so in the docs.
+**Audit log.** The app role can only insert and read. Each event stores the hash of the one before it for that organization, so tampering is detectable. Events hold ids for people, and names are looked up when someone reads the log, so a person can be erased later without breaking the chain. The hash therefore proves which account did something, not what the account was called. Older events still hold names and are kept as they are. This does not stop a database superuser who rewrites the whole chain, and we say so in the docs.
 
 ## 6. Ingestion
 
@@ -483,5 +483,5 @@ Change any of these by commenting on this file.
 | How should a shared library of reusable code relate to the design system? [#103](https://github.com/StudioPalouse/Palouse/issues/103) | Before the components part of milestone 4 |
 | Which stages of an app's life should Palouse track? [#104](https://github.com/StudioPalouse/Palouse/issues/104) | Before release approvals in milestone 3 |
 | How should Palouse connect to deployment pipelines? One model for environments, releases and deployments, shared with the question above. [#105](https://github.com/StudioPalouse/Palouse/issues/105) | Before either is built |
-| How can one person's data be erased when audit events can't change? [#87](https://github.com/StudioPalouse/Palouse/issues/87) | Before there are many events |
+| What happens to the names in audit events from before people were kept as ids? They stay for now. [#87](https://github.com/StudioPalouse/Palouse/issues/87) | Before one person's data can be erased |
 | Shared sign-in between Palouse and Patch | After v1 |
