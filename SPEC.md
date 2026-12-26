@@ -257,6 +257,7 @@ settings:
 - The conditions are a small fixed grammar. Policies cannot run code.
 - An unknown check name is an error, not a skip.
 - Any reviewer or admin can approve. Naming a team waits until teams have members.
+- Nobody can approve their own release, accept a known problem for themselves, or override a block on their own deployment, unless an admin allows it for the organization. It's off to start with, and each time it happens the activity log says so. Reviewers and admins can decide on their own request for a new app either way.
 - A finding that the AI review ruled out still blocks a release until a reviewer agrees that it's not a problem.
 - Approval applies to one commit. A new commit needs a new evaluation, and a new approval if the policy requires one.
 - Nobody approves their own request. Lowering an app's risk tier needs a reviewer.
@@ -430,7 +431,7 @@ There are deliberately no tools to approve, waive, publish, or change policy, st
 | A tampered standard or design system misleads every build agent | Only admins publish, with a diff, immutable versions and an audit entry. Suggestions from agents are marked, limited, and kept from other agents until then. Text imported from Storybook or npm is marked as untrusted until an admin publishes it |
 | Ticket tool account is over-privileged or leaked | Narrow OAuth scopes, encrypted credentials, signed inbound webhooks. Inbound data can only change ticket status |
 | Lost or borrowed phone | Recent sign-in for approvals, sessions can be revoked, notifications leave out sensitive detail |
-| Builder evades policy | Approval tied to a commit, tier changes audited, no self-approval, failed scans never pass |
+| Builder evades policy | Approval tied to a commit, tier changes audited, no self-approval unless an admin allows it, failed scans never pass |
 | Insider edits the audit log | Insert-only role, hash chain, verification endpoint |
 | Compromised dependency or scanner release | Lockfile, pinned digests, updates reviewed by pull request |
 
