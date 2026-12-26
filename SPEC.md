@@ -23,7 +23,7 @@ Status: approved. The build order is in [docs/milestones.md](docs/milestones.md)
 | Scope | Internally developed apps, in depth | Everything the business runs, bought or built, in breadth |
 | Owns | Source links, scans, findings, policy, release approval, design conformance | Systems, vendors, owners, use cases, AI tool requests |
 
-An app has one governance record, in Palouse. Patch can show that app as an artifact with a link back.
+An app has one governance record, in Palouse. Patch shows that app as an artifact with a link back. Every app appears there by itself, as a draft until it's approved in Palouse.
 
 **The list of systems has one home, and the customer picks it.** Many IT teams already keep one, in Patch, ServiceNow or a similar tool, and shouldn't have to keep a second. Palouse reads systems from that source, or keeps a simple list of names if there isn't one. Vendor, contract, owner and support details are never copied into Palouse. What Palouse adds is the link between an app and a system: which apps use it, how sensitive the data is, and whether that was found in the code or entered by a person. It gives those links back, so a system's page in Patch can show the internal apps that depend on it.
 
@@ -44,7 +44,7 @@ TypeScript end to end, with Postgres as the only stateful service. The one excep
 | Runtime | Node, pnpm workspaces | Same as Patch |
 | HTTP | Hono with Zod-validated routes, OpenAPI generated from the schemas | One schema for API, CLI, MCP and docs |
 | Database | Postgres, Drizzle, SQL migrations | Same as Patch |
-| Jobs | pg-boss | Queue in Postgres, so no Redis |
+| Jobs | Our own tables in Postgres | No Redis, and the queue follows the same row-level security as everything else. pg-boss makes and owns its tables, which doesn't fit that |
 | Auth | Better Auth: email and password, API tokens, OAuth for MCP clients | Same as Patch. SSO/SCIM added in `/ee` |
 | Web | React, Vite, TanStack Router and Query, Tailwind | Same as Patch |
 | Scanners | Opengrep, Gitleaks, Trivy, OSV-Scanner | Orchestrated, never reimplemented |
@@ -185,7 +185,7 @@ This step reads text through GitHub's API, at one commit, with limits on file si
 
 ## 7. Security analysis
 
-Each scanner's output is normalized to SARIF 2.1.0 and then to `finding` rows. The raw SARIF is kept, with secrets redacted before storage.
+Each scanner's output is normalized to SARIF 2.1.0 and then to `finding` rows. The raw SARIF isn't kept (see section 5).
 
 Advice about reliability, such as a missing health check, is a note on the scan and not a finding.
 
@@ -227,7 +227,9 @@ Each review records what it read, what it left out, what it ruled out and why, a
 
 ## 8. Policy
 
-Policies are YAML, validated against a published JSON Schema and versioned. Teams edit them in the UI or sync them from a repository.
+The app calls these **Release rules**, because the page called Policies holds the building standards in section 10. The API and code say policy.
+
+Policies are YAML, validated against a published JSON Schema and versioned. Admins edit them in the UI.
 
 ```yaml
 version: 1
@@ -244,7 +246,6 @@ tiers:
     warn: ["severity>=medium", design-conformance]
     approval:
       required: true
-      reviewers: [security]
       count: 1
       expires_after: 90d
 settings:
@@ -255,11 +256,13 @@ settings:
 - Evaluation is a pure function of policy version, findings and app facts, so any past decision can be reproduced.
 - The conditions are a small fixed grammar. Policies cannot run code.
 - An unknown check name is an error, not a skip.
+- Any reviewer or admin can approve. Naming a team waits until teams have members.
+- A finding that the AI review ruled out still blocks a release until a reviewer agrees that it's not a problem.
 - Approval applies to one commit. A new commit needs a new evaluation, and a new approval if the policy requires one.
 - Nobody approves their own request. Lowering an app's risk tier needs a reviewer.
 - Publishing shows which apps would change outcome first.
 
-**Enforcement.** Palouse posts a "Palouse policy" check on each commit. It only stops a merge if the repository requires that check, so Palouse shows whether it is required and links to the setting. For apps with no repository, enforcement is the approval queue and events.
+**Enforcement.** Palouse posts a "Palouse release rules" check on each commit. It only stops a merge if the repository requires that check, so Palouse shows whether it is required and links to the setting. For apps with no repository, enforcement is the approval queue and events.
 
 ## 9. Design systems
 
@@ -313,7 +316,7 @@ checks:
 - Starter topics: authentication, user management, internal integrations, data storage, secrets, hosting, logging, and email. Companies can add their own.
 - `applies_to` narrows a standard by risk tier, team, builder tool or data classification.
 - **Checks are optional.** A small fixed set (require or forbid a package, import or host) turns a standard into findings with the category `standards`. Policy then decides whether those findings warn or block. Standards without a check are guidance only, and the UI says so.
-- Members can propose a change. An admin publishes it, with a diff, and it goes in the audit log.
+- Members can propose a change, and so can a coding agent over MCP when an admin allows it. A proposal has no effect until an admin publishes it, with a diff, and it goes in the audit log. A waiting proposal is untrusted text, and is never sent to other agents.
 - Guidance can name internal systems, but the editor refuses to save anything that looks like a secret.
 
 ### Build context
@@ -353,7 +356,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Area | Routes |
 |---|---|
 | Apps | `GET, POST /apps`, `GET, PATCH, DELETE /apps/:id`, `POST /apps/:id/source` (upload) |
-| Scans | `POST /apps/:id/scans`, `GET /scans/:id`, `GET /scans/:id/sarif` |
+| Scans | `POST /apps/:id/scans`, `GET /scans/:id` |
 | Notifications | `GET /notifications`, `POST /notifications/read` |
 | Fix prompt | `GET /apps/:id/fix-prompt`: open findings, or one of them, as text for a coding agent. Holds no secret values and no code |
 | Findings | `GET /findings`, `GET /findings/:id`, `POST /findings/:id/waivers`, `POST /findings/:id/state` |
@@ -398,10 +401,11 @@ At `/mcp`, streamable HTTP, calling the same core services as REST.
 | `list_components`, `get_component`, `get_tokens` | read |
 | `list_standards`, `get_standard` | read |
 | `add_comment` | write |
+| `suggest_standard_change` (waits for an admin) | suggest, off by default |
 
 Builders can connect with a **build context** scope that reads only design systems, standards and policy, not findings or the app list.
 
-There are deliberately no tools to approve, waive or change policy, standards or design systems, so an agent cannot approve its own work or rewrite its own rules. Text from scanned code is returned as marked, untrusted data, because it may contain prompt injection.
+There are deliberately no tools to approve, waive, publish, or change policy, standards or design systems, so an agent cannot approve its own work or rewrite its own rules. It can suggest a change to a standard, which does nothing until an admin publishes it. Text from scanned code is returned as marked, untrusted data, because it may contain prompt injection.
 
 ## 14. Threat model
 
@@ -423,7 +427,7 @@ There are deliberately no tools to approve, waive or change policy, standards or
 | A repository tells the AI review what to say | Repository text is marked as data, the model has no tools, and its answers are checked against the code. Ruling something out needs real code as proof, never a comment. An evaluation app plants such text |
 | Code sent to Anthropic holds a secret | Known secrets and setting values are taken out in the scanner. A secret that Gitleaks misses would be sent, and the policy page says so |
 | Prompt injection through findings | Untrusted text marked, no approval tools in MCP, write scope opt-in |
-| A tampered standard or design system misleads every build agent | Only admins publish, with a diff, immutable versions and an audit entry. Text imported from Storybook or npm is marked as untrusted until an admin publishes it |
+| A tampered standard or design system misleads every build agent | Only admins publish, with a diff, immutable versions and an audit entry. Suggestions from agents are marked, limited, and kept from other agents until then. Text imported from Storybook or npm is marked as untrusted until an admin publishes it |
 | Ticket tool account is over-privileged or leaked | Narrow OAuth scopes, encrypted credentials, signed inbound webhooks. Inbound data can only change ticket status |
 | Lost or borrowed phone | Recent sign-in for approvals, sessions can be revoked, notifications leave out sensitive detail |
 | Builder evades policy | Approval tied to a commit, tier changes audited, no self-approval, failed scans never pass |
@@ -456,7 +460,7 @@ Change any of these by commenting on this file.
 1. English-only UI in v1. Light and dark themes.
 2. Core has three fixed roles. Custom roles are `/ee`.
 3. Source is never stored after a scan. Findings keep at most a few redacted lines.
-4. Scans run on push to the default branch, on pull requests, on demand and nightly for dependency data.
+4. Scans run on push to the default branch, on pull requests, on demand and nightly for dependency data. Automatic scans leave out the AI review unless an admin turns it on for pushes to the default branch.
 5. Default policy is the YAML in section 8.
 6. The hosted version is not multi-region, and carries no compliance claims in v1.
 7. No telemetry from self-hosted installs.
@@ -469,5 +473,8 @@ Change any of these by commenting on this file.
 | Question | Needed by |
 |---|---|
 | Legal review of the draft `/ee` license | Before `/ee` has any code |
-| Should Palouse apps appear in Patch automatically, or only when approved? | Milestone 6 |
+| How should a shared library of reusable code relate to the design system? [#103](https://github.com/StudioPalouse/Palouse/issues/103) | Before the components part of milestone 4 |
+| Which stages of an app's life should Palouse track? [#104](https://github.com/StudioPalouse/Palouse/issues/104) | Before release approvals in milestone 3 |
+| How should Palouse connect to deployment pipelines? One model for environments, releases and deployments, shared with the question above. [#105](https://github.com/StudioPalouse/Palouse/issues/105) | Before either is built |
+| How can one person's data be erased when audit events can't change? [#87](https://github.com/StudioPalouse/Palouse/issues/87) | Before there are many events |
 | Shared sign-in between Palouse and Patch | After v1 |
