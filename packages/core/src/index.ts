@@ -10,6 +10,14 @@ export * from "./members.ts";
 export { listNotifications, readNotifications } from "./notifications.ts";
 export { deleteOrganization, finishOnboarding, updateOrganization } from "./organizations.ts";
 export {
+  answerRequest,
+  createRequest,
+  decideRequest,
+  getRequest,
+  listRequests,
+  updateRequest,
+} from "./requests.ts";
+export {
   claimScan,
   failScan,
   finishScan,

@@ -111,6 +111,8 @@ const URL_NOT_AUTHORIZED = {
 export const createAppInput = appFields
   .partial()
   .required({ name: true, riskTier: true })
+  /** The accepted request that this app came from. */
+  .extend({ requestId: z.uuid().optional() })
   .refine((v) => !v.deployedUrl || v.urlAuthorized, URL_NOT_AUTHORIZED);
 export type CreateAppInput = z.infer<typeof createAppInput>;
 
@@ -119,6 +121,45 @@ export const updateAppInput = appFields
   .extend({ retired: z.boolean().optional() })
   .refine((v) => !v.deployedUrl || v.urlAuthorized, URL_NOT_AUTHORIZED);
 export type UpdateAppInput = z.infer<typeof updateAppInput>;
+
+// Asking for a new app, before anyone builds it.
+const written = (max: number, message: string) =>
+  z.string().trim().min(1, message).max(max, `Use ${max} characters or fewer`);
+const requestFields = z.strictObject({
+  name,
+  purpose: written(500, "Say what it's for"),
+  audience: written(200, "Say who will use it"),
+  ownerId: z.uuid().nullable(),
+  systems: z.array(appSystemInput).max(50),
+  /** Only a link. Palouse never opens it. */
+  ticketUrl: webUrl.refine((v) => v.startsWith("https://"), "Enter a web address that starts with https://").nullable(),
+});
+export type AppRequestInput = z.infer<typeof requestFields>;
+export const createRequestInput = requestFields;
+/** The version that the person was looking at, so nobody answers something that has changed since. */
+const version = z.number().int().min(1);
+export const updateRequestInput = requestFields.extend({ version });
+export type UpdateRequestInput = z.infer<typeof updateRequestInput>;
+export const answerRequestInput = z.strictObject({ version, note: written(1_000, "Write your answer first") });
+export type AnswerRequestInput = z.infer<typeof answerRequestInput>;
+export const decideRequestInput = z.discriminatedUnion("decision", [
+  z.strictObject({
+    decision: z.literal("accept"),
+    version,
+    riskTier: z.enum(RISK_TIERS),
+    note: z.string().trim().max(1_000, "Use 1000 characters or fewer").default(""),
+  }),
+  z.strictObject({ decision: z.literal("ask"), version, note: written(1_000, "Write your question first") }),
+  z.strictObject({ decision: z.literal("decline"), version, note: written(1_000, "Write a reason first") }),
+]);
+export type DecideRequestInput = z.infer<typeof decideRequestInput>;
+
+/** A first guess from the data an app needs. A reviewer decides. */
+export function likelyTier(systems: { classification: Classification }[]): RiskTier {
+  const holds = (...levels: Classification[]) => systems.some((s) => levels.includes(s.classification));
+  if (holds("regulated")) return "business-critical";
+  return holds("internal", "confidential") ? "team" : "personal";
+}
 
 export const createPersonInput = z.strictObject({ name, email: email.nullable().optional() });
 export type CreatePersonInput = z.infer<typeof createPersonInput>;
@@ -232,6 +273,8 @@ export type App = {
   systems: (PersonRef & { classification: Classification; evidence: string[] })[];
   source: AppSource | null;
   canEdit: boolean;
+  /** The request it came from, for people who can open that. */
+  requestId: string | null;
   /** Only for people who can edit the app, because it says what's wrong with it. */
   lastScan: ScanSummary | null;
   openFindings: SeverityCounts | null;
@@ -239,6 +282,38 @@ export type App = {
   createdAt: string;
   updatedAt: string;
 };
+/** Waiting is for a reviewer or an admin. Asked is for the person who sent it. */
+export type AppRequestStatus = "waiting" | "asked" | "accepted" | "declined";
+export type AppRequest = {
+  id: string;
+  name: string;
+  purpose: string;
+  audience: string;
+  owner: PersonRef | null;
+  systems: AppSystemInput[];
+  ticketUrl: string | null;
+  status: AppRequestStatus;
+  /** Set when it's accepted. */
+  riskTier: RiskTier | null;
+  requestedBy: string;
+  isYours: boolean;
+  /** The app that was added for it. */
+  app: PersonRef | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+export type AppRequestEvent = {
+  id: string;
+  type: "requested" | "changed" | "asked" | "answered" | "accepted" | "declined" | "added";
+  by: string;
+  note: string;
+  riskTier: RiskTier | null;
+  /** They decided on their own request. */
+  own: boolean;
+  at: string;
+};
+export type AppRequestDetail = AppRequest & { events: AppRequestEvent[] };
 /** Ordered from most to least severe. */
 export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 export type Severity = (typeof SEVERITIES)[number];
@@ -385,8 +460,20 @@ export type FindingDetail = Finding & {
 export type FixPrompt = { text: string; findings: number; more: boolean };
 export type Notification = {
   id: string;
-  type: "scan_done" | "scan_failed" | "app_assigned" | "member_joined" | "role_changed" | "join_requested";
+  type:
+    | "scan_done"
+    | "scan_failed"
+    | "app_assigned"
+    | "member_joined"
+    | "role_changed"
+    | "join_requested"
+    | "request_received"
+    | "request_answered"
+    | "request_asked"
+    | "request_accepted"
+    | "request_declined";
   app: PersonRef | null;
+  request: PersonRef | null;
   scanId: string | null;
   /** For a finished scan. */
   counts: ScanCounts | null;

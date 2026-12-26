@@ -1,6 +1,6 @@
 import type { Standard, StandardInput } from "@palouse/schemas";
 import { Alert, Icon, TextArea, TextField } from "@palouse/ui";
-import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
 import { formatDay, plural } from "../format.ts";
@@ -18,12 +18,34 @@ const forAgents = (organization: string, standards: Standard[]) =>
     "",
   ].join("\n");
 
+function useCopy() {
+  const { org } = useMe();
+  const { data = [] } = useQuery(queries.standards);
+  return useMutation({ mutationFn: () => navigator.clipboard.writeText(forAgents(org.name, data)) });
+}
+
+/** For pages other than this one. Shows nothing when there are no policies. */
+export function CopyPolicies() {
+  const { data = [] } = useQuery(queries.standards);
+  const copy = useCopy();
+  if (!data.length) return null;
+  return (
+    <>
+      <button type="button" className="btn" onClick={() => copy.mutate()}>
+        Copy policies for a coding agent
+      </button>
+      {copy.isSuccess && <span role="status">Copied {plural(data.length, "policy", "policies")}.</span>}
+      {copy.error && <Alert>Couldn't copy. Let this site use your clipboard, then try again.</Alert>}
+    </>
+  );
+}
+
 export function Standards() {
   const { org } = useMe();
   const { data: standards } = useSuspenseQuery(queries.standards);
   const [adding, setAdding] = useState(false);
   const isAdmin = org.role === "admin";
-  const copy = useMutation({ mutationFn: () => navigator.clipboard.writeText(forAgents(org.name, standards)) });
+  const copy = useCopy();
   return (
     <>
       <PageHeader title="Policies" sub="How apps get built here, for people and their coding agents.">

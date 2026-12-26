@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { type Client, db, github, join, newOrganization, ownerDb, server, uniqueEmail } from "./helpers.ts";
 
+const idea = (name: string) => ({ name, purpose: "p", audience: "x", ownerId: null, systems: [], ticketUrl: null });
 let a: { id: string; call: Client };
 let b: { id: string; call: Client };
 const ids: Record<string, string> = {};
@@ -93,6 +94,7 @@ beforeAll(async () => {
   ids.team = (await b.call("POST", "/teams", { name: "Secret B team" })).body.id;
   ids.member = (await b.call("GET", "/members")).body[0].id;
   ids.standard = (await b.call("POST", "/standards", { title: "Secret B policy", guidance: "Ask first." })).body.id;
+  ids.request = (await b.call("POST", "/requests", idea("Secret B request"))).body.id;
   ids.token = (await b.call("POST", "/tokens", { name: "Secret B token" })).body.id;
   ids.invitation = (await b.call("POST", "/invitations", { email: uniqueEmail(), role: "member" })).body.invitation.id;
 });
@@ -121,6 +123,26 @@ const cases: Record<string, () => Promise<void>> = {
     for (const ref of [{ ownerId: ids.person }, { teamId: ids.team }]) {
       expect((await a.call("POST", "/apps", { name: "X", riskTier: "team", ...ref })).status).toBe(400);
     }
+  },
+  "GET /requests": () => seesNothing("/requests"),
+  "POST /requests": async () => {
+    await staysHome("/requests", idea("Ours"));
+    expect((await a.call("POST", "/requests", { ...idea("X"), ownerId: ids.person })).status).toBe(400);
+  },
+  "GET /requests/:id": async () => {
+    expect((await b.call("GET", `/requests/${ids.request}`)).status).toBe(200);
+    expect((await a.call("GET", `/requests/${ids.request}`)).status).toBe(404);
+    const taken = await a.call("POST", "/apps", { name: "X", riskTier: "team", requestId: ids.request });
+    expect(taken.status).toBe(400);
+  },
+  "PATCH /requests/:id": async () =>
+    expect((await a.call("PATCH", `/requests/${ids.request}`, { ...idea("Taken"), version: 1 })).status).toBe(404),
+  "POST /requests/:id/answer": async () =>
+    expect((await a.call("POST", `/requests/${ids.request}/answer`, { version: 1, note: "x" })).status).toBe(404),
+  "POST /requests/:id/decision": async () => {
+    const input = { version: 1, decision: "accept", riskTier: "team" };
+    expect((await a.call("POST", `/requests/${ids.request}/decision`, input)).status).toBe(404);
+    expect((await b.call("GET", `/requests/${ids.request}`)).body.status).toBe("waiting");
   },
   "GET /apps/:id/scans": async () => {
     expect((await b.call("GET", `/apps/${ids.app}/scans`)).body).toHaveLength(1);

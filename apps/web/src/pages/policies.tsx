@@ -49,6 +49,10 @@ export function SecurityPolicy() {
         </li>
         <li>Admins and reviewers see all findings. Members see findings only for apps they added or own.</li>
         <li>
+          Admins and reviewers see every request for a new app. Members see only their own. The activity log says who
+          decided and when, and leaves out what people wrote.
+        </li>
+        <li>
           Admins and reviewers need two-step sign-in, and an admin can require it for everyone. People can put it off
           once, for up to {TWO_STEP_SKIP_DAYS} days, and can't change who has access until it's on.
         </li>

@@ -5,21 +5,30 @@ import { Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
 import { CLASS_LABEL, formatDay, formatPlainDay, plural, TIER_LABEL } from "../format.ts";
-import { Back, PageHeader } from "../layout.tsx";
+import { Back, PageHeader, useMe } from "../layout.tsx";
 import { AppFindings, countsText, ReleaseStatus, useScan } from "./findings.tsx";
+import { RequestList } from "./requests.tsx";
 
-const FILTERS = { active: "In use", retired: "Retired" } as const;
+const FILTERS = { active: "In use", requests: "Requests", retired: "Retired" } as const;
 
 export function Apps() {
   const { data: apps } = useSuspenseQuery({
     ...queries.apps,
     refetchInterval: (q) => (q.state.data?.some((a) => a.status === "scanning") ? 5_000 : false),
   });
+  const { data: requests } = useSuspenseQuery(queries.requests);
+  const { org } = useMe();
   const [filter, setFilter] = useState<keyof typeof FILTERS>("active");
   const [search, setSearch] = useState("");
   const active = apps.filter((a) => a.status !== "retired");
   const critical = active.filter((a) => a.riskTier === "business-critical").length;
   const wanted = search.trim().toLowerCase();
+  // Once there's an app, the request is on the app's page.
+  const pending = requests.filter((r) => !r.app);
+  const asked = pending.filter((r) => `${r.name} ${r.purpose} ${r.requestedBy}`.toLowerCase().includes(wanted));
+  const yours = pending.filter((r) =>
+    r.status === "asked" ? r.isYours : r.status === "waiting" && org.role !== "member",
+  ).length;
   const shown = apps
     .filter((a) => (a.status === "retired") === (filter === "retired"))
     .filter((a) =>
@@ -44,12 +53,25 @@ export function Apps() {
           active.length ? `${plural(active.length, "app")} in use, ${critical} business-critical.` : "Nothing here yet."
         }
       >
+        <Link to="/apps/requests/new" className="btn">
+          Ask for a new app
+        </Link>
         <Link to="/apps/new" className="btn btn-primary">
           <Icon name="plus" />
           Add app
         </Link>
       </PageHeader>
-      {apps.length === 0 ? (
+      {yours > 0 && filter !== "requests" && (
+        <section className="card flex flex-wrap items-center gap-3 p-4">
+          <p className="flex-[1_1_200px]">
+            {plural(yours, "request")} for a new app {yours === 1 ? "needs" : "need"} an answer from you.
+          </p>
+          <button type="button" className="btn" onClick={() => setFilter("requests")}>
+            See requests
+          </button>
+        </section>
+      )}
+      {apps.length === 0 && requests.length === 0 ? (
         <section className="card flex flex-col items-start gap-3 p-6">
           <h2>Add your first app</h2>
           <p className="max-w-[60ch]">
@@ -71,15 +93,29 @@ export function Apps() {
             </fieldset>
             <input
               type="search"
-              aria-label="Search apps"
-              placeholder="Search apps, owners, systems"
+              aria-label={filter === "requests" ? "Search requests" : "Search apps"}
+              placeholder={filter === "requests" ? "Search requests" : "Search apps, owners, systems"}
               className="input sm:ml-auto sm:max-w-[280px]"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          {shown.length === 0 ? (
-            <p className="card p-5">{wanted ? "No apps match that search." : "No retired apps."}</p>
+          {filter === "requests" ? (
+            asked.length ? (
+              <RequestList requests={asked} />
+            ) : (
+              <p className="card p-5">
+                {wanted ? "No requests match that search." : "No open requests. Ask for a new app before you build it."}
+              </p>
+            )
+          ) : shown.length === 0 ? (
+            <p className="card p-5">
+              {wanted
+                ? "No apps match that search."
+                : filter === "retired"
+                  ? "No retired apps."
+                  : "No apps in use. Add one that your team already uses."}
+            </p>
           ) : (
             <AppList apps={shown} />
           )}
@@ -241,6 +277,16 @@ export function AppDetail() {
               <dd>{app.deployedAt ? formatPlainDay(app.deployedAt) : "Not set"}</dd>
               <dt>Added</dt>
               <dd>{formatDay(app.createdAt)}</dd>
+              {app.requestId && (
+                <>
+                  <dt>Request</dt>
+                  <dd>
+                    <Link to="/apps/requests/$id" params={{ id: app.requestId }}>
+                      See what was asked for
+                    </Link>
+                  </dd>
+                </>
+              )}
             </dl>
           </section>
           <section className="card flex flex-col gap-2.5 p-5">

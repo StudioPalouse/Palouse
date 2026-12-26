@@ -14,7 +14,7 @@ type Values = Record<string, unknown>;
 type Entity =
   | { type: "user" | "person" | "invitation"; id: string; name?: never }
   | {
-      type: "app" | "connection" | "organization" | "standard" | "system" | "team" | "token";
+      type: "app" | "connection" | "organization" | "request" | "standard" | "system" | "team" | "token";
       id: string;
       name: string;
     };

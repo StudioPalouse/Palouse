@@ -10,6 +10,13 @@ const ACTIONS: Record<string, string> = {
   "app.updated": "changed",
   "app.retired": "retired",
   "app.restored": "brought back",
+  "request.requested": "asked for the app",
+  "request.changed": "changed the request for",
+  "request.asked": "asked a question about the request for",
+  "request.answered": "answered a question about the request for",
+  "request.accepted": "accepted the request for",
+  "request.declined": "declined the request for",
+  "request.added": "added an app for the request",
   "scan.requested": "started a scan of",
   "scan.finished": "finished scanning",
   "system.renamed": "renamed a system to",
@@ -49,6 +56,7 @@ const FIELDS: Record<string, string> = {
   riskTier: "Risk tier",
   systems: "Systems",
   source: "Repo",
+  ticketUrl: "Ticket",
   requireTwoStep: "Required for everyone",
   domain: "Email domain",
   aiReview: "Send code to Anthropic",
@@ -120,6 +128,7 @@ function Entry({ event }: { event: AuditEvent }) {
           {label(field)}: {show(event.before?.[field])} to {show(event.after?.[field])}
         </p>
       ))}
+      {event.after?.ownRequest === true && <p className="small">Decided on their own request</p>}
       {event.action === "scan.finished" && event.after && (
         <p className="small [overflow-wrap:anywhere]">
           {event.after.result === "failed"

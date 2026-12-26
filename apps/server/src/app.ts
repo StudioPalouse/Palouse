@@ -3,12 +3,15 @@ import type { Db } from "@palouse/db";
 import { detect, type GitHub, GitHubError, mainAuthor, parseRepo } from "@palouse/ingest";
 import {
   acceptInvitationInput,
+  answerRequestInput,
   type Connections,
   createAppInput,
   createInvitationInput,
   createPersonInput,
+  createRequestInput,
   createTeamInput,
   createTokenInput,
+  decideRequestInput,
   deleteOrganizationInput,
   findingsQuery,
   fixPromptQuery,
@@ -24,6 +27,7 @@ import {
   updateAppInput,
   updateMemberInput,
   updateOrganizationInput,
+  updateRequestInput,
   updateSystemInput,
 } from "@palouse/schemas";
 import { Hono, type Context as HonoContext } from "hono";
@@ -264,6 +268,21 @@ export function createServer(deps: {
   api.get("/apps/:id", async (c) => c.json(await core.getApp(c.get("ctx"), idParam(c))));
   api.patch("/apps/:id", async (c) =>
     c.json(await core.updateApp(c.get("ctx"), idParam(c), await body(c, updateAppInput))),
+  );
+
+  api.get("/requests", async (c) => c.json(await core.listRequests(c.get("ctx"))));
+  api.post("/requests", async (c) =>
+    c.json(await core.createRequest(c.get("ctx"), await body(c, createRequestInput)), 201),
+  );
+  api.get("/requests/:id", async (c) => c.json(await core.getRequest(c.get("ctx"), idParam(c))));
+  api.patch("/requests/:id", async (c) =>
+    c.json(await core.updateRequest(c.get("ctx"), idParam(c), await body(c, updateRequestInput))),
+  );
+  api.post("/requests/:id/answer", async (c) =>
+    c.json(await core.answerRequest(c.get("ctx"), idParam(c), await body(c, answerRequestInput))),
+  );
+  api.post("/requests/:id/decision", async (c) =>
+    c.json(await core.decideRequest(c.get("ctx"), idParam(c), await body(c, decideRequestInput))),
   );
 
   api.get("/apps/:id/scans", async (c) => c.json(await core.listScans(c.get("ctx"), idParam(c))));

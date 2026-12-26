@@ -1,4 +1,5 @@
 import {
+  type AppSystemInput,
   type Detected,
   type FindingReview,
   type Package,
@@ -571,10 +572,23 @@ export const notification = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     type: text("type", {
-      enum: ["scan_done", "scan_failed", "app_assigned", "member_joined", "role_changed", "join_requested"],
+      enum: [
+        "scan_done",
+        "scan_failed",
+        "app_assigned",
+        "member_joined",
+        "role_changed",
+        "join_requested",
+        "request_received",
+        "request_answered",
+        "request_asked",
+        "request_accepted",
+        "request_declined",
+      ],
     }).notNull(),
     appId: uuid("app_id"),
     scanId: uuid("scan_id"),
+    requestId: uuid("request_id"),
     /** Who joined or asked to, or the new role. */
     detail: text("detail"),
     readAt: at("read_at"),
@@ -588,6 +602,68 @@ export const notification = pgTable(
     foreignKey({ columns: [t.organizationId, t.scanId], foreignColumns: [scan.organizationId, scan.id] }).onDelete(
       "cascade",
     ),
+    foreignKey({
+      columns: [t.organizationId, t.requestId],
+      foreignColumns: [appRequest.organizationId, appRequest.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** Someone asking for an app before it's built. Accepting one never approves a release. */
+export const appRequest = pgTable(
+  "app_request",
+  {
+    id: id(),
+    organizationId: org(),
+    name: text("name").notNull(),
+    purpose: text("purpose").notNull(),
+    audience: text("audience").notNull(),
+    ownerId: uuid("owner_id"),
+    /** What they expect it to need. These become systems when the app is added. */
+    systems: jsonb("systems").$type<AppSystemInput[]>().notNull().default([]),
+    ticketUrl: text("ticket_url"),
+    status: text("status", { enum: ["waiting", "asked", "accepted", "declined"] }).notNull(),
+    riskTier: text("risk_tier", { enum: ["personal", "team", "business-critical"] }),
+    requestedBy: text("requested_by").notNull(),
+    appId: uuid("app_id"),
+    /** Goes up with every change. */
+    version: integer("version").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    unique().on(t.organizationId, t.appId),
+    index().on(t.organizationId, t.requestedBy),
+    foreignKey({ columns: [t.organizationId, t.ownerId], foreignColumns: [person.organizationId, person.id] }),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }),
+  ],
+);
+
+/** What happened to a request, with what people wrote. Rows are only ever added. */
+export const appRequestEvent = pgTable(
+  "app_request_event",
+  {
+    id: id(),
+    organizationId: org(),
+    requestId: uuid("request_id").notNull(),
+    version: integer("version").notNull(),
+    type: text("type", {
+      enum: ["requested", "changed", "asked", "answered", "accepted", "declined", "added"],
+    }).notNull(),
+    userId: text("user_id").notNull(),
+    note: text("note").notNull().default(""),
+    riskTier: text("risk_tier", { enum: ["personal", "team", "business-critical"] }),
+    /** They decided on their own request. */
+    own: boolean("own").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.requestId, t.version),
+    foreignKey({
+      columns: [t.organizationId, t.requestId],
+      foreignColumns: [appRequest.organizationId, appRequest.id],
+    }).onDelete("cascade"),
   ],
 );
 

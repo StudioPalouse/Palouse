@@ -1,5 +1,7 @@
 import {
   type App,
+  type AppRequest,
+  type AppSystemInput,
   BUILDER_TOOLS,
   type BuilderTool,
   CLASSIFICATIONS,
@@ -10,9 +12,9 @@ import {
   type RiskTier,
   systemKey,
 } from "@palouse/schemas";
-import { Alert, RequiredNote, SelectField, TextField } from "@palouse/ui";
-import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Alert, Loading, RequiredNote, SelectField, TextField } from "@palouse/ui";
+import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { ApiError, api, queries, queryClient } from "../api.ts";
 import { CLASS_LABEL, plural, TIER_LABEL } from "../format.ts";
@@ -21,7 +23,29 @@ import { Back, PageHeader } from "../layout.tsx";
 const NEW = "new";
 const SUGGESTED = "suggested";
 
+/** The request in the address, when someone adds the app they asked for. */
+export function useRequest() {
+  const { request: id = "" } = useSearch({ strict: false }) as { request?: string };
+  const { data, error } = useQuery({ ...queries.request(id), enabled: !!id });
+  return { request: data, loading: !!id && !data && !error, error };
+}
+
+export function ForRequest({ request, error }: { request: AppRequest | undefined; error: Error | null }) {
+  if (error) return <Alert>{error.message}</Alert>;
+  if (!request) return null;
+  return (
+    <p className="px-1">
+      This is for the request{" "}
+      <Link to="/apps/requests/$id" params={{ id: request.id }} className="underline">
+        {request.name}
+      </Link>
+      . Palouse fills in what it said.
+    </p>
+  );
+}
+
 export function NewAppByHand() {
+  const { request, loading, error } = useRequest();
   return (
     <>
       <PageHeader
@@ -29,7 +53,8 @@ export function NewAppByHand() {
         title="Add an app by hand"
         sub="For apps that have no repo, like Power Apps or Retool."
       />
-      <AppForm />
+      <ForRequest request={request} error={error} />
+      {loading ? <Loading /> : <AppForm request={request} />}
     </>
   );
 }
@@ -52,27 +77,43 @@ export function EditApp() {
 type SystemRow = { key: number; name: string; classification: Classification | ""; evidence: string[] };
 
 /** What's already recorded, plus anything new that the code shows. */
-function startingSystems(app?: App, inspection?: Inspection): SystemRow[] {
-  const known = new Set(app?.systems.map((s) => systemKey(s.name)));
+function startingSystems(app?: App, inspection?: Inspection, request?: AppRequest): SystemRow[] {
+  const recorded = app?.systems ?? request?.systems.map((s) => ({ ...s, evidence: [] })) ?? [];
+  const known = new Set(recorded.map((s) => systemKey(s.name)));
   const added = (inspection?.detected.systems ?? []).filter((s) => !known.has(systemKey(s.name)));
-  return [...(app?.systems ?? []), ...added.map((s) => ({ ...s, classification: "" as const }))].map(
+  return [...recorded, ...added.map((s) => ({ ...s, classification: "" as const }))].map(
     ({ name, classification, evidence }, key) => ({ key, name, classification, evidence }),
   );
 }
+export const rowsFrom = (systems: AppSystemInput[]): SystemRow[] =>
+  systems.map((s, key) => ({ ...s, key, evidence: [] }));
+/** The rows that are filled in. */
+export const systemsIn = (rows: SystemRow[]): AppSystemInput[] =>
+  rows.flatMap(({ name, classification }) =>
+    name.trim() && classification ? [{ name: name.trim(), classification }] : [],
+  );
 const foundIn = (evidence: string[] | undefined) => (evidence?.length ? `Found: ${evidence.join(", ")}` : undefined);
 
 /** Fills in what reading the repo found, without replacing anything a person already entered. */
-export function AppForm({ app, inspection }: { app?: App; inspection?: Inspection }) {
+export function AppForm({
+  app,
+  inspection,
+  request,
+}: {
+  app?: App;
+  inspection?: Inspection;
+  /** The accepted request that this app is for. */
+  request?: AppRequest | undefined;
+}) {
   const navigate = useNavigate();
   const { data: people } = useSuspenseQuery(queries.people);
   const { data: teams } = useSuspenseQuery(queries.teams);
-  const { data: knownSystems } = useSuspenseQuery(queries.systems);
   const found = inspection?.detected;
-  const suggested = app?.owner ? null : inspection?.suggestedOwner;
-  const [owner, setOwner] = useState(app?.owner?.id ?? suggested?.id ?? "");
+  const suggested = app?.owner || request?.owner ? null : inspection?.suggestedOwner;
+  const [owner, setOwner] = useState(app?.owner?.id ?? request?.owner?.id ?? suggested?.id ?? "");
   const [team, setTeam] = useState(app?.team?.id ?? "");
   const [url, setUrl] = useState(app?.deployedUrl ?? found?.deployedUrl?.value ?? "");
-  const [systems, setSystems] = useState(() => startingSystems(app, inspection));
+  const [systems, setSystems] = useState(() => startingSystems(app, inspection, request));
   const builder = app && app.builderTool !== "unknown" ? app.builderTool : (found?.builder.value ?? "unknown");
   const urlChanged = url.trim() !== (app?.deployedUrl ?? "");
 
@@ -101,24 +142,23 @@ export function AppForm({ app, inspection }: { app?: App; inspection?: Inspectio
         builderTool: text("builderTool") as BuilderTool,
         deployedAt: text("deployedAt") || null,
         riskTier: text("riskTier") as RiskTier,
-        systems: systems.flatMap(({ name, classification }) =>
-          name.trim() && classification ? [{ name: name.trim(), classification }] : [],
-        ),
+        systems: systemsIn(systems),
         ...(inspection ? { inspectionId: inspection.id } : {}),
+        ...(request ? { requestId: request.id } : {}),
         ...(!app || urlChanged ? { deployedUrl: url.trim() || null } : {}),
         ...(form.get("urlAuthorized") ? { urlAuthorized: true } : {}),
       };
       return app ? api.updateApp(app.id, input) : api.createApp(input);
     },
     onSuccess: async (saved) => {
-      await Promise.all(["apps", "systems"].map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
+      await Promise.all(
+        ["apps", "systems", "requests"].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+      );
       await navigate({ to: "/apps/$id", params: { id: saved.id } });
     },
   });
   const error = save.error;
   const errorFor = (field: string) => (error instanceof ApiError && error.field === field ? error.message : undefined);
-  const edit = (key: number, change: Partial<SystemRow>) =>
-    setSystems((all) => all.map((s) => (s.key === key ? { ...s, ...change } : s)));
 
   return (
     <form
@@ -132,7 +172,7 @@ export function AppForm({ app, inspection }: { app?: App; inspection?: Inspectio
       <TextField
         label="Name"
         name="name"
-        defaultValue={app?.name ?? found?.name}
+        defaultValue={app?.name ?? request?.name ?? found?.name}
         maxLength={120}
         required
         error={errorFor("name")}
@@ -140,7 +180,7 @@ export function AppForm({ app, inspection }: { app?: App; inspection?: Inspectio
       <TextField
         label="What it does"
         name="description"
-        defaultValue={app?.description || found?.description}
+        defaultValue={app?.description || request?.purpose || found?.description}
         maxLength={500}
         placeholder="Matches carrier invoices to loads"
       />
@@ -190,7 +230,7 @@ export function AppForm({ app, inspection }: { app?: App; inspection?: Inspectio
         <SelectField
           label="Risk tier"
           name="riskTier"
-          defaultValue={app?.riskTier ?? ""}
+          defaultValue={app?.riskTier ?? request?.riskTier ?? ""}
           required
           hint="Business-critical means work stops, or data leaks, if it fails"
         >
@@ -226,66 +266,16 @@ export function AppForm({ app, inspection }: { app?: App; inspection?: Inspectio
           </span>
         </label>
       )}
-      <fieldset className="flex flex-col gap-3">
-        <legend className="font-medium">Systems it uses</legend>
-        <p className="small muted mb-1">
-          {inspection
+      <SystemsField
+        legend="Systems it uses"
+        hint={
+          inspection
             ? "Check what Palouse found, add anything it missed, and say how sensitive the data is."
-            : "Databases, business systems and services it connects to, and how sensitive the data is."}
-        </p>
-        <datalist id="known-systems">
-          {knownSystems.map((s) => (
-            <option key={s.id} value={s.name} />
-          ))}
-        </datalist>
-        {systems.map((s, i) => (
-          <div key={s.key} className="flex flex-wrap gap-2">
-            <input
-              className="input flex-[2_1_180px]"
-              aria-label={`System ${i + 1}`}
-              placeholder="NetSuite"
-              list="known-systems"
-              maxLength={120}
-              value={s.name}
-              onChange={(e) => edit(s.key, { name: e.target.value })}
-            />
-            <select
-              className="input flex-[1_1_130px]"
-              aria-label={`How sensitive is the data in ${s.name || `system ${i + 1}`}`}
-              value={s.classification}
-              required={!!s.name.trim()}
-              onChange={(e) => edit(s.key, { classification: e.target.value as Classification })}
-            >
-              <option value="" disabled>
-                {s.name.trim() ? "How sensitive? *" : "How sensitive?"}
-              </option>
-              {CLASSIFICATIONS.map((c) => (
-                <option key={c} value={c}>
-                  {CLASS_LABEL[c]}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="btn"
-              aria-label={`Remove ${s.name || `system ${i + 1}`}`}
-              onClick={() => setSystems((all) => all.filter((x) => x.key !== s.key))}
-            >
-              Remove
-            </button>
-            {s.evidence.length > 0 && (
-              <p className="small muted basis-full [overflow-wrap:anywhere]">{foundIn(s.evidence)}</p>
-            )}
-          </div>
-        ))}
-        <button
-          type="button"
-          className="btn self-start"
-          onClick={() => setSystems((all) => [...all, { name: "", classification: "", evidence: [], key: Date.now() }])}
-        >
-          Add system
-        </button>
-      </fieldset>
+            : "Databases, business systems and services it connects to, and how sensitive the data is."
+        }
+        systems={systems}
+        onChange={setSystems}
+      />
       {error && !errorFor("name") && !errorFor("deployedUrl") && <Alert>{error.message}</Alert>}
       <div className="flex gap-2">
         <button type="submit" className="btn btn-primary" disabled={save.isPending}>
@@ -302,5 +292,80 @@ export function AppForm({ app, inspection }: { app?: App; inspection?: Inspectio
         )}
       </div>
     </form>
+  );
+}
+
+/** The systems an app connects to, one row each. */
+export function SystemsField({
+  legend,
+  hint,
+  systems,
+  onChange,
+}: {
+  legend: string;
+  hint: string;
+  systems: SystemRow[];
+  onChange: (change: (all: SystemRow[]) => SystemRow[]) => void;
+}) {
+  const { data: knownSystems } = useSuspenseQuery(queries.systems);
+  const edit = (key: number, change: Partial<SystemRow>) =>
+    onChange((all) => all.map((s) => (s.key === key ? { ...s, ...change } : s)));
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="font-medium">{legend}</legend>
+      <p className="small muted mb-1">{hint}</p>
+      <datalist id="known-systems">
+        {knownSystems.map((s) => (
+          <option key={s.id} value={s.name} />
+        ))}
+      </datalist>
+      {systems.map((s, i) => (
+        <div key={s.key} className="flex flex-wrap gap-2">
+          <input
+            className="input flex-[2_1_180px]"
+            aria-label={`System ${i + 1}`}
+            placeholder="NetSuite"
+            list="known-systems"
+            maxLength={120}
+            value={s.name}
+            onChange={(e) => edit(s.key, { name: e.target.value })}
+          />
+          <select
+            className="input flex-[1_1_130px]"
+            aria-label={`How sensitive is the data in ${s.name || `system ${i + 1}`}`}
+            value={s.classification}
+            required={!!s.name.trim()}
+            onChange={(e) => edit(s.key, { classification: e.target.value as Classification })}
+          >
+            <option value="" disabled>
+              {s.name.trim() ? "How sensitive? *" : "How sensitive?"}
+            </option>
+            {CLASSIFICATIONS.map((c) => (
+              <option key={c} value={c}>
+                {CLASS_LABEL[c]}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn"
+            aria-label={`Remove ${s.name || `system ${i + 1}`}`}
+            onClick={() => onChange((all) => all.filter((x) => x.key !== s.key))}
+          >
+            Remove
+          </button>
+          {s.evidence.length > 0 && (
+            <p className="small muted basis-full [overflow-wrap:anywhere]">{foundIn(s.evidence)}</p>
+          )}
+        </div>
+      ))}
+      <button
+        type="button"
+        className="btn self-start"
+        onClick={() => onChange((all) => [...all, { name: "", classification: "", evidence: [], key: Date.now() }])}
+      >
+        Add system
+      </button>
+    </fieldset>
   );
 }

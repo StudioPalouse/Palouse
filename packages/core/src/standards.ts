@@ -4,19 +4,11 @@ import { and, asc, count, eq } from "drizzle-orm";
 import { audit, diff } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { refuseSecrets } from "./secrets.ts";
 
 const { standard } = schema;
 type Row = typeof standard.$inferSelect;
 const MAX = 100;
-
-/** Agents and everyone in the organization read these, so a key pasted by mistake must not get in. */
-const SECRET =
-  /-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|rk|pk)_live_\w{10}|\bsk-[\w-]{20}|\bgh[pousr]_\w{20}|\bgithub_pat_\w{20}|\bAKIA[0-9A-Z]{16}|\bxox[abprs]-[\w-]{10}|\bsb_secret_\w{10}|\bre_\w{16}|\bAIza[\w-]{30}|\beyJ[\w-]{10,2000}\.eyJ[\w-]{10}|\bpalouse_[\w-]{20}|:\/\/[^\s:/@]{1,100}:[^\s:/@]{1,200}@/;
-function refuseSecrets(input: { title?: string | undefined; guidance?: string | undefined }) {
-  if (SECRET.test(`${input.title ?? ""}\n${input.guidance ?? ""}`)) {
-    throw new AppError(400, "This looks like it has a password or key in it. Say where to find it instead.");
-  }
-}
 
 const view = (row: Row): Standard => ({
   id: row.id,
@@ -57,7 +49,7 @@ export async function addStarters(tx: Tx, ctx: Context, keys: string[]) {
 
 export function createStandard(ctx: Context, input: StandardInput) {
   requireRole(ctx, "admin");
-  refuseSecrets(input);
+  refuseSecrets(input.title, input.guidance);
   return inTenant(ctx, async (tx) => {
     const [{ n } = { n: 0 }] = await tx
       .select({ n: count() })
@@ -72,7 +64,7 @@ const one = (ctx: Context, id: string) => and(eq(standard.organizationId, ctx.or
 
 export function updateStandard(ctx: Context, id: string, input: StandardInput) {
   requireRole(ctx, "admin");
-  refuseSecrets(input);
+  refuseSecrets(input.title, input.guidance);
   return inTenant(ctx, async (tx) => {
     const [before] = await tx.select().from(standard).where(one(ctx, id)).for("update");
     if (!before) throw notFound("Policy");

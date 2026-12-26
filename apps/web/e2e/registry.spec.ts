@@ -219,6 +219,61 @@ test("register, change and retire an app", async ({ page }, info) => {
   await expect(page.getByText("Retired", { exact: true })).toBeVisible();
 });
 
+test("ask for a new app, decide on it and add it", async ({ page }, info) => {
+  const shot = (name: string) =>
+    page.screenshot({ path: `test-results/shots/${info.project.name}-${name}.png`, fullPage: true });
+  const name = `Yard Map ${info.project.name}`;
+  await page.goto("/");
+  await page.getByRole("link", { name: "Ask for a new app" }).click();
+  await page.getByLabel("What should we call it?").fill(name);
+  await page.getByLabel("What is it for?").fill("Shows which trailer is in which yard slot.");
+  await page.getByLabel("Who will use it?").fill("About 40 yard staff");
+  await expect(page.getByText("You can start without a request.")).toBeVisible();
+  await page.getByRole("button", { name: "Add system" }).click();
+  await page.getByLabel("System 1", { exact: true }).fill("Carrier records");
+  await page.getByLabel("How sensitive is the data in Carrier records").selectOption("Regulated");
+  await expect(page.getByText("It uses regulated data. A reviewer decides.")).toBeVisible();
+  await page.getByLabel("Link to a ticket").fill("https://tickets.example.com/browse/YARD-12");
+  await check(page);
+  await shot("request-form");
+  await page.getByRole("button", { name: "Send request" }).click();
+
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This is your own request" })).toBeVisible();
+  await expect(page.getByLabel("Risk tier")).toHaveValue("business-critical");
+  await check(page);
+  await shot("request");
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "See requests" }).click();
+  await check(page);
+  await shot("requests");
+  await page.getByRole("link", { name: new RegExp(name) }).click();
+
+  await page.getByRole("button", { name: "Decline", exact: true }).click();
+  await page.getByLabel("Why not?").fill("Dock Scheduler covers this.");
+  await page.getByRole("button", { name: "Decline request" }).click();
+  await expect(page.getByText(/declined this. You can change it/)).toBeVisible();
+  await page.getByRole("button", { name: "Change the decision" }).click();
+  await page.getByRole("button", { name: "Accept request" }).click();
+  await expect(page.getByText(/accepted this as business-critical/)).toBeVisible();
+  await expect(page.getByText("Decided on their own request")).toHaveCount(2);
+  await check(page);
+  await shot("request-accepted");
+
+  await page.getByRole("link", { name: "Add the app" }).click();
+  await page.getByRole("link", { name: "Add it by hand" }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(name);
+  await expect(page.getByLabel("System 1", { exact: true })).toHaveValue("Carrier records");
+  await expect(page.getByLabel("Risk tier")).toHaveValue("business-critical");
+  await check(page);
+  await page.getByRole("button", { name: "Add app" }).click();
+  await page.getByRole("link", { name: "See what was asked for" }).click();
+  await expect(page.getByText("App added")).toBeVisible();
+  await page.goto("/activity");
+  await expect(page.getByText("Decided on their own request").first()).toBeVisible();
+});
+
 test("invite someone and pass the link on", async ({ page, browser }, info) => {
   const email = `lena-${info.project.name}@example.com`;
   await page.goto("/members");
@@ -312,6 +367,7 @@ test("move between organizations", async ({ page }, info) => {
   await page.route("**/api/v1/notifications", (route) =>
     route.fulfill({ json: { notifications: [], unread: 0, waiting: false } }),
   );
+  await page.route("**/api/v1/requests", (route) => route.fulfill({ json: [] }));
   const asked: (string | null)[] = [];
   await page.route("**/api/v1/apps", async (route) => {
     asked.push(await route.request().headerValue("palouse-organization"));
