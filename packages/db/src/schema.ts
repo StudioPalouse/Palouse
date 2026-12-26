@@ -383,10 +383,14 @@ export const auditEvent = pgTable(
     seq: bigint("seq", { mode: "number" }).notNull(),
     at: at("at").notNull(),
     actorUserId: text("actor_user_id"),
+    /** Empty for a person, whose name is looked up from the id. Older entries have it here. */
     actorName: text("actor_name").notNull(),
+    /** The name of the API token, when one was used. */
+    actorToken: text("actor_token"),
     action: text("action").notNull(),
     entityType: text("entity_type").notNull(),
     entityId: text("entity_id").notNull(),
+    /** Empty for a person, as above. */
     entityName: text("entity_name").notNull(),
     before: jsonb("before").$type<Record<string, unknown>>(),
     after: jsonb("after").$type<Record<string, unknown>>(),

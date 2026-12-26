@@ -110,7 +110,7 @@ export function changeRole(ctx: Context, id: string, role: Role) {
     if (target.role === "admin") await revokeInvitationsFrom(tx, ctx, target.userId);
     await audit(tx, ctx, {
       action: "member.role_changed",
-      entity: { type: "member", id, name: target.name },
+      entity: { type: "user", id: target.userId },
       before: { role: target.role },
       after: { role },
     });
@@ -133,7 +133,7 @@ export function removeMember(ctx: Context, id: string) {
       .where(and(eq(person.organizationId, ctx.organizationId), eq(person.userId, target.userId)));
     await audit(tx, ctx, {
       action: "member.removed",
-      entity: { type: "member", id, name: target.name },
+      entity: { type: "user", id: target.userId },
       before: { role: target.role },
     });
   });
@@ -158,7 +158,7 @@ export function resetTwoStep(ctx: Context, id: string) {
     await tx
       .delete(apiToken)
       .where(and(eq(apiToken.organizationId, ctx.organizationId), eq(apiToken.userId, target.userId)));
-    await audit(tx, ctx, { action: "member.two_step_reset", entity: { type: "member", id, name: target.name } });
+    await audit(tx, ctx, { action: "member.two_step_reset", entity: { type: "user", id: target.userId } });
     return { name: target.name, email: target.email };
   });
 }
@@ -211,7 +211,7 @@ export function createInvitation(ctx: Context, input: CreateInvitationInput) {
     if (!row || !org) throw new Error("Invitation was not created");
     await audit(tx, ctx, {
       action: "member.invited",
-      entity: { type: "invitation", id: row.id, name: row.email },
+      entity: { type: "invitation", id: row.id },
       after: { role: row.role },
     });
     return {
@@ -239,7 +239,7 @@ export function revokeInvitation(ctx: Context, id: string) {
     if (!row) throw notFound("Invitation");
     await audit(tx, ctx, {
       action: "invitation.revoked",
-      entity: { type: "invitation", id, name: row.email },
+      entity: { type: "invitation", id },
     });
   });
 }
@@ -300,7 +300,7 @@ export function acceptInvitation(db: Db, token: string, who: Context["user"]) {
     await audit(
       tx,
       { organizationId: org.id, user: who },
-      { action: "member.joined", entity: { type: "member", id: joined.id, name: who.name }, after: { role: row.role } },
+      { action: "member.joined", entity: { type: "user", id: who.id }, after: { role: row.role } },
     );
     await notify(tx, org.id, [row.invitedBy], { type: "member_joined", detail: who.name });
     return { organizationId: org.id };

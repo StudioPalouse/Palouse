@@ -105,10 +105,11 @@ export function askToJoin(db: Db, email: string) {
         expiresAt: new Date(Date.now() + ASK_DAYS * 86_400_000),
       })
       .returning({ id: invitation.id });
+    if (!row) throw new Error("The request was not saved");
     await audit(
       tx,
-      { organizationId: org.id, user: { id: null, name: email } },
-      { action: "member.asked", entity: { type: "invitation", id: row?.id ?? "", name: org.name } },
+      { organizationId: org.id, user: { id: null, name: "" } },
+      { action: "member.asked", entity: { type: "invitation", id: row.id } },
     );
     const ids = admins.map((a) => a.id);
     await notify(tx, org.id, ids, { type: "join_requested", detail: email });

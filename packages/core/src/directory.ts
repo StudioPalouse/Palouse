@@ -25,8 +25,7 @@ export function createPerson(ctx: Context, input: CreatePersonInput): Promise<Pe
     if (!row) throw new AppError(409, "Someone with that email address is already listed");
     await audit(tx, ctx, {
       action: "person.created",
-      entity: { type: "person", id: row.id, name: row.name },
-      after: { email: row.email },
+      entity: { type: "person", id: row.id },
     });
     return { id: row.id, name: row.name, email: row.email, hasLogin: false };
   });

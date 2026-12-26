@@ -140,7 +140,7 @@ const evidenceByKey = (detected: Detected | null) =>
 const facts = (a: App) => ({
   name: a.name,
   description: a.description,
-  owner: a.owner?.name ?? null,
+  ownerId: a.owner?.id ?? null,
   team: a.team?.name ?? null,
   builderTool: a.builderTool,
   deployedUrl: a.deployedUrl,

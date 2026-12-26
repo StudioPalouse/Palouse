@@ -14,7 +14,7 @@ Milestone 1. The spec and designs are approved. No code in `/ee` until its licen
 - **Redact secrets before** storing, logging, emitting events or returning them over MCP.
 - **Core never imports from `/ee`** and must build and pass tests without it.
 - **A failed or partial scan never counts as a pass.**
-- **Every change to governed data writes an audit event** in the same transaction.
+- **Every change to governed data writes an audit event** in the same transaction. Keep people in it as ids, never names or email addresses, because an event can't be changed later.
 - **No MCP tools that approve, waive, or change policy, standards or design systems.**
 - **Closing an outside ticket never resolves a finding or approves a release.**
 - **Code goes to an AI model only when an admin turned the AI review on.** Take known secrets out first. The model gets no tools, and `packages/review` checks what it says.
