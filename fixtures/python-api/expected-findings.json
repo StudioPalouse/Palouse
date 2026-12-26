@@ -15,6 +15,8 @@
     ]
   },
   "later": [
-    "Route with no sign-in check: GET /rates in app/main.py"
+    "Route with no sign-in check: GET /rates in app/main.py",
+    "Route with no sign-in check: GET /rates/{rate_id} in app/main.py",
+    "Route with no sign-in check: POST /export in app/main.py"
   ]
 }

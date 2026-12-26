@@ -14,6 +14,7 @@
   },
   "later": [
     "Route with no sign-in check: GET app/api/orders/route.ts",
+    "Route with no sign-in check: POST app/api/orders/route.ts",
     "Any site can read the answer: app/api/orders/route.ts",
     "No security headers"
   ]
