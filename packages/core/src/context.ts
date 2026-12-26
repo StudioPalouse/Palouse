@@ -1,5 +1,5 @@
 import { type Db, type Tx, withScope } from "@palouse/db";
-import type { Role } from "@palouse/schemas";
+import type { Role, TokenScope } from "@palouse/schemas";
 import { AppError } from "./errors.ts";
 
 /** Who is asking, and for which organization. Built from a checked membership, never from request input. */
@@ -8,6 +8,8 @@ export type Context = {
   organizationId: string;
   user: { id: string; name: string; email: string };
   role: Role;
+  /** Set when a script or an agent is acting for the person. */
+  token?: { id: string; name: string; scope: TokenScope };
 };
 
 export const inTenant = <T>(ctx: Context, run: (tx: Tx) => Promise<T>) =>

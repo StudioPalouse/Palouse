@@ -5,6 +5,7 @@ import {
   SCAN_STEPS,
   type ScanCounts,
   type ScanReview,
+  TOKEN_SCOPES,
 } from "@palouse/schemas";
 import { sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -177,6 +178,30 @@ export const member = pgTable(
     createdAt: createdAt(),
   },
   (t) => [unique().on(t.organizationId, t.userId), index().on(t.userId)],
+);
+
+/** Lets a script or an agent act as one member of one organization. It goes when the membership does. */
+export const apiToken = pgTable(
+  "api_token",
+  {
+    id: id(),
+    organizationId: org(),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    scope: text("scope", { enum: TOKEN_SCOPES }).notNull(),
+    hash: text("hash").notNull().unique(),
+    ending: text("ending").notNull(),
+    createdAt: createdAt(),
+    expiresAt: at("expires_at").notNull(),
+    lastUsedAt: at("last_used_at"),
+  },
+  (t) => [
+    index().on(t.organizationId, t.userId),
+    foreignKey({
+      columns: [t.organizationId, t.userId],
+      foreignColumns: [member.organizationId, member.userId],
+    }).onDelete("cascade"),
+  ],
 );
 
 export const invitation = pgTable(

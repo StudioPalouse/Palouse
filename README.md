@@ -35,6 +35,14 @@ docker compose up -d --build
 
 Without `--build`, the old version keeps running. Back up first. [Running your own Palouse](docs/self-hosting.md) covers backups, moving to another server and changing passwords.
 
+### API tokens
+
+Make a token on your account page to use the API from a script. It's read-only unless you choose otherwise.
+
+```bash
+curl -H "Authorization: Bearer $PALOUSE_TOKEN" http://localhost:3100/api/v1/apps
+```
+
 ### Private repos
 
 Public GitHub repos work straight away. To read private ones, create a GitHub App for your install. It needs Node 24 or later:

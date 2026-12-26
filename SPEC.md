@@ -149,7 +149,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `staff.action` | What staff changed from the admin portal, for whom and why. Insert-only. The `staff` schema also holds staff accounts, in copies of the sign-in tables |
 | `audit_event` | actor, action, entity, before and after, previous hash, hash |
 | `webhook_endpoint`, `event`, `webhook_delivery` | outbox and delivery log |
-| `api_token` | hash only, scope, expiry |
+| `api_token` | member, name, scope, hash, expiry, last used. Acts as the person who made it, in one organization, with the role they have at that moment. It goes when they leave |
 
 **App status** is derived, never edited by hand: `not_scanned`, `scanning`, `blocked`, `needs_review`, `approved`, `scan_failed`, `retired`. A failed scan never counts as a pass.
 
@@ -351,7 +351,9 @@ All ticket providers use one interface: create, update, read status, receive web
 
 ## 13. API
 
-REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or bearer token. Tokens are read-only unless write scope is requested.
+REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or bearer token.
+
+**Tokens** have one scope: `read` (the default), `write`, or `build-context`, which reads only the standards. The routes each one opens are listed in `apps/server/src/token-routes.ts`, and a route that isn't listed is closed to them. None opens anything that approves, waives, publishes, manages people or makes tokens, and a token can't lower a risk tier. Tokens last a year at most, making one needs two-step sign-in and a recent code, and only a hash is stored. Issues that need another scope add it, such as sending scan results or usage.
 
 | Area | Routes |
 |---|---|
@@ -371,6 +373,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Connections | `GET /connections`, `POST /connections/github`, `GET /connections/:id/repositories`, `DELETE /connections/:id`, `POST /hooks/github`, `POST /hooks/gitlab` |
 | Events | `GET /events`, `GET, POST, DELETE /webhooks`, `POST /webhooks/:id/test` |
 | Organization | `PATCH, DELETE /organization`. Turning the AI review on or off needs an admin |
+| Tokens | `GET, POST /tokens`, `DELETE /tokens/:id` |
 | Audit | `GET /audit`, `GET /audit/verify` |
 
 ### Admin portal
@@ -429,6 +432,7 @@ There are deliberately no tools to approve, waive, publish, or change policy, st
 | Prompt injection through findings | Untrusted text marked, no approval tools in MCP, write scope opt-in |
 | A tampered standard or design system misleads every build agent | Only admins publish, with a diff, immutable versions and an audit entry. Suggestions from agents are marked, limited, and kept from other agents until then. Text imported from Storybook or npm is marked as untrusted until an admin publishes it |
 | Ticket tool account is over-privileged or leaked | Narrow OAuth scopes, encrypted credentials, signed inbound webhooks. Inbound data can only change ticket status |
+| A leaked API token | Read-only by default, an expiry, no way to approve or manage people, removed by its owner or an admin, and a fixed start that secret scanners can recognize |
 | Lost or borrowed phone | Recent sign-in for approvals, sessions can be revoked, notifications leave out sensitive detail |
 | Builder evades policy | Approval tied to a commit, tier changes audited, no self-approval, failed scans never pass |
 | Insider edits the audit log | Insert-only role, hash chain, verification endpoint |

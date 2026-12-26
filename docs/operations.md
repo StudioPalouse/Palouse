@@ -202,7 +202,7 @@ fly ssh console -a palouse-test-db -C "psql -U palouse palouse -c 'select at, ty
 
 After 10 wrong passwords in 15 minutes, an account can't sign in until the 15 minutes are up. To let someone in sooner, run `truncate attempt`, which starts every count again.
 
-To end all of one person's sessions, choose **Sign out everywhere** in the admin portal, or run `delete from session where user_id = '...'`. Changing `BETTER_AUTH_SECRET` signs everyone out, but see the next section first.
+To end all of one person's sessions and API tokens, choose **Sign out everywhere** in the admin portal, or run `delete from session where user_id = '...'` and `delete from api_token where user_id = '...'`. Changing `BETTER_AUTH_SECRET` signs everyone out, but see the next section first.
 
 ## Two-step sign-in
 

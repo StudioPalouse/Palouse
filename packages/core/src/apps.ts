@@ -204,10 +204,15 @@ export function updateApp(ctx: Context, id: string, input: UpdateAppInput): Prom
     const { systems, inspectionId, retired, urlAuthorized, ...fields } = input;
     if (
       fields.riskTier &&
-      ctx.role === "member" &&
+      (ctx.role === "member" || ctx.token) &&
       RISK_TIERS.indexOf(fields.riskTier) < RISK_TIERS.indexOf(current.view.riskTier)
     ) {
-      throw new AppError(403, "Ask a reviewer or an admin to lower the risk tier");
+      throw new AppError(
+        403,
+        ctx.token
+          ? "A token can't lower the risk tier. A reviewer or an admin has to do that in Palouse."
+          : "Ask a reviewer or an admin to lower the risk tier",
+      );
     }
     await checkRefs(tx, ctx, fields);
     const urlChanged = fields.deployedUrl !== undefined && fields.deployedUrl !== current.view.deployedUrl;

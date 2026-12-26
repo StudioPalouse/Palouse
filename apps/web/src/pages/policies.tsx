@@ -7,7 +7,7 @@ import { Back, PageHeader } from "../layout.tsx";
  * What Studio Palouse tells customers. Every sentence has to be true of the running product, so change these
  * pages in the same pull request as the thing they describe.
  */
-const UPDATED = "December 25, 2026";
+const UPDATED = "December 26, 2026";
 
 function Policy({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   return (
@@ -56,6 +56,11 @@ export function SecurityPolicy() {
           The first person to sign up with a company's email address sets up its organization. After that, someone with
           an address there can see the organization's name and ask to join. An admin decides.
         </li>
+        <li>
+          People can make API tokens for their scripts. A token works in one organization, can do no more than the
+          person who made it, and lasts a year at most. It can't approve anything, manage people or make more tokens. We
+          keep only a scrambled copy, so we can't show it again. Admins can see and remove everyone's.
+        </li>
         <li>Personal email addresses, like Gmail and Outlook, can't sign up or be invited.</li>
         <li>
           The people at Studio Palouse who run the service can reach the database, to keep it working and to help when
@@ -68,7 +73,8 @@ export function SecurityPolicy() {
         </li>
         <li>
           There they can suspend or restore an organization, release its email domain, and sign someone out or reset
-          their two-step sign-in. Each time, your activity log says that Palouse Support did it.
+          their two-step sign-in, which also ends that person's API tokens. Each time, your activity log says that
+          Palouse Support did it.
         </li>
         <li>Changes are recorded in an activity log that nobody can edit from Palouse.</li>
       </ul>

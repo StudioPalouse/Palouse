@@ -84,7 +84,7 @@ export function ConfirmCode() {
       {asking && (
         <div className="flex flex-col gap-4 p-6">
           <h2 id="confirm-code">Confirm it's you</h2>
-          <p>This changes who can get in, so we need a fresh code.</p>
+          <p>This affects who can get in, so we need a fresh code.</p>
           <CodeForm onDone={() => finish(true)} action="Confirm" />
           <button type="button" className="btn" onClick={() => finish(false)}>
             Cancel

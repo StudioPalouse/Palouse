@@ -6,6 +6,7 @@ import { useState } from "react";
 import { api, currentOrg, queries, queryClient } from "../api.ts";
 import { ROLE_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
+import { AllTokens } from "./tokens.tsx";
 
 /** For people in more than one organization. */
 export function SwitchOrganization() {
@@ -78,6 +79,7 @@ export function Organization() {
           {(aiReviewAvailable || org.aiReview) && (
             <AiReviewSetting key={`ai${org.id}${org.aiReview}`} on={org.aiReview} />
           )}
+          <AllTokens />
         </>
       ) : (
         <section className="card max-w-[560px] p-5">

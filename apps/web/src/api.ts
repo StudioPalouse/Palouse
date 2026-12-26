@@ -1,9 +1,11 @@
 import type {
+  ApiToken,
   App,
   AuditCheck,
   AuditEvent,
   Connections,
   CreateAppInput,
+  CreateTokenInput,
   Finding,
   FindingDetail,
   FindingState,
@@ -13,6 +15,7 @@ import type {
   Invitation,
   Me,
   Member,
+  NewApiToken,
   Notifications,
   OnboardingInput,
   Person,
@@ -140,6 +143,7 @@ export const queries = {
   members: get<Member[]>(["members"], "/v1/members"),
   invitations: get<Invitation[]>(["invitations"], "/v1/invitations"),
   notifications: get<Notifications>(["notifications"], "/v1/notifications"),
+  tokens: get<ApiToken[]>(["tokens"], "/v1/tokens"),
   auditCheck: get<AuditCheck>(["audit", "check"], "/v1/audit/verify"),
 };
 
@@ -195,5 +199,7 @@ export const api = {
   changeRole: (id: string, role: Role) => call("PATCH", `/v1/members/${id}`, { role }),
   resetTwoStep: (id: string) => call("DELETE", `/v1/members/${id}/two-step`),
   removeMember: (id: string) => call("DELETE", `/v1/members/${id}`),
+  createToken: (input: CreateTokenInput) => call<NewApiToken>("POST", "/v1/tokens", input),
+  deleteToken: (id: string) => call("DELETE", `/v1/tokens/${id}`),
   audit: (before?: number) => call<AuditEvent[]>("GET", `/v1/audit${before ? `?before=${before}` : ""}`),
 };

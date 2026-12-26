@@ -38,6 +38,8 @@ const ACTIONS: Record<string, string> = {
   "standard.created": "added the policy",
   "standard.updated": "changed the policy",
   "standard.deleted": "deleted the policy",
+  "token.created": "made the API token",
+  "token.removed": "removed the API token",
   "invitation.revoked": "canceled the invitation for",
 };
 const FIELDS: Record<string, string> = {

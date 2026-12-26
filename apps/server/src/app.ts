@@ -8,6 +8,7 @@ import {
   createInvitationInput,
   createPersonInput,
   createTeamInput,
+  createTokenInput,
   deleteOrganizationInput,
   findingsQuery,
   fixPromptQuery,
@@ -16,6 +17,7 @@ import {
   type Me,
   mustSetUpTwoStep,
   needsTwoStep,
+  type Organization,
   onboardingInput,
   readNotificationsInput,
   standardInput,
@@ -43,13 +45,15 @@ import {
   SignInStep,
   serveWeb,
 } from "./http.ts";
-import { atMost, oneAtATime, worthRecording } from "./limits.ts";
+import { atMost, networkOf, oneAtATime, worthRecording } from "./limits.ts";
 import { logError } from "./log.ts";
 import { invitationEmail, invitationUrl, organizationDeletedEmail, sendMail, twoStepOffEmail } from "./mail.ts";
 import { signUpRoutes } from "./sign-up.ts";
+import { mayUse } from "./token-routes.ts";
 
 type User = core.Context["user"];
 type SignedIn = { user: User; sessionId: string; twoStep: boolean };
+/** With an API token there is a context from the start and nobody is signed in. */
 type Env = { Variables: { user: User; signedIn: SignedIn; ctx: core.Context } };
 
 const TWO_STEP = { error: "Set up two-step sign-in first. You need it in this organization.", code: "two_step" };
@@ -76,7 +80,38 @@ export function createServer(deps: {
   // Reading a large repo takes a good part of a small server's memory, so only one is read at a time.
   const reading = oneAtATime(5);
 
-  api.use(fromOurPages(config));
+  const ours = fromOurPages(config);
+  const badTokens = atMost(60);
+  const BUSY = "That's a lot of requests at once. Wait a minute, then try again.";
+  // A token takes the place of the cookie, which is then never read. Other sites can't make a browser send one.
+  api.use(async (c, next) => {
+    const sent = /^bearer(?: +(.*))?$/i.exec(c.req.header("authorization") ?? "");
+    if (!sent) return ours(c, next);
+    const ip = clientIp(c);
+    if (!badTokens(networkOf(ip), 0)) throw new core.AppError(429, BUSY);
+    const found = await core.openToken(db, sent[1]?.trim() ?? "");
+    if (!found) {
+      badTokens(networkOf(ip));
+      const refused = {
+        type: "token_refused",
+        ok: false,
+        ip,
+        userAgent: c.req.header("user-agent"),
+        detail: `${c.req.method} ${c.req.path}`,
+      } as const;
+      if (worthSaving(refused)) await core.recordSecurityEvent(db, refused);
+      throw fail(401, "This token doesn't work. It may have expired or been removed. Make a new one in Palouse.");
+    }
+    const { ctx, org, twoStep } = found;
+    if (!ctx.token || !allowed(`token:${ctx.token.id}`)) throw new core.AppError(429, BUSY);
+    if (!mayUse(ctx.token.scope, c.req.method, c.req.path.replace(/^\/api\/v1/, ""))) {
+      throw fail(403, `A token with the scope "${ctx.token.scope}" can't do this`);
+    }
+    await checkTwoStep(org, { user: ctx.user, twoStep });
+    c.set("user", ctx.user);
+    c.set("ctx", ctx);
+    await next();
+  });
 
   const signedIn = async (c: HonoContext): Promise<SignedIn | null> => {
     const found = await auth.api.getSession({ headers: c.req.raw.headers });
@@ -88,19 +123,24 @@ export function createServer(deps: {
       }
     );
   };
-  const twoStepOf = async ({ user, twoStep }: SignedIn) => ({
+  const twoStepOf = async ({ user, twoStep }: Pick<SignedIn, "user" | "twoStep">) => ({
     twoStep,
     twoStepSkipUntil: (await core.twoStepSkipUntil(db, user.id))?.toISOString() ?? null,
   });
+  /** Whether the organization lets this person in without two-step sign-in, or for a few more days. */
+  const checkTwoStep = async (org: Organization, who: Pick<SignedIn, "user" | "twoStep">) => {
+    if (!needsTwoStep(org) || who.twoStep) return;
+    if (mustSetUpTwoStep(org, { ...who.user, ...(await twoStepOf(who)) })) throw new SignInStep(TWO_STEP);
+  };
+  const checkConfirmed = async ({ sessionId, twoStep }: SignedIn) => {
+    // Someone who put it off can work, but not hand out access with only a password.
+    if (!twoStep) throw new SignInStep(TWO_STEP_FOR_THIS);
+    if (!(await core.confirmedRecently(db, sessionId))) throw new SignInStep(CONFIRM);
+  };
   /** For changes to who has access. An open laptop shouldn't be enough to make them. */
   const confirmed = createMiddleware<Env>(async (c, next) => {
     // Others are refused by the role check, which says why.
-    if (c.get("ctx").role === "admin") {
-      const { sessionId, twoStep } = c.get("signedIn");
-      // Someone who put it off can work, but not hand out access with only a password.
-      if (!twoStep) throw new SignInStep(TWO_STEP_FOR_THIS);
-      if (!(await core.confirmedRecently(db, sessionId))) throw new SignInStep(CONFIRM);
-    }
+    if (c.get("ctx").role === "admin") await checkConfirmed(c.get("signedIn"));
     await next();
   });
 
@@ -134,12 +174,12 @@ export function createServer(deps: {
   });
 
   api.use(async (c, next) => {
+    if (c.get("ctx")) return next();
     const found = await signedIn(c);
     if (!found) throw fail(401, "Sign in first");
     c.set("signedIn", found);
     c.set("user", found.user);
-    if (!allowed(found.user.id))
-      throw new core.AppError(429, "That's a lot of requests at once. Wait a minute, then try again.");
+    if (!allowed(found.user.id)) throw new core.AppError(429, BUSY);
     await next();
   });
 
@@ -208,16 +248,13 @@ export function createServer(deps: {
 
   // Everything below belongs to one organization. The header only picks among the person's own memberships.
   api.use(async (c, next) => {
+    if (c.get("ctx")) return next();
     const user = c.get("user");
     const mine = await core.listOrganizations(db, user.id);
     const wanted = c.req.header("palouse-organization");
     const org = wanted ? mine.find((o) => o.id === wanted) : mine[0];
     if (!org) throw fail(403, "You aren't a member of this organization");
-    if (needsTwoStep(org) && !c.get("signedIn").twoStep) {
-      if (mustSetUpTwoStep(org, { ...user, ...(await twoStepOf(c.get("signedIn"))) })) {
-        throw new SignInStep(TWO_STEP);
-      }
-    }
+    await checkTwoStep(org, c.get("signedIn"));
     c.set("ctx", { db, organizationId: org.id, user, role: org.role });
     await next();
   });
@@ -421,6 +458,17 @@ export function createServer(deps: {
   });
   api.delete("/invitations/:id", confirmed, async (c) => {
     await core.revokeInvitation(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+
+  api.get("/tokens", async (c) => c.json(await core.listTokens(c.get("ctx"))));
+  api.post("/tokens", async (c) => {
+    // For everyone, whatever their role: a token keeps working long after they've signed out.
+    await checkConfirmed(c.get("signedIn"));
+    return c.json(await core.createToken(c.get("ctx"), await body(c, createTokenInput)), 201);
+  });
+  api.delete("/tokens/:id", async (c) => {
+    await core.deleteToken(c.get("ctx"), idParam(c));
     return c.body(null, 204);
   });
 

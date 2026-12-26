@@ -31,7 +31,7 @@ function hashOf(row: Omit<Row, "hash">) {
 export async function audit(
   tx: Tx,
   /** The id is empty when Palouse did it by itself, such as finishing a scan. */
-  ctx: { organizationId: string; user: { id: string | null; name: string } },
+  ctx: { organizationId: string; user: { id: string | null; name: string }; token?: { name: string } },
   event: { action: string; entity: { type: string; id: string; name: string }; before?: Values; after?: Values },
 ) {
   // Writers in one organization take turns, so the chain never forks.
@@ -48,7 +48,7 @@ export async function audit(
     seq: (last?.seq ?? 0) + 1,
     at: new Date(),
     actorUserId: ctx.user.id,
-    actorName: ctx.user.name,
+    actorName: ctx.token ? `${ctx.user.name} (token: ${ctx.token.name})` : ctx.user.name,
     action: event.action,
     entityType: event.entity.type,
     entityId: event.entity.id,

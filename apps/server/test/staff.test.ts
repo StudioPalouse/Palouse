@@ -411,7 +411,11 @@ describe("people who can't sign in", () => {
     const org = await customer("Signed out");
     const member = await memberOf(org.id);
     const path = `/customers/${org.id}/members/${member.id}/changes`;
+    expect((await org.admin.call("POST", "/tokens", { name: "Script" })).status).toBe(201);
+    // Staff can end tokens, but not look at them.
+    await expect(staffDb.execute(sql`select name from api_token`)).rejects.toThrow();
     expect((await call("POST", path, { change: "sign_out", reason })).status).toBe(204);
+    expect(await ownerDb.select().from(schema.apiToken).where(eq(schema.apiToken.organizationId, org.id))).toEqual([]);
     expect((await org.admin.call("GET", "/me")).status).toBe(401);
     expect((await memberOf(org.id)).twoStep).toBe(true);
   });
