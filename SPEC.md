@@ -143,6 +143,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `design_system`, `design_system_version` | name, tokens JSON, npm package and version, component list |
 | `conformance_result` | app, scan, design system version, counts, violations |
 | `standard`, `standard_version` | topic, title, guidance, approved and avoided choices, applies-to, checks, owner. Published versions are immutable |
+| `job` | type, organization (none for Palouse's own work), ids of what it's about, run-at, tries, lease, last error. Scans keep their own queue |
 | `comment` | app, finding or approval, author, body, mentions, resolved_at |
 | `notification`, `push_subscription` | person, event, channel, read_at. A notification keeps ids and a type, and its words are put together when shown |
 | `ticket_link` | finding, app or approval, provider, external id, URL, external status, synced_at |
@@ -447,7 +448,9 @@ The same image runs in both places, and only configuration differs.
 - **Self-hosted:** `scripts/setup.sh` makes the passwords, then `docker compose up` starts `db`, `server`, `scanner` and `scanner-db`. See [docs/self-hosting.md](docs/self-hosting.md).
 - **Hosted:** Fly.io organization `palouse`, region `sjc`, following Patch. One app machine that stops when idle, one small self-managed Postgres machine, manual backups for now to keep costs down, and scan machines that exist only while scanning. Test at `test.palouse.ai` and production at `app.palouse.ai`, open to anyone with a work email. The first person from a company creates its organization, and later ones ask to join. Self-hosted installs stay by invitation unless `PALOUSE_SIGN_UP=open`. See [docs/operations.md](docs/operations.md).
 
-The worker runs inside the app machine at first, to save cost. The machine must not stop while jobs are active, and scheduled work needs something to wake it. Both are Milestone 6 acceptance criteria.
+Scans and background jobs run inside the app machine at first, to save cost. The machine doesn't stop while one is running or due within five minutes.
+
+**Background jobs** run one at a time. One that fails is tried five times, after 1, 4, 16 and 64 minutes, and then shows as failed in the admin portal. What a job changes in the database is saved together with it being done, so a stop halfway never does that work twice. Scheduled work adds one job for each due time, however many servers run, and a server that was off finds it when it starts. On the hosted version, a small Fly machine opens the site every hour, so scheduled work can be up to about an hour late.
 
 ## 16. Licensing
 

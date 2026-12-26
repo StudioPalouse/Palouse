@@ -24,7 +24,7 @@ export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
  * the one invitation they hold the link for. tokenHash only allows reading the
  * API token that was sent. domain only allows reading the
  * organization that signed up with it. worker only allows seeing which scans
- * are waiting.
+ * and jobs are waiting, and running the jobs that belong to no organization.
  */
 export type Scope = {
   organizationId?: string;

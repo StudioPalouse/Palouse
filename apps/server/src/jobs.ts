@@ -1,0 +1,110 @@
+import {
+  addScheduled,
+  claimJob,
+  deleteExpired,
+  failJob,
+  finishJob,
+  type Job,
+  nextJobAt,
+  releaseJob,
+} from "@palouse/core";
+import type { Db, Tx } from "@palouse/db";
+import { logError } from "./log.ts";
+
+/** Shorter than the lease in packages/core. */
+const MAX_TIME = 5 * 60_000;
+/** The server stays up for work that's due within this time, instead of stopping just before it. */
+const SOON = 5 * 60_000;
+
+/** Why a job failed, in words that staff can read. Anything else that's thrown only goes to the log. */
+export class JobError extends Error {}
+
+/**
+ * Does the work. A job can run again after a stop, so changes to the database go in the function it returns:
+ * those are saved together with the job being done, once. Whatever it does outside the database can happen twice,
+ * so give the other side something to recognize it by, such as the job's id.
+ */
+export type Handler = (job: Job, signal: AbortSignal) => Promise<((tx: Tx) => Promise<unknown>) | undefined>;
+export type Schedule = { type: string; everyMinutes: number /** Minutes after midnight UTC. */; from: number };
+
+/** Every kind of job. The kinds that features need are added here. */
+export const handlers = (db: Db): Record<string, Handler> => ({
+  clean_up: async () => {
+    await deleteExpired(db);
+    return undefined;
+  },
+});
+/** Night in the US. */
+export const SCHEDULES: Schedule[] = [{ type: "clean_up", everyMinutes: 24 * 60, from: 9 * 60 }];
+
+/** The last time it was due. A server that was off then still finds it when it starts. */
+export function lastDue({ everyMinutes, from }: Schedule, now: Date): Date {
+  const every = everyMinutes * 60_000;
+  const start = from * 60_000;
+  return new Date(Math.floor((now.getTime() - start) / every) * every + start);
+}
+
+/** Runs jobs that are due, one at a time, inside the server. */
+export function createJobs(deps: { db: Db; handlers: Record<string, Handler>; schedules?: Schedule[] }) {
+  const { db, handlers, schedules = [] } = deps;
+  const types = Object.keys(handlers);
+  let running: Promise<void> | null = null;
+  let next: Date | null = null;
+  const stopping = new AbortController();
+
+  async function run(job: Job) {
+    const signal = AbortSignal.any([stopping.signal, AbortSignal.timeout(MAX_TIME)]);
+    try {
+      signal.throwIfAborted();
+      const work = handlers[job.type]?.(job, signal);
+      // Doesn't wait for one that ignores the signal. If it finishes anyway, it can't save anything.
+      const stopped = new Promise<never>((_, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+      );
+      const save = await Promise.race([work, stopped]);
+      await finishJob(db, job, save);
+    } catch (error) {
+      if (stopping.signal.aborted) return void (await releaseJob(db, job));
+      const known = error instanceof JobError;
+      if (!known && !signal.aborted) logError(`job ${job.type}`, error);
+      const why = known ? error.message : signal.aborted ? "It took too long" : "It stopped with an error";
+      await failJob(db, job, why);
+    }
+  }
+  async function drain() {
+    next = null;
+    for (const s of schedules) await addScheduled(db, s.type, lastDue(s, new Date()));
+    while (!stopping.signal.aborted) {
+      const job = await claimJob(db, types);
+      if (!job) break;
+      await run(job);
+    }
+    next = await nextJobAt(db, types);
+  }
+  /** Starts on whatever is due. Call it after adding a job that shouldn't wait for the next minute. */
+  function wake() {
+    if (stopping.signal.aborted) return;
+    running ??= drain()
+      .catch((error) => logError("jobs", error))
+      .finally(() => {
+        running = null;
+      });
+  }
+  return {
+    wake,
+    busy: () => running !== null || (next !== null && next.getTime() - Date.now() < SOON),
+    /** Resolves when nothing more is due. */
+    idle: async () => {
+      while (running) await running;
+    },
+    start() {
+      wake();
+      setInterval(wake, 60_000).unref();
+    },
+    /** Gives up the job that's running, so the next server can start it again. */
+    async stop() {
+      stopping.abort();
+      await running;
+    },
+  };
+}

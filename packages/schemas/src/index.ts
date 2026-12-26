@@ -563,6 +563,19 @@ export type CustomerList = {
     waitingSince: string | null;
   };
 };
+/** Background jobs, without what they're about or what went wrong. */
+export type StaffJobs = {
+  failed: {
+    id: string;
+    type: string;
+    /** Null for work that belongs to Palouse itself. */
+    organization: { id: string; name: string } | null;
+    attempts: number;
+    failedAt: string;
+  }[];
+  /** Due over an hour ago and still not started, so the server may not be waking up. */
+  late: number;
+};
 export type CustomerDetail = Customer & {
   slug: string;
   requireTwoStep: boolean;

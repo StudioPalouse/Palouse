@@ -78,6 +78,8 @@ test("look after a customer from the admin portal", async ({ page, playwright, b
   const menu = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
   await menu.getByRole("link", { name: "Activity" }).click();
   await expect(page.getByRole("link", { name }).first()).toBeVisible();
+  // The daily clean-up ran when the server started.
+  await expect(page.getByText("None failed in the last 90 days.")).toBeVisible();
   await check(page);
   await shot("activity");
   await menu.getByRole("link", { name: "Staff" }).click();

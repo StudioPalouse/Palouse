@@ -396,6 +396,36 @@ export const auditEvent = pgTable(
   (t) => [unique().on(t.organizationId, t.seq), index().on(t.organizationId, t.entityId)],
 );
 
+/** Work for later, on a schedule, or again after it failed. Scans have a queue of their own. */
+export const job = pgTable(
+  "job",
+  {
+    id: id(),
+    /** Empty for work that belongs to Palouse itself, like the daily clean-up. */
+    organizationId: uuid("organization_id").references(() => organization.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    /** Ids only. */
+    payload: jsonb("payload").$type<Record<string, string>>().notNull().default({}),
+    /** The same work is only added once. Random unless whoever adds it says otherwise. */
+    key: text("key").notNull().default(sql`gen_random_uuid()::text`),
+    status: text("status", { enum: ["queued", "running", "done", "failed"] })
+      .notNull()
+      .default("queued"),
+    runAt: at("run_at").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    /** Whoever runs it has until then. After that, another server may take it. */
+    leaseUntil: at("lease_until"),
+    /** Why the last try failed, in our own words. */
+    error: text("error"),
+    createdAt: createdAt(),
+    finishedAt: at("finished_at"),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.key).nullsNotDistinct(),
+    index("job_queue").on(t.runAt).where(sql`status in ('queued', 'running')`),
+  ],
+);
+
 /** One look at an app's code. Also the queue: a worker takes the oldest one that's waiting. */
 export const scan = pgTable(
   "scan",
