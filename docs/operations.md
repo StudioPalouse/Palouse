@@ -112,6 +112,32 @@ This gives the server a key that can only manage the scan app, and creates the n
 
 If scans fail, look at `fly logs -a palouse-test` first, then `fly logs -a palouse-test-scan`. The server clears away scan machines that were left behind when the next scan starts.
 
+## Background jobs
+
+Work that happens later or on a schedule, like the daily clean-up, waits in the `job` table and runs inside the server. A job that fails is tried five times over about an hour and a half. After that it shows on the **Activity** page of the admin portal, which also says when jobs are over an hour late.
+
+The server stops when nobody is using it, so something has to wake it. A small Fly machine in an app of its own opens the site every hour, and the server then runs whatever is due. That app holds no secrets. Set it up once for each environment:
+
+```bash
+scripts/wake-up.sh prod
+```
+
+Fly picks the minute, and can skip a run when it's short of machines. Work that's missed runs an hour later, or as soon as someone visits. Don't use this for work that has to happen at an exact time.
+
+To see why jobs failed, use the owner login:
+
+```sql
+select id, type, organization_id, attempts, error, finished_at from job where status = 'failed' order by finished_at desc;
+```
+
+`error` is one of our own messages. `fly logs` has the details from when it happened. After fixing the cause, run one again. It starts within a minute, or when the server next wakes up:
+
+```sql
+update job set status = 'queued', attempts = 0, run_at = now(), finished_at = null where id = '...' and status = 'failed';
+```
+
+Finished jobs are deleted after 7 days, and failed ones after 90.
+
 ## AI review
 
 After the scanners finish, Claude can read the code, look for problems that fixed rules miss, set priorities and rule out false alarms. Two switches have to be on: the server needs `ANTHROPIC_API_KEY`, and an admin has to turn it on for their organization. Until then no code goes to Anthropic.

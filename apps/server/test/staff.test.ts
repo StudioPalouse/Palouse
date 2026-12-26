@@ -420,3 +420,33 @@ describe("people who can't sign in", () => {
     expect((await memberOf(org.id)).twoStep).toBe(true);
   });
 });
+
+describe("background jobs", () => {
+  it("show that they failed and for whom, not what they were about or why", async () => {
+    const org = await newOrganization("Jobless");
+    await ownerDb.insert(schema.job).values([
+      {
+        organizationId: org.id,
+        type: "send_something",
+        payload: { finding: "secret-id" },
+        status: "failed",
+        error: "secret reason",
+        attempts: 5,
+        runAt: new Date(),
+        finishedAt: new Date(),
+      },
+      { type: "late_work", runAt: new Date(Date.now() - 2 * 3_600_000) },
+    ]);
+    const { status, body } = await call("GET", "/jobs");
+    expect(status).toBe(200);
+    const mine = body.failed.find((j: { type: string }) => j.type === "send_something");
+    expect(mine).toMatchObject({ organization: { id: org.id, name: "Jobless" }, attempts: 5 });
+    expect(JSON.stringify(body)).not.toContain("secret");
+    expect(body.late).toBeGreaterThan(0);
+    for (const column of ["payload", "error"]) {
+      await expect(staffDb.execute(sql.raw(`select ${column} from job`))).rejects.toThrow();
+    }
+    await expect(staffDb.execute(sql`update job set attempts = 0`)).rejects.toThrow();
+    await ownerDb.delete(schema.job).where(eq(schema.job.type, "late_work"));
+  });
+});

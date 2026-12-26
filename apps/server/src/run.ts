@@ -3,12 +3,13 @@ import type { Env, Hono } from "hono";
 import type { config as Config } from "./config.ts";
 import { logError } from "./log.ts";
 
-/** Starts a server, cleans up every day, and stops it when asked or when nobody is using it. */
+/** Starts a server, and stops it when asked or when nobody is using it. */
 export function run<E extends Env>(
   app: Hono<E>,
   opts: {
     config: Pick<typeof Config, "port" | "baseUrl" | "idleMinutes">;
-    cleanUp: () => Promise<unknown>;
+    /** Run daily, for a server without background jobs to do it. */
+    cleanUp?: () => Promise<unknown>;
     /** Whether something is running that a stop would interrupt. */
     busy?: () => boolean;
     /** Called before stopping, to hand back whatever is running. */
@@ -24,10 +25,12 @@ export function run<E extends Env>(
   };
   const server = serve({ fetch, port: config.port }, () => console.log(`Palouse is running at ${config.baseUrl}`));
 
-  // Once at startup too, because a hosted server that stops when idle may never run for a whole day.
-  const cleanUp = () => void opts.cleanUp().catch((error) => logError("clean-up", error));
-  cleanUp();
-  setInterval(cleanUp, 24 * 60 * 60_000).unref();
+  if (opts.cleanUp) {
+    // Once at startup too, because a hosted server that stops when idle may never run for a whole day.
+    const cleanUp = () => void opts.cleanUp?.().catch((error) => logError("clean-up", error));
+    cleanUp();
+    setInterval(cleanUp, 24 * 60 * 60_000).unref();
+  }
 
   let stopping = false;
   async function stop() {

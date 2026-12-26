@@ -122,4 +122,5 @@ export async function deleteExpired(db: Db) {
   await deleteExpiredSignIns(db);
   await db.execute(sql`select erase_deleted_organizations()`);
   await db.execute(sql`select delete_old_notifications()`);
+  await db.execute(sql`select delete_old_jobs()`);
 }

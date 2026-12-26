@@ -126,6 +126,7 @@ export function createAdminServer(deps: {
   });
 
   api.get("/actions", async (c) => c.json(await core.listStaffActions(c.get("staff"))));
+  api.get("/jobs", async (c) => c.json(await core.listStaffJobs(c.get("staff"))));
   api.get("/staff", async (c) => c.json(await core.listStaff(c.get("staff"))));
   api.post("/staff", confirmed, async (c) => {
     const input = await body(c, addStaffInput);

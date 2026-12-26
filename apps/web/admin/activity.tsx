@@ -1,9 +1,9 @@
 import type { StaffAction } from "@palouse/schemas";
 import { Alert, Loading } from "@palouse/ui";
 import { useQuery } from "@tanstack/react-query";
-import { formatMoment } from "../src/format.ts";
+import { formatMoment, plural } from "../src/format.ts";
 import { queries } from "./api.ts";
-import { Go, PageHeader } from "./layout.tsx";
+import { Go, PageHeader, Section } from "./layout.tsx";
 
 const ACTIONS: Record<string, string> = {
   "organization.suspended": "suspended",
@@ -41,11 +41,56 @@ export function ActionList({ actions, link }: { actions: StaffAction[]; link?: b
   );
 }
 
+const JOBS: Record<string, string> = { clean_up: "Daily clean-up" };
+
+/** Work that Palouse does by itself. Only whether it worked, not what it was about. */
+function Jobs() {
+  const { data, error } = useQuery(queries.jobs);
+  if (error) return <Alert>{error.message}</Alert>;
+  if (!data) return null;
+  return (
+    <>
+      {data.late > 0 && (
+        <Alert>
+          {plural(data.late, "background job")} should have started over an hour ago. Check that the server is running
+          and that its wake-up works.
+        </Alert>
+      )}
+      <Section title="Failed background jobs" empty={!data.failed.length && "None failed in the last 90 days."}>
+        <ul>
+          {data.failed.map((j) => (
+            <li
+              key={j.id}
+              className="flex flex-col gap-0.5 border-t border-(--line) px-4 py-3 [overflow-wrap:anywhere]"
+            >
+              <p>
+                <strong className="font-semibold">{JOBS[j.type] ?? j.type}</strong>
+                {j.organization && (
+                  <>
+                    {" for "}
+                    <Go to="/organizations/$id" params={{ id: j.organization.id }} className="font-semibold">
+                      {j.organization.name}
+                    </Go>
+                  </>
+                )}
+              </p>
+              <p className="small muted">
+                Stopped after {plural(j.attempts, "try", "tries")}, {formatMoment(j.failedAt)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </Section>
+    </>
+  );
+}
+
 export function Activity() {
   const { data, error } = useQuery(queries.actions);
   return (
     <>
-      <PageHeader title="Activity" sub="The last 100 changes staff made. Nobody can edit this from here." />
+      <PageHeader title="Activity" sub="Background jobs that failed, and the last 100 changes staff made." />
+      <Jobs />
       {error ? (
         <Alert>{error.message}</Alert>
       ) : data ? (

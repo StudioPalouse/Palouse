@@ -1,12 +1,12 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { deleteExpired } from "@palouse/core";
 import { assertRestrictedRole, createDb } from "@palouse/db";
 import { createGitHub } from "@palouse/ingest";
 import { claude } from "@palouse/review";
 import { createServer } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { config } from "./config.ts";
+import { createJobs, handlers, SCHEDULES } from "./jobs.ts";
 import { run } from "./run.ts";
 import { flyScanner } from "./scan-fly.ts";
 import { folderScanner } from "./scan-folder.ts";
@@ -29,12 +29,13 @@ const app = createServer({
   ...(worker ? { onScan: worker.wake } : {}),
   ...(existsSync(webRoot) ? { webRoot } : {}),
 });
+const jobs = createJobs({ db, handlers: handlers(db), schedules: SCHEDULES });
 worker?.start();
+jobs.start();
 run(app, {
   config,
-  cleanUp: () => deleteExpired(db),
-  busy: () => !!worker?.busy(),
-  // A scan that's running goes back in the queue, for the next server.
-  finish: () => worker?.stop(),
+  busy: () => !!worker?.busy() || jobs.busy(),
+  // Whatever is running goes back in the queue, for the next server.
+  finish: () => Promise.all([worker?.stop(), jobs.stop()]),
   close: () => db.close(),
 });

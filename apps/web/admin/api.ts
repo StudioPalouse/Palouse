@@ -5,6 +5,7 @@ import type {
   CustomerList,
   MemberChange,
   StaffAction,
+  StaffJobs,
   StaffMember,
 } from "@palouse/schemas";
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
@@ -20,6 +21,7 @@ export const queries = {
     }),
   customer: (id: string) => get<CustomerDetail>(["customers", id], `/v1/customers/${encodeURIComponent(id)}`),
   actions: get<StaffAction[]>(["actions"], "/v1/actions"),
+  jobs: get<StaffJobs>(["jobs"], "/v1/jobs"),
   staff: get<StaffMember[]>(["staff"], "/v1/staff"),
 };
 export const api = {

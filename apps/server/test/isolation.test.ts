@@ -1,4 +1,5 @@
-import { schema, withScope } from "@palouse/db";
+import { addJob, addScheduled } from "@palouse/core";
+import { schema, type Tx, withScope } from "@palouse/db";
 import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { type Client, db, github, join, newOrganization, ownerDb, server, uniqueEmail } from "./helpers.ts";
@@ -334,6 +335,29 @@ describe("the database enforces it without the app's help", () => {
       expect(await tx.update(schema.scan).set({ status: "failed" }).returning()).toEqual([]);
     });
     expect(await db.select().from(schema.scan)).toEqual([]);
+  });
+
+  it("lets the job queue see that work is waiting, and change only its own", async () => {
+    const add = (organizationId: string) =>
+      withScope(db, { organizationId }, (tx) => addJob(tx, { organizationId, type: "secret-b" }));
+    await add(b.id);
+    await addScheduled(db, "palouse-own", new Date());
+    const typesIn = (tx: Tx) => tx.select({ type: schema.job.type }).from(schema.job);
+    await withScope(db, { worker: true }, async (tx) => {
+      const waiting = (await typesIn(tx)).map((j) => j.type);
+      expect(waiting).toEqual(expect.arrayContaining(["secret-b", "palouse-own"]));
+      const changed = await tx.update(schema.job).set({ attempts: 9 }).returning();
+      expect(changed.every((j) => j.organizationId === null)).toBe(true);
+      expect(await tx.select().from(schema.app)).toEqual([]);
+    });
+    await withScope(db, { organizationId: a.id }, async (tx) => expect(await typesIn(tx)).toEqual([]));
+    expect(await typesIn(db as unknown as Tx)).toEqual([]);
+    await expect(
+      withScope(db, { organizationId: a.id }, (tx) => addJob(tx, { organizationId: b.id, type: "x" })),
+    ).rejects.toThrow();
+    await expect(
+      withScope(db, { organizationId: a.id }, (tx) => addJob(tx, { organizationId: null, type: "x" })),
+    ).rejects.toThrow();
   });
 
   it("shows someone signing up their own company, and nothing in it", async () => {

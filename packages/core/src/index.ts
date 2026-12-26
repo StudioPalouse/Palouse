@@ -5,6 +5,7 @@ export type { Context } from "./context.ts";
 export * from "./directory.ts";
 export { AppError } from "./errors.ts";
 export { getFixPrompt } from "./fix-prompt.ts";
+export { addJob, addScheduled, claimJob, failJob, finishJob, type Job, nextJobAt, releaseJob } from "./jobs.ts";
 export * from "./members.ts";
 export { listNotifications, readNotifications } from "./notifications.ts";
 export { deleteOrganization, finishOnboarding, updateOrganization } from "./organizations.ts";

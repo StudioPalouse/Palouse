@@ -9,6 +9,7 @@ import {
   KEEP_DELETED_MONTHS,
   type MemberChange,
   type StaffAction,
+  type StaffJobs,
   type StaffMember,
 } from "@palouse/schemas";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
@@ -152,6 +153,29 @@ export async function getCustomer(ctx: StaffContext, id: string): Promise<Custom
       finishedAt: iso(s.finishedAt?.toISOString()),
     })),
     actions,
+  };
+}
+
+export async function listStaffJobs(ctx: StaffContext): Promise<StaffJobs> {
+  const [failed, [late]] = await Promise.all([
+    ctx.db.execute<Raw>(sql`
+      select j.id, j.type, j.attempts, j.finished_at, o.id as organization_id, o.name
+      from job j left join organization o on o.id = j.organization_id
+      where j.status = 'failed' order by j.finished_at desc limit 100`),
+    ctx.db.execute<Raw>(sql`
+      select count(*) as count from job j left join organization o on o.id = j.organization_id
+      where j.status = 'queued' and j.run_at < now() - interval '1 hour'
+        and o.suspended_at is null and o.deleted_at is null`),
+  ]);
+  return {
+    failed: failed.map((j) => ({
+      id: String(j.id),
+      type: String(j.type),
+      organization: j.organization_id ? { id: String(j.organization_id), name: String(j.name) } : null,
+      attempts: Number(j.attempts),
+      failedAt: iso(j.finished_at) ?? "",
+    })),
+    late: Number(late?.count),
   };
 }
 

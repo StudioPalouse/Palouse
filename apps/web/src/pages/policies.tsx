@@ -68,8 +68,8 @@ export function SecurityPolicy() {
         </li>
         <li>
           They look after customers in a separate admin site that needs two-step sign-in. It shows organizations, the
-          people in them, how many apps they have, and whether scans worked. The reason a scan failed can name a branch
-          or a file. It can't show findings, code or the names of your apps and repos.
+          people in them, how many apps they have, and whether scans and other background work succeeded. The reason a
+          scan failed can name a branch or a file. It can't show findings, code or the names of your apps and repos.
         </li>
         <li>
           There they can suspend or restore an organization, release its email domain, and sign someone out or reset
