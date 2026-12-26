@@ -212,7 +212,11 @@ function Invite() {
         <SelectField label="Role" name="role" defaultValue="member" hint="Reviewers decide on releases">
           {roleOptions}
         </SelectField>
-        <button type="submit" className="btn btn-primary sm:mt-[27px] sm:min-h-10" disabled={invite.isPending}>
+        <button
+          type="submit"
+          className="btn btn-primary sm:mt-[27px] lg:pointer-fine:min-h-10"
+          disabled={invite.isPending}
+        >
           Send invitation
         </button>
       </form>
