@@ -310,14 +310,14 @@ export function OrganizationDetail() {
               {m.twoStep && (
                 <Act
                   label="Reset two-step"
-                  explain={`For when ${m.name} lost their phone and backup codes. Check it's them, some other way than email. This signs them out, and they set it up again. We'll email them.`}
+                  explain={`For when ${m.name} lost their phone and backup codes. Check it's them, some other way than email. This signs them out, ends their API tokens, and they set it up again. We'll email them.`}
                   danger
                   run={help(m.id, "reset_two_step")}
                 />
               )}
               <Act
                 label="Sign out everywhere"
-                explain={`Ends every session ${m.name} has. They can sign in again with their password.`}
+                explain={`Ends every session and API token ${m.name} has. They can sign in again with their password.`}
                 run={help(m.id, "sign_out")}
               />
             </li>

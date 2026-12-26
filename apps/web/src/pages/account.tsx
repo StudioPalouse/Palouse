@@ -6,6 +6,7 @@ import { api, currentOrg, queryClient } from "../api.ts";
 import { ROLE_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
 import { Policies, SwitchOrganization } from "./organization.tsx";
+import { YourTokens } from "./tokens.tsx";
 import { TwoStep } from "./two-step.tsx";
 
 export function Account() {
@@ -48,6 +49,7 @@ export function Account() {
       </section>
       <TwoStep user={user} required={organizations.some((o) => needsTwoStep(o))} />
       <ChangePassword />
+      <YourTokens />
       <Policies />
     </>
   );

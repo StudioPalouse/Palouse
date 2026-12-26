@@ -4,14 +4,15 @@ import type { SecurityEvent } from "@palouse/core";
 export function atMost(max: number, minutes = 1) {
   let window = 0;
   let counts = new Map<string, number>();
-  return (key: string) => {
+  /** `add` is 0 to look without counting. */
+  return (key: string, add = 1) => {
     const now = Math.floor(Date.now() / (minutes * 60_000));
     if (now !== window) {
       window = now;
       counts = new Map();
     }
-    const count = (counts.get(key) ?? 0) + 1;
-    counts.set(key, count);
+    const count = (counts.get(key) ?? 0) + add;
+    if (add) counts.set(key, count);
     return count <= max;
   };
 }

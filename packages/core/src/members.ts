@@ -8,7 +8,7 @@ import { AppError, notFound } from "./errors.ts";
 import { notify } from "./notifications.ts";
 import { endTwoStepSkip } from "./security.ts";
 
-const { invitation, member, organization, person, session, twoFactor, user } = schema;
+const { apiToken, invitation, member, organization, person, session, twoFactor, user } = schema;
 const INVITE_DAYS = 7;
 /** Sent and not used yet, or asked for and not answered. */
 const waiting = inArray(invitation.status, ["pending", "requested"]);
@@ -155,6 +155,9 @@ export function resetTwoStep(ctx: Context, id: string) {
     await tx.update(user).set({ twoFactorEnabled: false }).where(eq(user.id, target.userId));
     await endTwoStepSkip(tx, target.userId);
     await tx.delete(session).where(eq(session.userId, target.userId));
+    await tx
+      .delete(apiToken)
+      .where(and(eq(apiToken.organizationId, ctx.organizationId), eq(apiToken.userId, target.userId)));
     await audit(tx, ctx, { action: "member.two_step_reset", entity: { type: "member", id, name: target.name } });
     return { name: target.name, email: target.email };
   });

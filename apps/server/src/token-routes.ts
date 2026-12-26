@@ -1,0 +1,37 @@
+import type { TokenScope } from "@palouse/schemas";
+
+/** Enough to learn how apps are built here, with no app, finding or person in it. */
+const BUILD_CONTEXT = ["GET /standards"];
+const READ = [
+  ...BUILD_CONTEXT,
+  "GET /apps",
+  "GET /apps/:id",
+  "GET /apps/:id/scans",
+  "GET /apps/:id/fix-prompt",
+  "GET /scans/:id",
+  "GET /findings",
+  "GET /findings/:id",
+  "GET /systems",
+  "GET /people",
+  "GET /teams",
+];
+const WRITE = [...READ, "POST /apps", "PATCH /apps/:id", "POST /apps/:id/scans", "POST /repo-inspections"];
+
+/**
+ * Every route that an API token can use. A route that isn't here is closed to them, so a new one stays closed
+ * until someone decides otherwise. Never add one that approves, waives, publishes, manages people or makes tokens.
+ */
+export const TOKEN_ROUTES: Record<TokenScope, readonly string[]> = {
+  "build-context": BUILD_CONTEXT,
+  read: READ,
+  write: WRITE,
+};
+
+export const mayUse = (scope: TokenScope, method: string, path: string) =>
+  TOKEN_ROUTES[scope].some((route) => {
+    const [verb, pattern = ""] = route.split(" ");
+    const [want, got] = [pattern.split("/"), path.split("/")];
+    return (
+      verb === method && want.length === got.length && want.every((w, i) => (w[0] === ":" ? got[i] : w === got[i]))
+    );
+  });

@@ -92,6 +92,7 @@ beforeAll(async () => {
   ids.team = (await b.call("POST", "/teams", { name: "Secret B team" })).body.id;
   ids.member = (await b.call("GET", "/members")).body[0].id;
   ids.standard = (await b.call("POST", "/standards", { title: "Secret B policy", guidance: "Ask first." })).body.id;
+  ids.token = (await b.call("POST", "/tokens", { name: "Secret B token" })).body.id;
   ids.invitation = (await b.call("POST", "/invitations", { email: uniqueEmail(), role: "member" })).body.invitation.id;
 });
 
@@ -226,6 +227,12 @@ const cases: Record<string, () => Promise<void>> = {
   "DELETE /members/:id/two-step": async () => {
     expect((await a.call("DELETE", `/members/${ids.member}/two-step`)).status).toBe(404);
     expect((await b.call("GET", "/members")).body[0].twoStep).toBe(true);
+  },
+  "GET /tokens": () => seesNothing("/tokens"),
+  "POST /tokens": () => staysHome("/tokens", { name: "Ours" }),
+  "DELETE /tokens/:id": async () => {
+    expect((await a.call("DELETE", `/tokens/${ids.token}`)).status).toBe(404);
+    expect((await b.call("GET", "/tokens")).body).toHaveLength(1);
   },
   "DELETE /invitations/:id": async () =>
     expect((await a.call("DELETE", `/invitations/${ids.invitation}`)).status).toBe(404),

@@ -28,7 +28,7 @@ export type StaffContext = {
   user: { id: string; name: string; email: string };
 };
 
-const { member, organization, scan, session, staffAction, twoFactor, user } = schema;
+const { apiToken, member, organization, scan, session, staffAction, twoFactor, user } = schema;
 /** What customers see in their activity log instead of the name of whoever did it. */
 const US = { id: null, name: "Palouse Support" };
 const LIST_MAX = 200;
@@ -242,6 +242,9 @@ export function changeMember(ctx: StaffContext, id: string, memberId: string, { 
       .orderBy(asc(member.organizationId));
     for (const m of memberships) {
       await setScope(tx, { organizationId: m.organizationId });
+      await tx
+        .delete(apiToken)
+        .where(and(eq(apiToken.organizationId, m.organizationId), eq(apiToken.userId, who.userId)));
       await audit(
         tx,
         { organizationId: m.organizationId, user: US },

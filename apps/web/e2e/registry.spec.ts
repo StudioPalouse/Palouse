@@ -449,3 +449,37 @@ test("a page left open asks for a code before inviting someone", async ({ page }
   // The browser logs the refusal itself.
   forgive("403");
 });
+
+test("make an API token and use it", async ({ page, playwright, baseURL }, info) => {
+  const name = `Script on ${info.project.name}`;
+  await page.goto("/account");
+  const section = page.getByRole("region", { name: "API tokens" });
+  await section.getByLabel("What is it for?").fill(name);
+  await check(page);
+  await section.getByRole("button", { name: "Make token" }).click();
+  // Asks for a code when the sign-in is more than 15 minutes old, which it isn't here.
+  const token = await section.getByLabel(`Token for ${name}`).inputValue();
+  expect(token).toMatch(/^palouse_/);
+  await check(page);
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-token.png`, fullPage: true });
+  await section.getByRole("button", { name: "I saved it" }).click();
+  await expect(section.getByText(token)).toBeHidden();
+
+  const script = await playwright.request.newContext({
+    baseURL: baseURL ?? "",
+    extraHTTPHeaders: { authorization: `Bearer ${token}` },
+    storageState: { cookies: [], origins: [] },
+  });
+  expect((await script.get("/api/v1/apps")).status()).toBe(200);
+  expect((await script.post("/api/v1/teams", { data: { name: "x" } })).status()).toBe(403);
+
+  await page.goto("/organization");
+  const all = page.getByRole("region", { name: "API tokens" });
+  await expect(all.getByText(name)).toBeVisible();
+  await check(page);
+  await all.getByRole("button", { name: `Remove the token ${name}` }).click();
+  await all.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(all.getByText(name)).toBeHidden();
+  expect((await script.get("/api/v1/apps")).status()).toBe(401);
+  await script.dispose();
+});

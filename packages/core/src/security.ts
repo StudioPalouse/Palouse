@@ -46,6 +46,7 @@ export type SecurityEvent = {
     | "two_step_code"
     | "backup_code"
     | "backup_codes_replaced"
+    | "token_refused"
     | "refused";
   ok: boolean;
   userId?: string | undefined;

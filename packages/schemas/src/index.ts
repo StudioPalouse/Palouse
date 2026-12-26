@@ -173,6 +173,24 @@ export const completeSignUpInput = signUpTokenInput.extend({
   password: acceptInvitationInput.shape.password,
 });
 
+/** What an API token can reach. Which routes each one opens is listed in apps/server/src/token-routes.ts. */
+export const TOKEN_SCOPES = ["read", "write", "build-context"] as const;
+export type TokenScope = (typeof TOKEN_SCOPES)[number];
+export const TOKEN_MAX_DAYS = 365;
+/** For each person in an organization. */
+export const TOKENS_MAX = 20;
+export const createTokenInput = z.strictObject({
+  name,
+  scope: z.enum(TOKEN_SCOPES).default("read"),
+  expiresInDays: z
+    .number()
+    .int()
+    .min(1, "Use at least one day")
+    .max(TOKEN_MAX_DAYS, "Tokens last a year at most")
+    .default(90),
+});
+export type CreateTokenInput = z.infer<typeof createTokenInput>;
+
 // The admin portal, for the people at Studio Palouse who run the hosted version.
 /** Kept in our own log, not shown to the customer. */
 const reason = z.string().trim().min(1, "Say why").max(500, "Use 500 characters or fewer");
@@ -448,6 +466,21 @@ export type Organization = {
   /** False until an admin has gone through the first choices. */
   onboarded: boolean;
 };
+export type ApiToken = {
+  id: string;
+  name: string;
+  scope: TokenScope;
+  /** The last characters, to tell tokens apart. */
+  ending: string;
+  owner: string;
+  isYours: boolean;
+  createdAt: string;
+  expiresAt: string;
+  /** Right to about ten minutes. */
+  lastUsedAt: string | null;
+};
+/** The only time the token itself is sent. */
+export type NewApiToken = ApiToken & { token: string };
 /** What someone who proved that they own a work address can do next. */
 export type SignUpPreview = {
   email: string;
