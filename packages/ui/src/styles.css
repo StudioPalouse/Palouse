@@ -123,6 +123,13 @@
     color: var(--muted);
     opacity: 1;
   }
+  /* iOS zooms the page in on any field with text smaller than 16px. */
+  @media (width < 64rem), (pointer: coarse) {
+    .input {
+      min-height: 44px;
+      font-size: 16px;
+    }
+  }
 
   .nav {
     display: flex;
