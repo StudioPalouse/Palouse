@@ -28,6 +28,7 @@ import { Organization } from "./pages/organization.tsx";
 import { Members } from "./pages/people.tsx";
 import { AiPolicy, SecurityPolicy } from "./pages/policies.tsx";
 import { LinkRepo, NewApp } from "./pages/repo.tsx";
+import { EditRequest, NewRequest, RequestDetail } from "./pages/requests.tsx";
 import { SignUp } from "./pages/sign-up.tsx";
 import { Standards } from "./pages/standards.tsx";
 import { Systems } from "./pages/systems.tsx";
@@ -113,7 +114,10 @@ const router = createRouter({
     at("/no-organization", NoOrganization),
     at("/two-step", SetUpTwoStep),
     shell.addChildren([
-      page("/", Apps, () => [queries.apps]),
+      page("/", Apps, () => [queries.apps, queries.requests]),
+      page("/apps/requests/new", NewRequest, () => [queries.people, queries.systems]),
+      page("/apps/requests/$id", RequestDetail, ({ id }) => [queries.request(id)]),
+      page("/apps/requests/$id/edit", EditRequest, ({ id }) => [queries.request(id), queries.people, queries.systems]),
       page("/apps/new", NewApp, () => [queries.connections]),
       page("/apps/new/by-hand", NewAppByHand, () => [queries.people, queries.teams, queries.systems]),
       page("/apps/$id", AppDetail, ({ id }) => [queries.app(id)]),

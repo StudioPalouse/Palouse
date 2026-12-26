@@ -1,11 +1,16 @@
 import type {
+  AnswerRequestInput,
   ApiToken,
   App,
+  AppRequest,
+  AppRequestDetail,
+  AppRequestInput,
   AuditCheck,
   AuditEvent,
   Connections,
   CreateAppInput,
   CreateTokenInput,
+  DecideRequestInput,
   Finding,
   FindingDetail,
   FindingState,
@@ -30,6 +35,7 @@ import type {
   Team,
   UpdateAppInput,
   UpdateOrganizationInput,
+  UpdateRequestInput,
   UpdateSystemInput,
 } from "@palouse/schemas";
 import { QueryClient, queryOptions } from "@tanstack/react-query";
@@ -116,6 +122,8 @@ export const queries = {
   me: get<Me>(["me"], "/v1/me"),
   apps: get<App[]>(["apps"], "/v1/apps"),
   app: (id: string) => get<App>(["apps", id], `/v1/apps/${encodeURIComponent(id)}`),
+  requests: get<AppRequest[]>(["requests"], "/v1/requests"),
+  request: (id: string) => get<AppRequestDetail>(["requests", id], `/v1/requests/${encodeURIComponent(id)}`),
   people: get<Person[]>(["people"], "/v1/people"),
   teams: get<Team[]>(["teams"], "/v1/teams"),
   signUp: get<{ open: boolean }>(["sign-up"], "/v1/sign-up"),
@@ -181,6 +189,13 @@ export const api = {
   deleteStandard: (id: string) => call("DELETE", `/v1/standards/${id}`),
   createApp: (input: CreateAppInput) => call<App>("POST", "/v1/apps", input),
   updateApp: (id: string, input: UpdateAppInput) => call<App>("PATCH", `/v1/apps/${id}`, input),
+  createRequest: (input: AppRequestInput) => call<AppRequestDetail>("POST", "/v1/requests", input),
+  updateRequest: (id: string, input: UpdateRequestInput) =>
+    call<AppRequestDetail>("PATCH", `/v1/requests/${id}`, input),
+  answerRequest: (id: string, input: AnswerRequestInput) =>
+    call<AppRequestDetail>("POST", `/v1/requests/${id}/answer`, input),
+  decideRequest: (id: string, input: DecideRequestInput) =>
+    call<AppRequestDetail>("POST", `/v1/requests/${id}/decision`, input),
   scan: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/scans`),
   fixPrompt: (appId: string, findingId?: string) =>
     call<FixPrompt>("GET", `/v1/apps/${appId}/fix-prompt${findingId ? `?findingId=${findingId}` : ""}`),

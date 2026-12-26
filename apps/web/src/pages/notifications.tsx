@@ -10,6 +10,8 @@ import { formatMoment, plural } from "../format.ts";
 function news(n: Notification): { title: string; about: string; to: LinkProps } {
   const app = n.app?.name ?? "An app";
   const scan: LinkProps = n.scanId ? { to: "/scans/$id", params: { id: n.scanId } } : { to: "/" };
+  const idea = n.request?.name ?? "an app";
+  const request: LinkProps = n.request ? { to: "/apps/requests/$id", params: { id: n.request.id } } : { to: "/" };
   switch (n.type) {
     case "scan_done":
       return {
@@ -29,6 +31,16 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
       return { title: `${n.detail} joined`, about: "They accepted your invitation.", to: { to: "/members" } };
     case "join_requested":
       return { title: `${n.detail} wants to join`, about: "Let them in or turn them down.", to: { to: "/members" } };
+    case "request_received":
+      return { title: `Someone asked for ${idea}`, about: "Accept it, ask a question or decline it.", to: request };
+    case "request_answered":
+      return { title: `There's an answer about ${idea}`, about: "Read it, then decide on the request.", to: request };
+    case "request_asked":
+      return { title: `A question about ${idea}`, about: "Answer it, so a reviewer can decide.", to: request };
+    case "request_accepted":
+      return { title: `${idea} was accepted`, about: "You can build it and add it to Palouse.", to: request };
+    case "request_declined":
+      return { title: `${idea} was declined`, about: "Read why. You can change it and send it again.", to: request };
     case "role_changed":
       return {
         title: `You're ${n.detail === "admin" ? "an" : "a"} ${n.detail} now`,
@@ -96,7 +108,9 @@ export function Bell() {
         </div>
         {failed && <Alert>{failed}</Alert>}
         {data?.notifications.length === 0 && (
-          <p className="p-4">Nothing yet. You'll hear here when a scan finishes or an app becomes yours.</p>
+          <p className="p-4">
+            Nothing yet. You'll hear here when a scan finishes, an app becomes yours or a request needs you.
+          </p>
         )}
         <ul>
           {data?.notifications.map((n) => {

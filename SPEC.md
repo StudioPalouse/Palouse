@@ -126,6 +126,12 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `team` | name, external_refs |
 | `person` | name, email, linked user (optional). Owners need not have a login |
 | `app` | name, slug, owner, team, builder_tool, source_kind, deployed_url, deployed_at, risk_tier, status, last_scan_id, external_refs |
+| `app_request` | name, purpose, who will use it, owner, systems and how sensitive their data is, ticket link, status (`waiting`, `asked`, `accepted`, `declined`), risk tier once accepted, app once added, version |
+| `app_request_event` | request, person, what happened, note, whether they decided on their own request. Insert-only. The audit log leaves the note out, because it can't be erased from there |
+| `environment` | kind (development, test, production), the company's own name, what a failed rule does, what happens when Palouse can't be reached. Belongs to the organization |
+| `release` | app, commit, scan, rules result |
+| `release_decision` | release, environment, answer, reasons, valid until, and any override: who, why, whether it was their own deployment |
+| `deployment` | release, environment, decision (none if nobody asked), started by, link to the run, start, end, result, how we know |
 | `system` | name, external_refs. One record however the name is typed, and duplicates can be combined |
 | `app_system` | app, system, classification of the data (public, internal, confidential, regulated), evidence from the code. No evidence means a person added it |
 | `source_connection` | provider (github, gitlab), installation id, account. GitHub tokens are made when needed and never stored |
@@ -265,6 +271,23 @@ settings:
 
 **Enforcement.** Palouse posts a "Palouse release rules" check on each commit. It only stops a merge if the repository requires that check, so Palouse shows whether it is required and links to the setting. For apps with no repository, enforcement is the approval queue and events.
 
+### Asking for a new app
+
+Anyone can ask for an app before it's built. A reviewer or an admin accepts it with a risk tier, asks a question or declines it, and can change that until the app is added. They can decide on their own request, and the record says so. Members see only their own requests. Accepting one never approves a release. A link to a ticket is optional, and Palouse never opens it.
+
+### Environments and deployments
+
+The design was approved on 2026-12-26 and isn't built yet. The work is in [#110](https://github.com/StudioPalouse/Palouse/issues/110) to [#119](https://github.com/StudioPalouse/Palouse/issues/119).
+
+- **Environments:** development, test and production, with the company's own names. None is required, so an app can go straight from development to production or be built in production.
+- A pipeline asks Palouse whether a commit may go to an environment, and reports how it went. GitHub Actions and Azure DevOps come first, and any pipeline that can run `curl` works.
+- A failed rule is only recorded in development, warns in test and blocks in production. An admin can change production to warn, and then a missing approval only warns too.
+- **When Palouse can't be reached,** the deployment stops. An admin can let an environment go ahead. The pipeline holds its own copy of that setting, so anyone who can edit the pipeline can change it. Palouse shows when the two differ and can't prevent it. A deployment that went ahead never counts as approved. A token that expired or was removed always stops the deployment.
+- **Overrides:** a reviewer or an admin can let one commit into one environment once, within an hour, with a reason and a recent sign-in. It isn't an approval, and the findings stay open.
+- What's live, and which stage an app is in, are worked out from these records and never typed in.
+- Palouse knows the commit that the pipeline named. It can't prove that the deployed files came from it.
+- Retiring an app records the steps. Palouse never takes anything down.
+
 ## 9. Design systems
 
 A company sets up its design system once in Palouse, then points every build agent at it. Agents get the same tokens, components and usage rules whichever tool they run in.
@@ -359,6 +382,8 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Area | Routes |
 |---|---|
 | Apps | `GET, POST /apps`, `GET, PATCH, DELETE /apps/:id`, `POST /apps/:id/source` (upload) |
+| Requests | `GET, POST /requests`, `GET, PATCH /requests/:id`, `POST /requests/:id/answer`, `POST /requests/:id/decision`. Closed to tokens. Pass its id to `POST /apps` to link the app |
+| Deployments | `POST /deployment-checks`, `POST /deployments`. For a pipeline's own token, which can do nothing else |
 | Scans | `POST /apps/:id/scans`, `GET /scans/:id` |
 | Notifications | `GET /notifications`, `POST /notifications/read` |
 | Fix prompt | `GET /apps/:id/fix-prompt`: open findings, or one of them, as text for a coding agent. Holds no secret values and no code |
@@ -481,7 +506,7 @@ Change any of these by commenting on this file.
 |---|---|
 | Legal review of the draft `/ee` license | Before `/ee` has any code |
 | How should a shared library of reusable code relate to the design system? [#103](https://github.com/StudioPalouse/Palouse/issues/103) | Before the components part of milestone 4 |
-| Which stages of an app's life should Palouse track? [#104](https://github.com/StudioPalouse/Palouse/issues/104) | Before release approvals in milestone 3 |
-| How should Palouse connect to deployment pipelines? One model for environments, releases and deployments, shared with the question above. [#105](https://github.com/StudioPalouse/Palouse/issues/105) | Before either is built |
+| Does the lifecycle match how companies work, and what can each app builder tell us? The design is approved, and three to five conversations with IT people are still to come. [#104](https://github.com/StudioPalouse/Palouse/issues/104) | Before the timeline is built |
+| Can Azure DevOps sign in without a stored key, and how does Palouse hear about a deployment that went ahead while it was down? [#112](https://github.com/StudioPalouse/Palouse/issues/112) | Before pipelines can connect |
 | What happens to the names in audit events from before people were kept as ids? They stay for now. [#87](https://github.com/StudioPalouse/Palouse/issues/87) | Before one person's data can be erased |
 | Shared sign-in between Palouse and Patch | After v1 |

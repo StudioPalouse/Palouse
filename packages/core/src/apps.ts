@@ -15,12 +15,13 @@ import { audit, diff } from "./audit.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { notify } from "./notifications.ts";
+import { linkRequest } from "./requests.ts";
 import { scansByApp } from "./scans.ts";
 import { freeSlug, slugify } from "./slug.ts";
 import { attachSource, sourceView } from "./sources.ts";
 import { setSystems } from "./systems.ts";
 
-const { app, appSource, appSystem, person, system, team } = schema;
+const { app, appRequest, appSource, appSystem, person, system, team } = schema;
 type Row = typeof app.$inferSelect;
 
 /** Status is always worked out from facts, never set by hand. A clean scan still needs a person's review. */
@@ -38,11 +39,18 @@ const canEdit = (ctx: Context, row: Row, ownerUserId: string | null) =>
 
 async function load(tx: Tx, ctx: Context, id?: string) {
   const rows = await tx
-    .select({ app, owner: person, team, source: appSource })
+    .select({
+      app,
+      owner: person,
+      team,
+      source: appSource,
+      request: { id: appRequest.id, requestedBy: appRequest.requestedBy },
+    })
     .from(app)
     .leftJoin(person, and(eq(person.organizationId, app.organizationId), eq(person.id, app.ownerId)))
     .leftJoin(team, and(eq(team.organizationId, app.organizationId), eq(team.id, app.teamId)))
     .leftJoin(appSource, and(eq(appSource.organizationId, app.organizationId), eq(appSource.appId, app.id)))
+    .leftJoin(appRequest, and(eq(appRequest.organizationId, app.organizationId), eq(appRequest.appId, app.id)))
     .where(and(eq(app.organizationId, ctx.organizationId), id ? eq(app.id, id) : undefined))
     .orderBy(asc(app.name), asc(app.id));
   const ids = rows.map((r) => r.app.id);
@@ -55,7 +63,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         .orderBy(asc(system.name))
     : [];
   const scans = await scansByApp(tx, ctx.organizationId, ids);
-  return rows.map(({ app: row, owner, team: t, source }) => {
+  return rows.map(({ app: row, owner, team: t, source, request }) => {
     const scanned = scans(row.id, source);
     const editable = canEdit(ctx, row, owner?.userId ?? null);
     return {
@@ -83,6 +91,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
           })),
         source: source && sourceView(source, row.builderTool),
         canEdit: editable,
+        requestId: request && (ctx.role !== "member" || request.requestedBy === ctx.user.id) ? request.id : null,
         lastScan: editable ? (scanned?.last ?? null) : null,
         openFindings: editable ? (scanned?.open ?? null) : null,
         openReach: editable ? (scanned?.reach ?? null) : null,
@@ -153,7 +162,7 @@ const facts = (a: App) => ({
 
 export function createApp(ctx: Context, input: CreateAppInput): Promise<App> {
   return inTenant(ctx, async (tx) => {
-    const { systems = [], inspectionId, urlAuthorized, ...fields } = input;
+    const { systems = [], inspectionId, urlAuthorized, requestId, ...fields } = input;
     await checkRefs(tx, ctx, fields);
     const taken = await tx
       .select({ slug: app.slug })
@@ -185,8 +194,10 @@ export function createApp(ctx: Context, input: CreateAppInput): Promise<App> {
       entity: { type: "app", id: row.id, name: created.view.name },
       after: { ...facts(created.view), urlAuthorized: urlAuthorized ?? false },
     });
+    await linkRequest(tx, ctx, row.id, input);
     await tellOwner(tx, ctx, row.id, created.row.ownerId);
-    return created.view;
+    const [linked] = requestId ? await load(tx, ctx, row.id) : [created];
+    return (linked ?? created).view;
   });
 }
 

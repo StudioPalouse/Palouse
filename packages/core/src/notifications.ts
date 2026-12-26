@@ -4,8 +4,8 @@ import { and, count, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { type Context, inTenant } from "./context.ts";
 import { visibleTo } from "./scans.ts";
 
-const { app, member, notification, person, scan } = schema;
-type News = Pick<typeof notification.$inferInsert, "type" | "appId" | "scanId" | "detail">;
+const { app, appRequest, member, notification, person, scan } = schema;
+type News = Pick<typeof notification.$inferInsert, "type" | "appId" | "scanId" | "requestId" | "detail">;
 const LIST = 50;
 
 /** Tells people who are still in the organization. Call it in the same transaction as the change. */
@@ -20,23 +20,37 @@ export async function notify(tx: Tx, organizationId: string, userIds: (string | 
 }
 
 const ownerJoin = and(eq(person.organizationId, app.organizationId), eq(person.id, app.ownerId));
-/** A member who no longer owns an app stops seeing how its scans went. */
+const requestJoin = and(
+  eq(appRequest.organizationId, notification.organizationId),
+  eq(appRequest.id, notification.requestId),
+);
+/**
+ * A member who no longer owns an app stops seeing how its scans went. A reviewer who became a member stops seeing
+ * what others asked for.
+ */
 function mine(ctx: Context) {
   const visible = visibleTo(ctx);
   return and(
     eq(notification.organizationId, ctx.organizationId),
     eq(notification.userId, ctx.user.id),
     visible ? or(isNull(notification.scanId), visible) : undefined,
+    ctx.role === "member" ? or(isNull(notification.requestId), eq(appRequest.requestedBy, ctx.user.id)) : undefined,
   );
 }
 
 export function listNotifications(ctx: Context): Promise<Notifications> {
   return inTenant(ctx, async (tx) => {
     const rows = await tx
-      .select({ notification, app: { id: app.id, name: app.name }, counts: scan.counts })
+      .select({
+        notification,
+        app: { id: app.id, name: app.name },
+        request: { id: appRequest.id, name: appRequest.name },
+        counts: scan.counts,
+      })
       .from(notification)
       .leftJoin(app, and(eq(app.organizationId, notification.organizationId), eq(app.id, notification.appId)))
       .leftJoin(person, ownerJoin)
+      .leftJoin(appRequest, requestJoin)
       .leftJoin(scan, and(eq(scan.organizationId, notification.organizationId), eq(scan.id, notification.scanId)))
       .where(mine(ctx))
       .orderBy(desc(notification.createdAt), desc(notification.id))
@@ -46,6 +60,7 @@ export function listNotifications(ctx: Context): Promise<Notifications> {
       .from(notification)
       .leftJoin(app, and(eq(app.organizationId, notification.organizationId), eq(app.id, notification.appId)))
       .leftJoin(person, ownerJoin)
+      .leftJoin(appRequest, requestJoin)
       .where(and(mine(ctx), isNull(notification.readAt)));
     const [active] = await tx
       .select({ id: scan.id })
@@ -61,10 +76,11 @@ export function listNotifications(ctx: Context): Promise<Notifications> {
       )
       .limit(1);
     return {
-      notifications: rows.map(({ notification: n, app: about, counts }) => ({
+      notifications: rows.map(({ notification: n, app: about, request, counts }) => ({
         id: n.id,
         type: n.type,
         app: about,
+        request,
         scanId: n.scanId,
         counts,
         detail: n.detail,

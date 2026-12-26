@@ -1,11 +1,11 @@
 import type { Connection, Inspection, InspectRepoInput } from "@palouse/schemas";
-import { Alert, Icon, TextField } from "@palouse/ui";
+import { Alert, Icon, Loading, TextField } from "@palouse/ui";
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { ApiError, api, queries, queryClient } from "../api.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
-import { AppForm } from "./app-form.tsx";
+import { AppForm, ForRequest, useRequest } from "./app-form.tsx";
 
 /** How connecting GitHub ended. The server only ever sends one of these words. */
 const PROBLEMS: Record<string, string> = {
@@ -21,6 +21,7 @@ const PROBLEMS: Record<string, string> = {
 
 export function NewApp() {
   const { github } = useSearch({ strict: false }) as { github?: string };
+  const { request, loading, error } = useRequest();
   const [found, setFound] = useState<Inspection>();
   return (
     <>
@@ -29,13 +30,14 @@ export function NewApp() {
         title="Add an app"
         sub="Point Palouse at its repo and it fills in the details."
       >
-        <Link to="/apps/new/by-hand" className="btn">
+        <Link to="/apps/new/by-hand" search={(request ? { request: request.id } : {}) as never} className="btn">
           No repo? Add it by hand
         </Link>
       </PageHeader>
+      <ForRequest request={request} error={error} />
       {found ? (
         <Found inspection={found} onBack={() => setFound(undefined)}>
-          <AppForm key={found.id} inspection={found} />
+          {loading ? <Loading /> : <AppForm key={found.id} inspection={found} request={request} />}
         </Found>
       ) : (
         <>
