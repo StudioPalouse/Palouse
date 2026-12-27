@@ -1,6 +1,6 @@
 # Palouse threat model
 
-Use this file to review changes to Palouse itself. The optional AI review inside Palouse processes customer repositories. Codex reviews pull requests to Palouse. These have separate data flows and permissions.
+Use this file to review changes to Palouse itself. The optional AI review inside Palouse processes customer repositories. GitHub checks pull requests to Palouse. Any AI feedback on those changes is advisory. These have separate data flows and permissions.
 
 This model describes the protections changes must preserve. Check the implementation and tests for the affected path. [SPEC.md](SPEC.md) sections 2, 4, 7 and 14 define the intended behavior. [Milestones](docs/milestones.md) track delivery. [Customer policies](apps/web/src/pages/policies.tsx) describe the hosted service.
 
