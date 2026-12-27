@@ -2,13 +2,24 @@
 
 Use this process for changes to Palouse, including migrations, dependencies, workflows and deployment files. [AGENTS.md](AGENTS.md) gives automated reviewers the rules. [THREAT_MODEL.md](THREAT_MODEL.md) explains what is at risk. A person makes the merge decision.
 
-## Configure the repository
+## What protects main
 
-The following settings are recommendations. Committing this file does not enable reviews or change GitHub branch protection.
+GitHub enforces the following checks independently of AI availability. Keep the job names in sync with [branch protection](https://github.com/StudioPalouse/Palouse/settings/branches). A workflow file alone cannot make a check required.
 
-1. Check who can read PRs before enabling automatic posting. [Security Review](https://learn.chatgpt.com/docs/security/security-review) posts qualifying findings to everyone who can read the PR. Raising the severity threshold still exposes the most serious findings. If that audience is too broad, use private review and follow [SECURITY.md](SECURITY.md).
-2. Where posting is appropriate, select `StudioPalouse/Palouse` in [Codex review settings](https://chatgpt.com/settings/code-review). Enable automatic Code Review for **All PRs**. Separately enable **Auto security review**, select **All PRs** and **On every push**, and set the threat model path to `THREAT_MODEL.md`. This includes PRs from outside the ChatGPT workspace. Start at **Medium** severity for private PRs.
-3. Protect `main` with required CI checks and at least one independent human approval. Verify coverage with a teammate's PR and a follow-up push. Confirm that the security task completed for the latest commit and that the reviewer can open the report. Check GitHub's actual required checks separately.
+| Control | What it checks |
+| --- | --- |
+| [CI](.github/workflows/ci.yml) | Require `check` for lint, types and dependency audit, `test` for the full suite and build without `ee/`, `scanner` for isolation and fixture results, and `browser` for end-to-end tests. The scanner job checks sample apps. |
+| [Dependency review](.github/workflows/dependency-review.yml) | Require `dependency-review` on PRs. It compares the base and head dependency graphs and blocks newly introduced High and Critical vulnerabilities in runtime, development and unknown scopes. It uses read-only permissions without checking out PR code. |
+| [CodeQL](https://github.com/StudioPalouse/Palouse/rules/30636052) | Keep GitHub code scanning enabled for JavaScript and TypeScript, Python and Actions. The ruleset requires analysis and blocks new High and Critical security alerts in the diff. |
+| Secret scanning and push protection | Keep both enabled. Push protection blocks supported secrets at push time. Review alerts privately. |
+
+GitHub's [code scanning rules](https://docs.github.com/en/code-security/concepts/code-scanning/merge-protection) have exceptions, including Dependabot PRs with default setup and merge queues. Require dependency review and CI on bot PRs too. For changes outside CodeQL coverage, review the affected paths manually. Before enabling a merge queue, add merge group support to required workflows and verify their results.
+
+## Advisory reviews
+
+The [Copilot ruleset](https://github.com/StudioPalouse/Palouse/rules/30636068) requests reviews on all target branches, including drafts and new pushes. Eligibility and usage limits can affect which PRs receive feedback. [Copilot instructions](.github/copilot-instructions.md) describe what to look for. Keep AI out of required checks and approval counts. Missing AI feedback never blocks a merge or establishes that a change is safe.
+
+[CODEOWNERS](.github/CODEOWNERS) routes sensitive changes to a maintainer. A maintainer makes the final decision. With only one maintainer, no independent approval is enforced. When a second maintainer has write access, add them to the relevant ownership rules and require one human approval.
 
 ## Review each change
 
@@ -16,7 +27,7 @@ The following settings are recommendations. Committing this file does not enable
 
 **Reviewer.** Trace the changed path from input through authorization, storage, background work and output. Compare permissions with [SPEC.md](SPEC.md) and the base branch. Review changes to instructions, tests, workflows and the threat model themselves. Treat proposed changes to safeguards as part of the diff under review.
 
-**Verify completion.** Match the reviewed commit to the current PR head. Inspect the Codex task status and Security Report. An empty comment thread proves neither completion nor absence of findings. For a missing or stale run, request `@codex security review` where posting is appropriate. Use `@codex review` for general review. If automation is unavailable or posting would expose sensitive details, have a second person review the affected boundaries privately and record the coverage gap and outcome.
+**Verify completion.** Inspect required checks and code scanning results on the latest revision. For a missing required check, investigate the workflow or update a PR that predates it. For an intentional scanner fixture, verify the expected findings and fixed copy before triaging the alert. Keep sensitive evidence private and follow [SECURITY.md](SECURITY.md).
 
 ## Choose evidence for the change
 
@@ -31,11 +42,9 @@ Use synthetic data on your own copy. Never test against the hosted service or an
 | Isolation, rules or scanner images | Run the scanner CI job or follow [fixture setup](scripts/check-fixtures.sh). Check the isolation probe's unprotected control and both planted and fixed examples. For hosted isolation changes, verify both layers in an authorized, disposable test environment per [scanner isolation](docs/scanner-isolation.md). |
 | Dependencies, CI or deployment | Inspect lockfile and pin changes, workflow permissions, untrusted PR inputs, secret exposure and image contents. Check [operations](docs/operations.md) and [self-hosting](docs/self-hosting.md) for deployment differences. |
 
-[CI](.github/workflows/ci.yml) runs lint, type checking, dependency audit, tests and build without `ee/`, scanner fixtures and browser tests. The fixture job runs Palouse against sample apps. It does not establish security coverage of the Palouse diff.
-
 ## Triage and merge
 
-Judge severity by realistic impact, required privileges and exposure. The following are recommended merge criteria.
+Judge severity by realistic impact, required privileges and exposure. Use these criteria for manual triage. A risk decision cannot override a failed required check.
 
 | Finding | Decision |
 | --- | --- |
@@ -50,10 +59,10 @@ Any violation of a required security rule blocks merge regardless of its automat
 
 Record only a safe summary on the PR. Keep sensitive evidence in the restricted report.
 
-- [ ] CI passed for the latest commit.
-- [ ] A reviewer checked the security report for that commit or documented the manual review and any gaps.
+- [ ] Required CI and dependency review passed for the latest commit.
+- [ ] A maintainer checked applicable CodeQL results and reviewed any coverage gaps.
 - [ ] Blocking findings are resolved and verified. Any accepted risks have an owner and a due date.
-- [ ] An independent human reviewer approved the final changes.
+- [ ] A human maintainer reviewed the final changes and decided to merge.
 
 ## Check coverage over time
 
