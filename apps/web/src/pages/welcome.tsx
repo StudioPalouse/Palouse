@@ -1,4 +1,4 @@
-import { STARTER_STANDARDS } from "@palouse/schemas";
+import { type Module, STARTER_STANDARDS } from "@palouse/schemas";
 import { Alert } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -6,7 +6,7 @@ import { useState } from "react";
 import { api, currentOrg, queries, queryClient } from "../api.ts";
 import { plural } from "../format.ts";
 import { Door } from "../layout.tsx";
-import { TwoStepChoice } from "./organization.tsx";
+import { ModuleList, TwoStepChoice } from "./organization.tsx";
 
 /** The first choices for a new organization. Everything here can be changed later. */
 export function Welcome() {
@@ -15,8 +15,9 @@ export function Welcome() {
   const org = currentOrg.pick(me.organizations);
   const [requireTwoStep, setRequireTwoStep] = useState(true);
   const [picked, setPicked] = useState<string[]>([]);
+  const [modules, setModules] = useState<Module[]>([]);
   const finish = useMutation({
-    mutationFn: () => api.finishOnboarding({ requireTwoStep, standards: picked }),
+    mutationFn: () => api.finishOnboarding({ requireTwoStep, standards: picked, modules }),
     onSuccess: async () => {
       queryClient.clear();
       await navigate({ to: "/" });
@@ -24,7 +25,7 @@ export function Welcome() {
   });
   return (
     <Door wide title={`Set up ${org?.name ?? "your organization"}`}>
-      <p>Two choices, and you can change both later.</p>
+      <p>Three choices, and you can change them all later.</p>
       <TwoStepChoice value={requireTwoStep} onChange={setRequireTwoStep} />
       <section className="flex flex-col gap-3" aria-labelledby="starter-policies">
         <h2 id="starter-policies">Policies for the people who build your apps</h2>
@@ -50,6 +51,11 @@ export function Welcome() {
             </li>
           ))}
         </ul>
+      </section>
+      <section className="flex flex-col gap-3" aria-labelledby="modules">
+        <h2 id="modules">What else do you want to use?</h2>
+        <p>Palouse always keeps track of your apps, their findings and your policies. You can add more to it.</p>
+        <ModuleList on={modules} onChange={setModules} />
       </section>
       {finish.error && <Alert>{finish.error.message}</Alert>}
       <div className="flex flex-wrap items-center gap-3">

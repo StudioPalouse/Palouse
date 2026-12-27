@@ -9,6 +9,8 @@ import type {
   AuditEvent,
   Connections,
   CreateAppInput,
+  CreatePersonInput,
+  CreateTeamInput,
   CreateTokenInput,
   DecideRequestInput,
   Finding,
@@ -23,21 +25,28 @@ import type {
   NewApiToken,
   Notifications,
   OnboardingInput,
+  Overview,
   Person,
+  PersonDetail,
   Repository,
   Role,
   Scan,
   ScanSummary,
+  SearchHit,
   SignUpPreview,
   Standard,
   StandardInput,
   System,
   Team,
+  TeamDetail,
   UpdateAppInput,
   UpdateOrganizationInput,
+  UpdatePersonInput,
   UpdateRequestInput,
   UpdateSystemInput,
+  UpdateTeamInput,
 } from "@palouse/schemas";
+import { moduleOn } from "@palouse/schemas";
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 
 export class ApiError extends Error {
@@ -126,6 +135,10 @@ export const queries = {
   request: (id: string) => get<AppRequestDetail>(["requests", id], `/v1/requests/${encodeURIComponent(id)}`),
   people: get<Person[]>(["people"], "/v1/people"),
   teams: get<Team[]>(["teams"], "/v1/teams"),
+  person: (id: string) => get<PersonDetail>(["people", id], `/v1/people/${encodeURIComponent(id)}`),
+  team: (id: string) => get<TeamDetail>(["teams", id], `/v1/teams/${encodeURIComponent(id)}`),
+  overview: get<Overview>(["overview"], "/v1/overview"),
+  search: (q: string) => get<SearchHit[]>(["search", q], `/v1/search?q=${encodeURIComponent(q)}`),
   signUp: get<{ open: boolean }>(["sign-up"], "/v1/sign-up"),
   standards: get<Standard[]>(["standards"], "/v1/standards"),
   systems: get<System[]>(["systems"], "/v1/systems"),
@@ -154,6 +167,12 @@ export const queries = {
   tokens: get<ApiToken[]>(["tokens"], "/v1/tokens"),
   auditCheck: get<AuditCheck>(["audit", "check"], "/v1/audit/verify"),
 };
+
+/** Whether the organization on screen uses modules. They all build on Systems, so that's the one to ask about. */
+export function modulesOn() {
+  const org = currentOrg.pick(queryClient.getQueryData<Me>(queries.me.queryKey)?.organizations ?? []);
+  return !!org && moduleOn(org.modules, "systems");
+}
 
 export const api = {
   signIn: (email: string, password: string) =>
@@ -206,8 +225,12 @@ export const api = {
   disconnect: (id: string) => call("DELETE", `/v1/connections/${id}`),
   updateOrganization: (input: UpdateOrganizationInput) => call("PATCH", "/v1/organization", input),
   deleteOrganization: (name: string) => call("DELETE", "/v1/organization", { name }),
-  createPerson: (name: string) => call<Person>("POST", "/v1/people", { name }),
-  createTeam: (name: string) => call<Team>("POST", "/v1/teams", { name }),
+  createPerson: (input: CreatePersonInput) => call<Person>("POST", "/v1/people", input),
+  updatePerson: (id: string, input: UpdatePersonInput) => call<Person>("PATCH", `/v1/people/${id}`, input),
+  deletePerson: (id: string) => call("DELETE", `/v1/people/${id}`),
+  createTeam: (input: CreateTeamInput) => call<Team>("POST", "/v1/teams", input),
+  updateTeam: (id: string, input: UpdateTeamInput) => call<Team>("PATCH", `/v1/teams/${id}`, input),
+  deleteTeam: (id: string) => call("DELETE", `/v1/teams/${id}`),
   invite: (email: string, role: Role) =>
     call<{ invitation: Invitation; sent: boolean; link: string | null }>("POST", "/v1/invitations", { email, role }),
   revokeInvitation: (id: string) => call("DELETE", `/v1/invitations/${id}`),

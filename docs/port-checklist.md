@@ -19,24 +19,24 @@ Update this in every pull request that ports something: put the pull request's n
 | An admin sends someone a password reset | Drop. "Forgot your password?" does the same without an admin | | |
 | Organizations, members, invitations, roles | Have it. Patch's owner and admin become admin | | |
 | Leaving an organization yourself | Drop. An admin removes members in Palouse | | |
-| Organization in the web address, reserved words, switcher | Have it. New page names are reserved in phase 2 | | |
+| Organization in the web address, reserved words, switcher | Have it. New page names are reserved in phase 2 | | #126 |
 | Organization address fixed after creation | Have it. In Palouse the address follows the name | | |
 | API tokens, read or write | Have it. New routes are added to the scopes | | |
 | Activity log | Have it. New records follow Palouse's rules on what it may hold | | |
-| Activity feed on the Overview and on each record | Port, for admins and reviewers only, like the log itself | 2 on | |
+| Activity feed on the Overview and on each record | Port, for admins and reviewers only, like the log itself | 2 on | #126 for the Overview |
 | Rate limits, same-origin check, content security policy | Have it | | |
 | Email sending | Have it | | |
 | Admin center: organizations, suspend, delete, members, admins, log | Have it, as the admin portal | | |
 | Admin center: read an organization's catalog | Drop. Palouse staff can't see customers' records | | |
 | Dark mode | Have it. It follows the device. The switch to override it is dropped with Patch's page frame | | |
 | Sidebar that shrinks to icons, groups that fold | Drop. Part of Patch's page frame | | |
-| Groups in the navigation, phone menu | Port, as the grouped sidebar and the More page | 2 | |
+| Groups in the navigation, phone menu | Port, as the grouped sidebar and the More page | 2 | #126 |
 | Count of requests waiting for you, in the navigation | Port | 5 | |
-| Turning features on and off | Port, as modules. Off to start with, where Patch's start on | 2 | |
-| Overview: counts, what needs attention | Port | 2 | |
+| Turning features on and off | Port, as modules. Off to start with, where Patch's start on | 2 | #126 for Systems. Each of the others is offered when its phase ships |
+| Overview: counts, what needs attention | Port | 2 | #126 for what exists so far. Each phase adds its own part |
 | Overview: open problems | Port | 3a | |
 | Overview: open incidents, waiting for your review | Port | 4 | |
-| Search across records, with the keyboard | Port, and add apps, findings and requests | 2 | |
+| Search across records, with the keyboard | Port, and add apps, findings and requests | 2 | #126. Each phase adds its records |
 | First-run setup: choose, add systems, invite people | Port, joined to Palouse's setup | 2 (modules), 3b | |
 | Getting-started checklist, and dismissing it | Port | 3b | |
 
@@ -44,15 +44,15 @@ Update this in every pull request that ports something: put the pull request's n
 
 | Feature | Decision | Phase | Done |
 |---|---|---|---|
-| Systems: list, filter, detail, add, edit, delete | Port onto Palouse's `system`. The fields and permissions come in phase 2, the screens in 3a | 2, 3a | |
+| Systems: list, filter, detail, add, edit, delete | Port onto Palouse's `system`. The fields and permissions come in phase 2, the screens in 3a | 2, 3a | #126 for the fields and permissions |
 | Kind, category, description, link, lifecycle, criticality, platform flag | Port | 2, 3a | |
 | Services, listed apart | Port | 3a | |
 | Owners: business, technical, admin, champion | Port | 2, 3a | |
 | Naming an owner who has no login | Port. Palouse already lets anyone add a person by name while filling in a form | 3a | |
-| An owner's access comes from the owners list | Port | 2 | |
-| Someone who joins gets what their email address already owns | Have it, and the owners list builds on it | 2 | |
+| An owner's access comes from the owners list | Port | 2 | #126 |
+| Someone who joins gets what their email address already owns | Have it, and the owners list builds on it | 2 | #126 |
 | People: job title, team, access (member, invited, none), what they own | Port | 2, 3a | |
-| Inviting someone from their person page | Port, with Palouse's invitations | 2 | |
+| Inviting someone from their person page | Port, with Palouse's invitations | 2 | #126 |
 | Teams: description, people, use cases | Port | 2, 4 | |
 | Vendors: details, contact, status page, security page, their systems and incidents | Port. The incidents come in phase 4 | 3a, 4 | |
 | Matching vendor names, and "did you mean" for typos | Port | 3a | |
@@ -87,7 +87,7 @@ Update this in every pull request that ports something: put the pull request's n
 |---|---|---|---|
 | Council stages: order, any or all, lowest risk, members | Port | 5 | |
 | Risk questions and computed tier | Port. Shown as risk level, because apps have risk tiers | 5 | |
-| Requests: send, change, withdraw, comment, timeline | Port. Members see their own, where Patch shows everyone all of them | 5 | |
+| Requests: send, change, withdraw, comment, timeline | Port. Everyone sees all of them, as in Patch, so nobody asks for the same tool twice | 5 | |
 | Decisions: approve with conditions, ask for changes, reject | Port | 5 | |
 | Nobody reviews their own, and stages with nobody fall back to admins | Port | 5 | |
 | Stages already passed stay passed | Port | 5 | |
@@ -124,10 +124,10 @@ Update this in every pull request that ports something: put the pull request's n
 | `audit_events` | Have it | `audit_event` | | |
 | `api_tokens` | Have it | `api_token` | | |
 | `platform_admins`, `platform_audit`, `organization_suspensions` | Have it | The `staff` schema, `organization.suspended_at` | | |
-| `systems` | Port | `system`, more fields | 2 | |
-| `people`, `teams` | Port | `person`, `team`, more fields | 2 | |
-| `org_settings` | Port | `organization_settings` | 2 | |
-| `system_owners` | Port | `system_owner` | 2 | |
+| `systems` | Port | `system`, more fields | 2 | #126 |
+| `people`, `teams` | Port | `person`, `team`, more fields | 2 | #126 |
+| `org_settings` | Port | `organization_settings` | 2 | #126 |
+| `system_owners` | Port | `system_owner` | 2 | #126 |
 | `vendors` | Port | `vendor` | 3a | |
 | `system_updates` | Port | `system_update` | 3a | |
 | `system_logos` | Port | `system_logo` | 3a | |
@@ -156,12 +156,12 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `GET /activity` | Have it | `GET /audit` | | |
 | `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id` | Have it | Same | | |
 | `POST /members/:userId/password-reset` | Drop | See Features | | |
-| `GET /settings/features`, `PUT /settings/features` | Port | `GET /me`, `PATCH /organization` | 2 | |
-| `GET /search` | Port | Same | 2 | |
-| `GET /people`, `POST /people` | Have it | Same, with the new fields | 2 | |
-| `GET /people/:id`, `PUT /people/:id`, `DELETE /people/:id` | Port | Same | 2 | |
-| `GET /teams`, `POST /teams` | Have it | Same, with the new fields | 2 | |
-| `GET /teams/:id`, `PUT /teams/:id`, `DELETE /teams/:id` | Port | Same | 2 | |
+| `GET /settings/features`, `PUT /settings/features` | Port | `GET /me`, `PATCH /organization` | 2 | #126 |
+| `GET /search` | Port | Same | 2 | #126 |
+| `GET /people`, `POST /people` | Have it | Same, with the new fields | 2 | #126 |
+| `GET /people/:id`, `PUT /people/:id`, `DELETE /people/:id` | Port | Same | 2 | #126 |
+| `GET /teams`, `POST /teams` | Have it | Same, with the new fields | 2 | #126 |
+| `GET /teams/:id`, `PUT /teams/:id`, `DELETE /teams/:id` | Port | Same | 2 | #126 |
 | `GET /systems` | Have it | Same, with the new fields and filters | 2, 3a | |
 | `POST /systems`, `POST /systems/bulk` | Port | Same | 3a | |
 | `GET /systems/:id`, `DELETE /systems/:id` | Port | Same | 3a | |
@@ -202,10 +202,10 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `/sign-in`, `/sign-up`, `/onboarding`, `/forgot-password`, `/reset-password`, `/accept-invitation/$id` | Have it | Palouse's own | | |
 | `/admin` and the pages under it | Have it | The admin portal | | |
 | `/activity` | Have it | Same | | |
-| `/settings`, `/settings/$section` | Have it | Account, Organization settings and Members, with new sections | 2 on | |
-| `/` | Port | The Overview | 2 | |
-| `/people`, `/people/new`, `/people/$id`, `/people/$id/edit` | Port | Same | 2 | |
-| `/teams`, `/teams/new`, `/teams/$id`, `/teams/$id/edit` | Port | Same | 2 | |
+| `/settings`, `/settings/$section` | Have it | Account, Organization settings and Members, with new sections | 2 on | #126 for Modules |
+| `/` | Port | The Overview | 2 | #126 for what exists so far |
+| `/people`, `/people/new`, `/people/$id`, `/people/$id/edit` | Port | Same | 2 | #126 |
+| `/teams`, `/teams/new`, `/teams/$id`, `/teams/$id/edit` | Port | Same | 2 | #126 |
 | `/systems`, `/systems/new`, `/systems/$id`, `/systems/$id/edit` | Port | Same | 3a | |
 | `/services`, `/services/new`, `/services/$id`, `/services/$id/edit` | Port | Same | 3a | |
 | `/vendors`, `/vendors/new`, `/vendors/$id`, `/vendors/$id/edit` | Port | Same | 3a | |
@@ -253,10 +253,10 @@ Rewritten for Palouse's helpers in the phase that ports what they cover.
 
 | Patch test | Decision | Phase | Done |
 |---|---|---|---|
-| `core.test.ts` | Port. Tenant isolation goes in `isolation.test.ts` | 2, 3a, 4 | |
-| `features.test.ts` | Port | 2 on | |
-| `people.test.ts` | Port | 2 | |
-| `roles.test.ts` | Port | 2, 4 | |
+| `core.test.ts` | Port. Tenant isolation goes in `isolation.test.ts` | 2, 3a, 4 | #126 for search, people and combining |
+| `features.test.ts` | Port | 2 on | #126 for Systems, in `modules.test.ts` |
+| `people.test.ts` | Port | 2 | #126 |
+| `roles.test.ts` | Port | 2, 4 | #126 for owners and admins |
 | `catalog.test.ts` | Port | 3a, 3b | |
 | `services.test.ts` | Port | 3a, 4 | |
 | `support.test.ts` | Port | 3a | |

@@ -6,4 +6,10 @@ export class AppError extends Error {
     this.status = status;
   }
 }
+/** Whether the database refused something because it's already there. */
+export const isDuplicate = (error: unknown, constraint: string): boolean =>
+  error instanceof Error &&
+  (((error as { code?: string }).code === "23505" &&
+    (error as { constraint_name?: string }).constraint_name === constraint) ||
+    isDuplicate(error.cause, constraint));
 export const notFound = (what: string) => new AppError(404, `${what} not found`);

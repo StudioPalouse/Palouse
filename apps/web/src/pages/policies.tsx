@@ -7,7 +7,7 @@ import { Back, PageHeader } from "../layout.tsx";
  * What Studio Palouse tells customers. Every sentence has to be true of the running product, so change these
  * pages in the same pull request as the thing they describe.
  */
-const UPDATED = "December 26, 2026";
+const UPDATED = "December 27, 2026";
 
 function Policy({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   return (
@@ -53,6 +53,11 @@ export function SecurityPolicy() {
           decided and when, and leaves out what people wrote.
         </li>
         <li>
+          If an admin turns on the Systems module, everyone in the organization can see its systems, people and teams:
+          descriptions, vendors, support contacts, job titles and email addresses. Admins can change them, and so can
+          the people named as owners of a system, for that system. Search finds only what you could already open.
+        </li>
+        <li>
           Admins and reviewers need two-step sign-in, and an admin can require it for everyone. People can put it off
           once, for up to {TWO_STEP_SKIP_DAYS} days, and can't change who has access until it's on.
         </li>
@@ -62,8 +67,9 @@ export function SecurityPolicy() {
         </li>
         <li>
           People can make API tokens for their scripts. A token works in one organization, can do no more than the
-          person who made it, and lasts a year at most. It can't approve anything, manage people or make more tokens. We
-          keep only a scrambled copy, so we can't show it again. Admins can see and remove everyone's.
+          person who made it, and lasts a year at most. One that can read apps can also read systems, people and teams.
+          It can't approve anything, manage people or make more tokens. We keep only a scrambled copy, so we can't show
+          it again. Admins can see and remove everyone's.
         </li>
         <li>Personal email addresses, like Gmail and Outlook, can't sign up or be invited.</li>
         <li>
@@ -82,7 +88,8 @@ export function SecurityPolicy() {
         </li>
         <li>
           Changes are recorded in an activity log that nobody can edit from Palouse. New entries hold an ID for each
-          person and not their name, which we look up when someone reads the log. Older entries hold names.
+          person and not their name, which we look up when someone reads the log. When someone changes a description, a
+          contact or a job title, the log says that it changed and not what it says. Older entries hold names.
         </li>
       </ul>
       <h2>Where it is</h2>

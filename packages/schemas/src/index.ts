@@ -72,9 +72,29 @@ export const systemKey = (value: string) =>
 const systemName = name.refine((v) => systemKey(v) !== "", "Use at least one letter or number");
 export const appSystemInput = z.strictObject({ name: systemName, classification: z.enum(CLASSIFICATIONS) });
 export type AppSystemInput = z.infer<typeof appSystemInput>;
-/** With combine, taking the name of another system merges the two. */
-export const updateSystemInput = z.strictObject({ name: systemName, combine: z.boolean().optional() });
-export type UpdateSystemInput = z.infer<typeof updateSystemInput>;
+/** The parts of Palouse that an admin turns on. Apps, findings, policies and requests for apps are always there. */
+export const MODULES = ["systems", "services", "vendors", "use_cases", "artifacts", "incidents", "ai"] as const;
+export type Module = (typeof MODULES)[number];
+/** The ones that are built. Only these are offered and can be turned on. */
+export const READY_MODULES: Partial<Record<Module, { label: string; about: string }>> = {
+  systems: {
+    label: "Systems",
+    about:
+      "Keep your list of systems here. For now this adds an overview, search, and pages for your people and teams. Owners, support contacts and status for each system come next.",
+  },
+};
+/** Every module builds on Systems, so with that off they're all off. What was chosen for them is kept. */
+export const moduleOn = (chosen: readonly Module[], module: Module) =>
+  chosen.includes("systems") && chosen.includes(module);
+const readyModule = z.enum(MODULES).refine((m) => m in READY_MODULES, "This isn't ready to turn on yet");
+
+export const SYSTEM_KINDS = ["system", "service"] as const;
+export const LIFECYCLES = ["evaluating", "pilot", "active", "sunsetting", "retired"] as const;
+export const CRITICALITIES = ["low", "medium", "high", "critical"] as const;
+export const SUPPORT_KINDS = ["email", "form"] as const;
+/** Each gives the same access, to that system only. */
+export const OWNER_KINDS = ["business", "technical", "admin", "champion"] as const;
+export type OwnerKind = (typeof OWNER_KINDS)[number];
 
 export const inspectRepoInput = z.strictObject({
   repo: z.string().trim().min(1, "Paste a link to the repo").max(500),
@@ -86,6 +106,47 @@ export const inspectRepoInput = z.strictObject({
     .optional(),
 });
 export type InspectRepoInput = z.infer<typeof inspectRepoInput>;
+
+/** Empty means that it isn't set. */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `Use ${max} characters or fewer`)
+    .nullable()
+    .transform((v) => v || null);
+/** What the Systems module keeps about a system, besides its name. */
+const systemDetails = z.strictObject({
+  kind: z.enum(SYSTEM_KINDS),
+  description: z.string().trim().max(2_000, "Use 2000 characters or fewer"),
+  category: optionalText(100),
+  vendorName: optionalText(120),
+  url: webUrl.nullable(),
+  statusPageUrl: webUrl.nullable(),
+  lifecycle: z.enum(LIFECYCLES),
+  criticality: z.enum(CRITICALITIES),
+  /** Whether people build flows, forms or bots on it. */
+  isPlatform: z.boolean(),
+  /** Where to get help: an address to write to, or a page with a form. */
+  support: z
+    .discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("email"), contact: email }),
+      z.strictObject({ kind: z.literal("form"), contact: webUrl }),
+    ])
+    .nullable(),
+  supportTeamId: z.uuid().nullable(),
+});
+export type SystemDetailsInput = z.infer<typeof systemDetails>;
+/** With combine, taking the name of another system merges the two. */
+export const updateSystemInput = systemDetails
+  .partial()
+  .extend({ name: systemName.optional(), combine: z.boolean().optional() })
+  .refine((v) => Object.keys(v).some((k) => k !== "combine"), "Nothing to change")
+  .refine(
+    (v) => !v.combine || (v.name !== undefined && Object.keys(v).length === 2),
+    "Combine them first, then change the details",
+  );
+export type UpdateSystemInput = z.infer<typeof updateSystemInput>;
 
 const appFields = z.strictObject({
   name,
@@ -161,15 +222,36 @@ export function likelyTier(systems: { classification: Classification }[]): RiskT
   return holds("internal", "confidential") ? "team" : "personal";
 }
 
-export const createPersonInput = z.strictObject({ name, email: email.nullable().optional() });
+const personFields = z.strictObject({
+  name,
+  email: email.nullable(),
+  title: optionalText(120),
+  teamId: z.uuid().nullable(),
+});
+export const createPersonInput = personFields.partial().required({ name: true });
 export type CreatePersonInput = z.infer<typeof createPersonInput>;
-export const createTeamInput = z.strictObject({ name });
+const NOTHING = "Nothing to change";
+export const updatePersonInput = personFields.partial().refine((v) => Object.keys(v).length > 0, NOTHING);
+export type UpdatePersonInput = z.infer<typeof updatePersonInput>;
+const teamFields = z.strictObject({ name, description: z.string().trim().max(2_000, "Use 2000 characters or fewer") });
+export const createTeamInput = teamFields.partial().required({ name: true });
 export type CreateTeamInput = z.infer<typeof createTeamInput>;
+export const updateTeamInput = teamFields.partial().refine((v) => Object.keys(v).length > 0, NOTHING);
+export type UpdateTeamInput = z.infer<typeof updateTeamInput>;
+
+export const SEARCH_MIN = 2;
+export const searchQuery = z.strictObject({ q: z.string().trim().max(100, "Use 100 characters or fewer").default("") });
 
 export const createInvitationInput = z.strictObject({ email, role: z.enum(ROLES) });
 export type CreateInvitationInput = z.infer<typeof createInvitationInput>;
 export const updateOrganizationInput = z
-  .strictObject({ name, requireTwoStep: z.boolean(), aiReview: z.boolean() })
+  .strictObject({
+    name,
+    requireTwoStep: z.boolean(),
+    aiReview: z.boolean(),
+    /** Only the ones to change. */
+    modules: z.partialRecord(readyModule, z.boolean()),
+  })
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Nothing to change");
 export type UpdateOrganizationInput = z.infer<typeof updateOrganizationInput>;
@@ -177,8 +259,9 @@ export type UpdateOrganizationInput = z.infer<typeof updateOrganizationInput>;
 export const onboardingInput = z.strictObject({
   requireTwoStep: z.boolean(),
   standards: z.array(z.string().max(60)).max(50),
+  modules: z.array(readyModule).max(MODULES.length).default([]),
 });
-export type OnboardingInput = z.infer<typeof onboardingInput>;
+export type OnboardingInput = z.input<typeof onboardingInput>;
 
 export const standardInput = z.strictObject({
   title: name,
@@ -193,6 +276,8 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   ...["sign-in", "sign-up", "forgot-password", "reset-password", "invite", "welcome", "two-step", "no-organization"],
   ...["apps", "findings", "scans", "policies", "systems", "members", "activity", "account", "organization"],
   ...["security", "ai-policy", "api", "assets", "healthz", "mcp", "oauth", "well-known"],
+  ...["requests", "services", "vendors", "use-cases", "artifacts", "incidents", "ai-tools", "people", "teams"],
+  ...["search", "import", "council", "more"],
   ...["admin", "billing", "design-systems", "docs", "help", "new", "releases", "settings", "status", "support"],
 ]);
 /** Typing the name shows that they mean this organization. */
@@ -517,7 +602,17 @@ export type Inspection = {
   existing: PersonRef | null;
 };
 export type System = PersonRef & {
+  /** Whether you can rename it. */
+  canRename: boolean;
+  /** Null when the Systems module is off. */
+  details: SystemDetails | null;
   apps: (PersonRef & { classification: Classification; riskTier: RiskTier; detected: boolean })[];
+};
+export type SystemDetails = Omit<SystemDetailsInput, "supportTeamId"> & {
+  supportTeam: PersonRef | null;
+  owners: (PersonRef & { kind: OwnerKind })[];
+  /** Admins, and people named as its owners. */
+  canEdit: boolean;
 };
 export type Connection = { id: string; account: string; settingsUrl: string; createdAt: string };
 export type Connections = { available: boolean; connections: Connection[] };
@@ -528,8 +623,33 @@ export type Repository = {
   private: boolean;
   archived: boolean;
 };
-export type Person = PersonRef & { email: string | null; hasLogin: boolean };
-export type Team = PersonRef;
+/** Only admins are told who has been invited. To everyone else that's "none". */
+export type PersonAccess = "member" | "invited" | "none";
+export type Person = PersonRef & {
+  email: string | null;
+  title: string | null;
+  team: PersonRef | null;
+  access: PersonAccess;
+};
+export type PersonDetail = Person & { systems: (PersonRef & { kind: OwnerKind })[]; apps: PersonRef[] };
+export type Team = PersonRef & { description: string; people: number; apps: number };
+export type TeamDetail = PersonRef & { description: string; people: Person[]; apps: PersonRef[] };
+/** What someone sees first when a module is on. */
+export type Overview = {
+  counts: { apps: number; findings: number; systems: number; people: number; teams: number };
+  /** Requests for an app that need this person's answer. */
+  waiting: PersonRef[];
+  appsWithoutOwner: { total: number; first: PersonRef[] };
+  /** Null for people who can't read the activity log. */
+  activity: AuditEvent[] | null;
+};
+export type SearchHit = {
+  type: "app" | "finding" | "request" | "system" | "person" | "team";
+  id: string;
+  name: string;
+  /** A line to tell it apart. */
+  detail: string;
+};
 export type Member = {
   id: string;
   name: string;
@@ -550,6 +670,8 @@ export type Organization = {
   requireTwoStep: boolean;
   /** Whether scans may send code to Anthropic for the AI review. */
   aiReview: boolean;
+  /** The ones an admin chose. Use moduleOn to ask whether one is on. */
+  modules: Module[];
   /** False until an admin has gone through the first choices. */
   onboarded: boolean;
 };

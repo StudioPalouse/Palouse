@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { addJob, addScheduled } from "@palouse/core";
 import { schema, type Tx, withScope } from "@palouse/db";
 import { eq, sql } from "drizzle-orm";
@@ -7,6 +8,8 @@ import { type Client, db, github, join, newOrganization, ownerDb, server, unique
 const idea = (name: string) => ({ name, purpose: "p", audience: "x", ownerId: null, systems: [], ticketUrl: null });
 let a: { id: string; call: Client };
 let b: { id: string; call: Client };
+/** Pages that only exist with a module on have to be on for both, or a 404 would prove nothing. */
+const useSystems = (call: Client) => call("PATCH", "/organization", { modules: { systems: true } });
 const ids: Record<string, string> = {};
 
 beforeAll(async () => {
@@ -14,6 +17,7 @@ beforeAll(async () => {
   const orgB = await newOrganization("B");
   a = { id: orgA.id, call: (await join(orgA.id, "admin")).call };
   b = { id: orgB.id, call: (await join(orgB.id, "admin")).call };
+  await Promise.all([useSystems(a.call), useSystems(b.call)]);
   ids.app = (await b.call("POST", "/apps", { name: "Secret B app", riskTier: "team" })).body.id;
   ids.system = (
     await b.call("PATCH", `/apps/${ids.app}`, { systems: [{ name: "Secret B system", classification: "internal" }] })
@@ -218,9 +222,51 @@ const cases: Record<string, () => Promise<void>> = {
     expect(theirs.status).toBe(403);
     expect((await b.call("GET", "/apps")).status).toBe(200);
   },
+  "GET /overview": async () => {
+    expect((await b.call("GET", "/overview")).body.counts).toMatchObject({ apps: 1, findings: 1, systems: 1 });
+    expect((await a.call("GET", "/overview")).body.counts).toMatchObject({ apps: 0, findings: 0, systems: 0 });
+    await seesNothing("/overview");
+  },
+  "GET /search": async () => {
+    const types = (await b.call("GET", "/search?q=secret")).body.map((h: { type: string }) => h.type);
+    expect(new Set(types)).toEqual(new Set(["app", "system", "person", "team", "request", "finding"]));
+    await seesNothing("/search?q=secret");
+  },
+  "GET /people/:id": async () => {
+    expect((await b.call("GET", `/people/${ids.person}`)).status).toBe(200);
+    expect((await a.call("GET", `/people/${ids.person}`)).status).toBe(404);
+  },
+  "PATCH /people/:id": async () => {
+    expect((await a.call("PATCH", `/people/${ids.person}`, { name: "Taken" })).status).toBe(404);
+    const ours = (await a.call("POST", "/people", { name: "Ours" })).body.id;
+    expect((await a.call("PATCH", `/people/${ours}`, { teamId: ids.team })).status).toBe(400);
+    expect((await a.call("POST", "/people", { name: "Ours too", teamId: ids.team })).status).toBe(400);
+  },
+  "DELETE /people/:id": async () => {
+    expect((await a.call("DELETE", `/people/${ids.person}`)).status).toBe(404);
+    expect((await b.call("GET", `/people/${ids.person}`)).body.name).toBe("Secret B person");
+  },
+  "GET /teams/:id": async () => {
+    expect((await b.call("GET", `/teams/${ids.team}`)).status).toBe(200);
+    expect((await a.call("GET", `/teams/${ids.team}`)).status).toBe(404);
+  },
+  "PATCH /teams/:id": async () =>
+    expect((await a.call("PATCH", `/teams/${ids.team}`, { name: "Taken" })).status).toBe(404),
+  "DELETE /teams/:id": async () => {
+    expect((await a.call("DELETE", `/teams/${ids.team}`)).status).toBe(404);
+    expect((await b.call("GET", `/teams/${ids.team}`)).body.name).toBe("Secret B team");
+  },
   "GET /systems": () => seesNothing("/systems"),
-  "PATCH /systems/:id": async () =>
-    expect((await a.call("PATCH", `/systems/${ids.system}`, { name: "Taken" })).status).toBe(404),
+  "PATCH /systems/:id": async () => {
+    expect((await a.call("PATCH", `/systems/${ids.system}`, { name: "Taken" })).status).toBe(404);
+    expect((await a.call("PATCH", `/systems/${ids.system}`, { criticality: "low" })).status).toBe(404);
+    const systems = [{ name: "Ours", classification: "internal" }];
+    const app = (await a.call("POST", "/apps", { name: "Ours", riskTier: "team", systems })).body;
+    const borrowed = await a.call("PATCH", `/systems/${app.systems[0].id}`, { supportTeamId: ids.team });
+    expect(borrowed.status).toBe(400);
+    await a.call("PATCH", `/apps/${app.id}`, { retired: true, systems: [] });
+    await ownerDb.delete(schema.system).where(eq(schema.system.id, app.systems[0].id));
+  },
   "POST /repo-inspections": async () => {
     // B's connection opens this private repository. A can't use it, or what B already read.
     const res = await a.call("POST", "/repo-inspections", { repo: "ridgeline/invoice-matcher" });
@@ -407,7 +453,27 @@ describe("the database enforces it without the app's help", () => {
     ).rejects.toThrow();
   });
 
+  it("shows people the modules of their own organizations before one is chosen, and no others", async () => {
+    const [who] = await ownerDb.select().from(schema.member).where(eq(schema.member.organizationId, a.id));
+    const rows = await withScope(db, { userId: who?.userId ?? "" }, (tx) =>
+      tx.select().from(schema.organizationSettings),
+    );
+    expect(rows).toEqual([{ organizationId: a.id, modules: ["systems"] }]);
+    expect(await db.select().from(schema.organizationSettings)).toEqual([]);
+  });
+
   it("refuses a reference to another tenant's row, even from the owner", async () => {
+    await expect(
+      ownerDb
+        .insert(schema.systemOwner)
+        .values({ organizationId: b.id, systemId: ids.system ?? "", personId: randomUUID(), kind: "business" }),
+    ).rejects.toThrow();
+    const [ours] = await ownerDb.select().from(schema.person).where(eq(schema.person.organizationId, a.id));
+    await expect(
+      ownerDb
+        .insert(schema.systemOwner)
+        .values({ organizationId: b.id, systemId: ids.system ?? "", personId: ours?.id ?? "", kind: "business" }),
+    ).rejects.toThrow();
     await expect(
       ownerDb
         .insert(schema.app)

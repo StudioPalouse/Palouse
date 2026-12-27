@@ -1,4 +1,4 @@
-import { type Member, ROLES, type Role } from "@palouse/schemas";
+import { type Invitation, type Member, ROLES, type Role } from "@palouse/schemas";
 import { Alert, SelectField, TextField } from "@palouse/ui";
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -6,7 +6,7 @@ import { api, queries, queryClient } from "../api.ts";
 import { formatDay, plural, ROLE_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
 
-const roleOptions = ROLES.map((r) => (
+export const roleOptions = ROLES.map((r) => (
   <option key={r} value={r}>
     {ROLE_LABEL[r]}
   </option>
@@ -189,6 +189,23 @@ function Requests() {
   );
 }
 
+/** What happened to an invitation, with the link when the email didn't go out. */
+export function Invited({ invitation, link }: { invitation: Invitation; link: string | null }) {
+  if (!link) return <p role="status">We emailed {invitation.email}.</p>;
+  return (
+    <div role="status" className="flex flex-col gap-2">
+      <p>The email didn't go out. Send {invitation.email} this link yourself. It works once.</p>
+      <input
+        className="input font-(family-name:--font-mono)"
+        aria-label="Invitation link"
+        readOnly
+        value={link}
+        onFocus={(e) => e.target.select()}
+      />
+    </div>
+  );
+}
+
 function Invite() {
   const { data: invitations = [] } = useQuery(queries.invitations);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["invitations"] });
@@ -221,19 +238,7 @@ function Invite() {
         </button>
       </form>
       {invite.error && <Alert>{invite.error.message}</Alert>}
-      {invite.data?.sent && <p role="status">We emailed {invite.data.invitation.email}.</p>}
-      {invite.data?.link && (
-        <div role="status" className="flex flex-col gap-2">
-          <p>The email didn't go out. Send {invite.data.invitation.email} this link yourself. It works once.</p>
-          <input
-            className="input font-(family-name:--font-mono)"
-            aria-label="Invitation link"
-            readOnly
-            value={invite.data.link}
-            onFocus={(e) => e.target.select()}
-          />
-        </div>
-      )}
+      {invite.data && <Invited {...invite.data} />}
       {invitations.some((i) => !i.requested) && (
         <ul aria-label="Waiting to join">
           {invitations

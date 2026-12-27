@@ -1,5 +1,12 @@
 import { schema, type Tx } from "@palouse/db";
-import { KEEP_DELETED_MONTHS, type OnboardingInput, type UpdateOrganizationInput } from "@palouse/schemas";
+import {
+  KEEP_DELETED_MONTHS,
+  MODULES,
+  type Module,
+  moduleOn,
+  type OnboardingInput,
+  type UpdateOrganizationInput,
+} from "@palouse/schemas";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
@@ -7,7 +14,7 @@ import { AppError, notFound } from "./errors.ts";
 import { claimAddress, slugify } from "./slug.ts";
 import { addStarters } from "./standards.ts";
 
-const { invitation, member, organization, scan, sourceConnection, user } = schema;
+const { invitation, member, organization, organizationSettings, scan, sourceConnection, user } = schema;
 
 async function lock(tx: Tx, ctx: Context) {
   const [org] = await tx
@@ -24,6 +31,35 @@ async function lock(tx: Tx, ctx: Context) {
   if (me?.role !== "admin") throw new AppError(403, "Only admins can do this");
   return org;
 }
+
+async function saveModules(tx: Tx, ctx: Context, modules: Module[]) {
+  await tx
+    .insert(organizationSettings)
+    .values({ organizationId: ctx.organizationId, modules })
+    .onConflictDoUpdate({ target: organizationSettings.organizationId, set: { modules } });
+}
+
+/** Turning one off only hides it, so the ones that build on Systems keep what was chosen for them. */
+async function changeModules(tx: Tx, ctx: Context, org: { id: string; name: string }, wanted: ModuleChanges) {
+  const [settings] = await tx
+    .select()
+    .from(organizationSettings)
+    .where(eq(organizationSettings.organizationId, ctx.organizationId));
+  const before = settings?.modules ?? [];
+  const after = MODULES.filter((m) => wanted[m] ?? before.includes(m));
+  if (MODULES.some((m) => wanted[m] && !moduleOn(after, m))) {
+    throw new AppError(409, "Turn on Systems first. The other parts build on it.");
+  }
+  if (after.length === before.length && after.every((m) => before.includes(m))) return;
+  await saveModules(tx, ctx, after);
+  await audit(tx, ctx, {
+    action: "organization.modules_changed",
+    entity: { type: "organization", id: org.id, name: org.name },
+    before: { modules: before },
+    after: { modules: after },
+  });
+}
+type ModuleChanges = NonNullable<UpdateOrganizationInput["modules"]>;
 
 export function updateOrganization(ctx: Context, input: UpdateOrganizationInput) {
   requireRole(ctx, "admin");
@@ -64,6 +100,7 @@ export function updateOrganization(ctx: Context, input: UpdateOrganizationInput)
         after: { aiReview },
       });
     }
+    if (input.modules) await changeModules(tx, ctx, { id: org.id, name }, input.modules);
   });
 }
 
@@ -73,7 +110,10 @@ export function finishOnboarding(ctx: Context, input: OnboardingInput) {
   return inTenant(ctx, async (tx) => {
     const org = await lock(tx, ctx);
     if (org.onboardedAt) throw new AppError(409, "This organization is already set up. Change it in its settings.");
-    const { requireTwoStep } = input;
+    const { requireTwoStep, modules = [] } = input;
+    if (modules.some((m) => !moduleOn(modules, m))) {
+      throw new AppError(409, "Turn on Systems first. The other parts build on it.");
+    }
     await tx
       .update(organization)
       .set({ requireTwoStep, onboardedAt: new Date() })
@@ -81,8 +121,9 @@ export function finishOnboarding(ctx: Context, input: OnboardingInput) {
     await audit(tx, ctx, {
       action: "organization.set_up",
       entity: { type: "organization", id: org.id, name: org.name },
-      after: { requireTwoStep },
+      after: { requireTwoStep, modules },
     });
+    await saveModules(tx, ctx, modules);
     await addStarters(tx, ctx, input.standards);
   });
 }

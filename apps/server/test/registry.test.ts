@@ -175,7 +175,7 @@ describe("members", () => {
     const token = new URL(link).hash.slice(1);
     await client()("POST", "/invitations/accept", { token, name: "Lena F", password: PASSWORD });
     const people = (await boss("GET", "/people")).body;
-    expect(people.filter((p: { email: string }) => p.email === email)).toEqual([{ ...person, hasLogin: true }]);
+    expect(people.filter((p: { email: string }) => p.email === email)).toEqual([{ ...person, access: "member" }]);
   });
 });
 

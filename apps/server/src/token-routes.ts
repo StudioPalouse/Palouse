@@ -13,7 +13,10 @@ const READ = [
   "GET /findings/:id",
   "GET /systems",
   "GET /people",
+  "GET /people/:id",
   "GET /teams",
+  "GET /teams/:id",
+  "GET /search",
 ];
 const WRITE = [...READ, "POST /apps", "PATCH /apps/:id", "POST /apps/:id/scans", "POST /repo-inspections"];
 
