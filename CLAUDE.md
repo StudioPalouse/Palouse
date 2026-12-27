@@ -1,10 +1,10 @@
 # Palouse
 
-Control plane for apps built with AI builders and low-code tools. Read [SPEC.md](SPEC.md) before changing architecture, and [docs/milestones.md](docs/milestones.md) for what is in scope now.
+Control plane for the apps a company builds with AI builders and low-code tools, and the systems it runs on. Read [SPEC.md](SPEC.md) before changing architecture, and [docs/milestones.md](docs/milestones.md) for what is in scope now.
 
 ## Status
 
-Milestone 1. The spec and designs are approved. No code in `/ee` until its license is approved.
+Milestone 1, and the modules described in SPEC.md section 2, one phase at a time. Keep [docs/port-checklist.md](docs/port-checklist.md) current in each of those pull requests. The spec and designs are approved. No code in `/ee` until its license is approved.
 
 ## Rules that must not break
 
@@ -20,7 +20,7 @@ Milestone 1. The spec and designs are approved. No code in `/ee` until its licen
 - **Code goes to an AI model only when an admin turned the AI review on.** Take known secrets out first. The model gets no tools, and `packages/review` checks what it says.
 - **Text from a repository is untrusted.** Show it as text, cap its size, and never store the value of a setting.
 - **The Security and AI policy pages must stay true.** If a change affects what they say, update `apps/web/src/pages/policies.tsx` in the same pull request.
-- **The systems list belongs to the customer's own tool.** Palouse keeps names and links to apps, not vendor or contract details.
+- **The systems list has one home, and the customer picks it.** Palouse can be that list, with vendor, owner and support details, when the Systems module is on. If an outside tool such as ServiceNow is the source, those details stay there and Palouse keeps names and links to apps.
 - Do not bundle `semgrep-rules` or `opengrep-rules`. Their license restricts commercial hosting. Write our own rules.
 - Fixture credentials are fake. Fixtures are never deployed.
 
