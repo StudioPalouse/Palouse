@@ -1,5 +1,5 @@
 import { schema } from "@palouse/db";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { type Client, join, newOrganization, ownerDb } from "./helpers.ts";
 
@@ -28,16 +28,10 @@ async function addSystem(name: string) {
 }
 const listed = async (who: { call: Client }, id: string) =>
   (await who.call("GET", "/systems")).body.find((s: { id: string }) => s.id === id);
-/** There's no page for naming owners yet. */
 async function makeOwner(who: Person, systemId: string, kind: "business" | "champion" = "business") {
-  const [person] = await ownerDb
-    .select()
-    .from(schema.person)
-    .where(and(eq(schema.person.organizationId, org.id), eq(schema.person.email, who.email)));
-  await ownerDb
-    .insert(schema.systemOwner)
-    .values({ organizationId: org.id, systemId, personId: person?.id ?? "", kind });
-  return person?.id ?? "";
+  const people = (await admin.call("GET", "/people")).body;
+  const personId = people.find((p: { email: string }) => p.email === who.email).id;
+  expect((await admin.call("POST", `/systems/${systemId}/owners`, { personId, kind })).status).toBe(201);
 }
 
 describe("modules", () => {
@@ -58,7 +52,7 @@ describe("modules", () => {
 
   it("can't be turned on before they're built", async () => {
     await turn(true);
-    for (const name of ["services", "vendors", "ai", "nonsense"]) {
+    for (const name of ["use_cases", "artifacts", "incidents", "ai", "nonsense"]) {
       expect((await admin.call("PATCH", "/organization", { modules: { [name]: true } })).status).toBe(400);
     }
   });
@@ -165,8 +159,11 @@ describe("a system's details", () => {
       before: { criticality: "medium", supportTeam: null },
       after: { criticality: "critical", supportTeam: "Finance", supportKind: "email" },
     });
-    expect([...event.after.changed].sort()).toEqual(["description", "supportContact", "vendorName"]);
-    expect(JSON.stringify(event)).not.toMatch(/555-0100|help@|Oracle/);
+    expect(event.after.vendor).toBe("Oracle");
+    expect([...event.after.changed].sort()).toEqual(["description", "supportContact"]);
+    // The vendor's name is looked up when someone reads the log. Only its id is stored.
+    const kept = await ownerDb.select().from(schema.auditEvent).where(eq(schema.auditEvent.organizationId, org.id));
+    expect(JSON.stringify(kept)).not.toMatch(/555-0100|help@|Oracle/);
     expect((await admin.call("PATCH", `/systems/${id}`, { support: null })).status).toBe(200);
     expect((await listed(admin, id)).details.support).toBeNull();
   });

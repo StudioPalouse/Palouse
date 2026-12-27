@@ -29,6 +29,14 @@ Build [context](packages/core/src/context.ts) from checked membership. Enforce a
 - Gate module-specific data even on direct requests. Disabling a module preserves its records. Preserve the base app-to-system links. Ownership applies only to the named system and ends on removal.
 - Keep `palouse_app` separate from migration credentials. The [staff portal](apps/server/src/admin.ts) uses separate accounts, two-step sign-in and `palouse_staff`. Check [column grants](packages/db/drizzle/0014_staff.sql) and later migrations. Staff may see operational status and limited failure details. Keep findings, code, app and repo names out of the portal.
 
+### Systems, owners and pictures
+
+- Ownership is checked again on every change, inside the transaction that makes it. An owner can name other owners and post updates that everyone reads, for that system only. Adding and deleting systems and managing vendors stay with admins. An admin who names a new vendor on a system adds it, and an owner can't.
+- Services are out of sight while their module is off, on lists, counts, search, people's pages and direct requests.
+- [Icons](packages/core/src/logos.ts) make the server open a website that a person named. Every such request goes through the [guarded client](packages/safe-fetch/src/index.ts): https on port 443, public addresses only, checked as each connection is made and again on each redirect, with limits on size and time. Icons come only from the starter catalog and from websites that the organization's systems and vendors already link to. Each organization has its own copy, so none can tell what another looked up.
+- Judge an image by its first bytes and never by what a browser or server calls it. Serve it with its own type, `nosniff` and a policy that lets it load, run and reach nothing. Uploads can't be SVG.
+- Image addresses name the organization in the query, because a page can't send a header with one. Only image routes read it, and membership is checked as it is for the header.
+
 ### GitHub to the worker and scanner
 
 Bind [GitHub state](apps/server/src/github-state.ts) to the initiating user and verify installation ownership. Use short-lived, read-only access to selected repositories. Recheck access when work runs. Keep credentials out of archives, redirects to other hosts, scanner processes and logs.
@@ -57,7 +65,7 @@ Commit governed writes and [audit events](packages/core/src/audit.ts) together. 
 
 Apply these requirements when the relevant paths are introduced. See [the port checklist](docs/port-checklist.md) for status.
 
-- Guard outbound URL, icon and webhook requests against internal destinations through DNS resolution and redirects. Validate uploaded media by content. Keep spreadsheet exports inert.
+- Guard outbound URL checks and webhooks against internal destinations through DNS resolution and redirects, with the guarded client that icons use. Keep spreadsheet exports inert.
 - Verify external account ownership and webhook authenticity and freshness. Ticket changes must never resolve a finding or approve a release.
 - Keep agent tools within user scope. Reserve approvals, waivers and policy publication for people. Enforce reviewer eligibility, conflicts and commit binding for decisions.
 

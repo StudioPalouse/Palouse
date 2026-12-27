@@ -1,10 +1,10 @@
-import type { OwnerKind, Person, PersonAccess, PersonDetail, PersonRef, Role, TeamDetail } from "@palouse/schemas";
+import type { Person, PersonAccess, PersonDetail, PersonRef, Role, TeamDetail } from "@palouse/schemas";
 import { Alert, Icon, RequiredNote, SelectField, TextArea, TextField } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useId, useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
-import { plural } from "../format.ts";
+import { KIND_PATH, OWNER_LABEL, plural } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { Invited, roleOptions } from "./people.tsx";
 
@@ -12,12 +12,6 @@ const ACCESS: Record<PersonAccess, string> = {
   member: "Can sign in",
   invited: "Invited, and hasn't joined yet",
   none: "Can't sign in",
-};
-const OWNER_KIND: Record<OwnerKind, string> = {
-  business: "Business owner",
-  technical: "Technical owner",
-  admin: "System admin",
-  champion: "Champion",
 };
 
 /** A list of records, each opening its own page. */
@@ -42,7 +36,7 @@ export function Row({ name, about, ...link }: LinkProps & { name: string; about?
 }
 
 /** A heading with a short list of links under it, or a line that says there's nothing. */
-function Linked({ title, empty, children }: { title: string; empty: string; children: ReactNode[] }) {
+export function Linked({ title, empty, children }: { title: string; empty: string; children: ReactNode[] }) {
   return (
     <section className="flex min-w-0 flex-col gap-2">
       <h2 className="px-1">{title}</h2>
@@ -61,7 +55,7 @@ const personRow = (p: Person, withTeam = true) => (
   />
 );
 
-function Listing<T extends { id: string }>({
+export function Listing<T extends { id: string }>({
   items,
   what,
   text,
@@ -124,7 +118,7 @@ export function People() {
 }
 
 /** Asks once more before deleting, and says what goes with it. */
-function DeleteRecord({
+export function DeleteRecord({
   name,
   about,
   remove,
@@ -133,16 +127,18 @@ function DeleteRecord({
   name: string;
   about: string;
   remove: () => Promise<unknown>;
-  to: "/people" | "/teams";
+  to: "/people" | "/teams" | "/systems" | "/services" | "/vendors";
 }) {
   const navigate = useNavigate();
   const [asking, setAsking] = useState(false);
   const run = useMutation({
     mutationFn: remove,
     onSuccess: async () => {
-      // Leave first, so the page doesn't read what's gone.
+      // The next page mustn't start from a list that still has it.
+      queryClient.removeQueries({ type: "inactive" });
       await navigate({ to });
-      await queryClient.invalidateQueries();
+      // Read again when it's next needed. Doing it now could make this page ask for what's gone as it closes.
+      await queryClient.invalidateQueries({ refetchType: "none" });
     },
   });
   return (
@@ -194,10 +190,10 @@ export function PersonPage() {
             {person.systems.map((s) => (
               <Row
                 key={`${s.id}${s.kind}`}
-                to="/systems"
-                search={{ q: s.name } as never}
+                to={KIND_PATH[s.systemKind]}
+                params={{ id: s.id }}
                 name={s.name}
-                about={OWNER_KIND[s.kind]}
+                about={OWNER_LABEL[s.kind]}
               />
             ))}
           </Linked>
@@ -287,7 +283,10 @@ function InvitePerson({ person }: { person: PersonDetail }) {
 }
 
 /** Saves, reads everything again, and opens the record. */
-function useSave<T extends { id: string }>(save: (form: FormData) => Promise<T>, open: (id: string) => LinkProps) {
+export function useSave<T extends { id: string }>(
+  save: (form: FormData) => Promise<T>,
+  open: (id: string) => LinkProps,
+) {
   const navigate = useNavigate();
   return useMutation({
     mutationFn: save,
@@ -297,9 +296,9 @@ function useSave<T extends { id: string }>(save: (form: FormData) => Promise<T>,
     },
   });
 }
-const textIn = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
+export const textIn = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
 
-function RecordForm({
+export function RecordForm({
   save,
   back,
   action,

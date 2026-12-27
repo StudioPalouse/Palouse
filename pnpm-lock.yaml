@@ -221,6 +221,9 @@ importers:
       '@palouse/review':
         specifier: workspace:*
         version: link:../../packages/review
+      '@palouse/safe-fetch':
+        specifier: workspace:*
+        version: link:../../packages/safe-fetch
       '@palouse/sarif':
         specifier: workspace:*
         version: link:../../packages/sarif
@@ -301,6 +304,9 @@ importers:
       '@palouse/ingest':
         specifier: workspace:*
         version: link:../ingest
+      '@palouse/safe-fetch':
+        specifier: workspace:*
+        version: link:../safe-fetch
       '@palouse/sarif':
         specifier: workspace:*
         version: link:../sarif
@@ -347,6 +353,8 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+  packages/safe-fetch: {}
 
   packages/sarif:
     dependencies:

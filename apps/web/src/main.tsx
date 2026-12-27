@@ -1,5 +1,5 @@
 import "./styles.css";
-import { mustSetUpTwoStep } from "@palouse/schemas";
+import { type Module, mustSetUpTwoStep } from "@palouse/schemas";
 import { Loading } from "@palouse/ui";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
@@ -34,8 +34,10 @@ import { EditRequest, NewRequest, RequestDetail } from "./pages/requests.tsx";
 import { Search } from "./pages/search.tsx";
 import { SignUp } from "./pages/sign-up.tsx";
 import { Standards } from "./pages/standards.tsx";
-import { Systems } from "./pages/systems.tsx";
+import { EditSystem, NewService, NewSystem, StarterSystems, SystemDetail } from "./pages/system.tsx";
+import { Services, Systems } from "./pages/systems.tsx";
 import { SetUpTwoStep } from "./pages/two-step.tsx";
+import { EditVendor, NewVendor, VendorDetail, Vendors } from "./pages/vendors.tsx";
 import { Welcome } from "./pages/welcome.tsx";
 
 const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound });
@@ -108,9 +110,9 @@ const page = <P extends string>(
 
 /** For pages that belong to a module. When it's off, they aren't there. */
 const inModule =
-  (needs: (params: { id: string }) => Needs[] = () => []) =>
+  (needs: (params: { id: string }) => Needs[] = () => [], module: Module = "systems") =>
   (params: { id: string }) => {
-    if (!modulesOn()) throw new ApiError(404, "Your organization doesn't use this part of Palouse.");
+    if (!modulesOn(module)) throw new ApiError(404, "Your organization doesn't use this part of Palouse.");
     return needs(params);
   };
 
@@ -182,6 +184,62 @@ const router = createRouter({
       page("/scans/$id", ScanDetail, ({ id }) => [queries.scan(id)]),
       page("/policies", Standards, () => [queries.standards]),
       page("/systems", Systems, () => [queries.systems]),
+      page(
+        "/systems/new",
+        NewSystem,
+        inModule(() => [queries.starterCatalog]),
+      ),
+      page(
+        "/systems/well-known",
+        StarterSystems,
+        inModule(() => [queries.starterCatalog]),
+      ),
+      page(
+        "/systems/$id",
+        SystemDetail,
+        inModule(({ id }) => [queries.system(id)]),
+      ),
+      page(
+        "/systems/$id/edit",
+        EditSystem,
+        inModule(({ id }) => [queries.system(id), queries.starterCatalog]),
+      ),
+      page(
+        "/services",
+        Services,
+        inModule(() => [queries.systems], "services"),
+      ),
+      page(
+        "/services/new",
+        NewService,
+        inModule(() => [queries.starterCatalog], "services"),
+      ),
+      page(
+        "/services/$id",
+        SystemDetail,
+        inModule(({ id }) => [queries.system(id)], "services"),
+      ),
+      page(
+        "/services/$id/edit",
+        EditSystem,
+        inModule(({ id }) => [queries.system(id), queries.starterCatalog], "services"),
+      ),
+      page(
+        "/vendors",
+        Vendors,
+        inModule(() => [queries.vendors], "vendors"),
+      ),
+      page("/vendors/new", NewVendor, inModule(undefined, "vendors")),
+      page(
+        "/vendors/$id",
+        VendorDetail,
+        inModule(({ id }) => [queries.vendor(id)], "vendors"),
+      ),
+      page(
+        "/vendors/$id/edit",
+        EditVendor,
+        inModule(({ id }) => [queries.vendor(id)], "vendors"),
+      ),
       page("/members", Members, () => [queries.members]),
       page("/activity", Activity),
       page("/account", Account),

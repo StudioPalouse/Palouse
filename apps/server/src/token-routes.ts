@@ -12,13 +12,27 @@ const READ = [
   "GET /findings",
   "GET /findings/:id",
   "GET /systems",
+  "GET /systems/:id",
+  "GET /systems/:id/updates",
+  "GET /systems/:id/logo",
+  "GET /starter-catalog",
+  "GET /vendors",
+  "GET /vendors/:id",
   "GET /people",
   "GET /people/:id",
   "GET /teams",
   "GET /teams/:id",
   "GET /search",
 ];
-const WRITE = [...READ, "POST /apps", "PATCH /apps/:id", "POST /apps/:id/scans", "POST /repo-inspections"];
+const WRITE = [
+  ...READ,
+  "POST /apps",
+  "PATCH /apps/:id",
+  "POST /apps/:id/scans",
+  "POST /repo-inspections",
+  "POST /systems",
+  "POST /systems/:id/updates",
+];
 
 /**
  * Every route that an API token can use. A route that isn't here is closed to them, so a new one stays closed

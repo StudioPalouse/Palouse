@@ -46,9 +46,21 @@ export const clientIpFrom = (config: Pick<typeof Config, "clientIpHeader">) => (
     ? c.req.header(config.clientIpHeader)
     : (c.env as Partial<HttpBindings> | undefined)?.incoming?.socket.remoteAddress;
 
+/** Routes that take more than the usual 256 KB. An uploaded logo grows by a third when it's written as text. */
+const LARGER: [method: string, path: RegExp, bytes: number][] = [
+  ["PUT", /^\/api\/v1\/systems\/[^/]+\/logo$/, 384 * 1024],
+];
+
 /** A server with its security headers and health check, and nothing else yet. */
 export function baseServer<E extends Env>(db: Db, config: Pick<typeof Config, "baseUrl">) {
   const app = new Hono<E>();
+  // Images come from people and other websites. Opened on its own, one can't load, run or reach anything.
+  app.use("/api/*", async (c, next) => {
+    await next();
+    if (!c.res.headers.get("content-type")?.startsWith("image/")) return;
+    c.header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    c.header("cache-control", "private, max-age=86400");
+  });
   app.use(
     secureHeaders({
       contentSecurityPolicy: {
@@ -72,7 +84,11 @@ export function baseServer<E extends Env>(db: Db, config: Pick<typeof Config, "b
     await db.execute(sql`select 1`);
     return c.json({ ok: true });
   });
-  app.use("/api/*", bodyLimit({ maxSize: 256 * 1024 }));
+  const usual = bodyLimit({ maxSize: 256 * 1024 });
+  const larger = LARGER.map(([method, path, maxSize]) => ({ method, path, limit: bodyLimit({ maxSize }) }));
+  app.use("/api/*", (c, next) =>
+    (larger.find((l) => l.method === c.req.method && l.path.test(c.req.path))?.limit ?? usual)(c, next),
+  );
   app.use("/api/*", async (c, next) => {
     await next();
     c.header("cache-control", "no-store");

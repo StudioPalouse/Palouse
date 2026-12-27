@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./starter-catalog": "./src/starter-catalog.ts"
+  },
   "dependencies": {
     "zod": "^4.6.7"
   }

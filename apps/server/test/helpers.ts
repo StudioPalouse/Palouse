@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { newInvitationToken } from "@palouse/core";
 import { createDb, schema } from "@palouse/db";
 import { createGitHub } from "@palouse/ingest";
+import type { SafeGet } from "@palouse/safe-fetch";
 import { needsTwoStep, type Role } from "@palouse/schemas";
 import { eq } from "drizzle-orm";
 import { createServer } from "../src/app.ts";
@@ -17,12 +18,15 @@ export const github = await startFakeGitHub();
 export const githubClient = createGitHub(github.config);
 /** Nothing runs scans unless a test says what should. All test files share one queue. */
 export const scans: { onScan: () => void } = { onScan: () => {} };
+/** What a website answers when Palouse looks for its icon. Nothing does unless a test says so. */
+export const sites: { get: SafeGet } = { get: () => Promise.reject(new Error("No website in this test")) };
 export const server = createServer({
   db,
   auth,
   config: { ...config, signUp: true, review: { apiKey: "not-real", model: "test-model", baseUrl: undefined } },
   github: githubClient,
   onScan: () => scans.onScan(),
+  readPublic: (...args) => sites.get(...args),
 });
 
 export const PASSWORD = "correct horse battery";

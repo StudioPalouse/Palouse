@@ -54,8 +54,9 @@ export function SecurityPolicy() {
         </li>
         <li>
           If an admin turns on the Systems module, everyone in the organization can see its systems, people and teams:
-          descriptions, vendors, support contacts, job titles and email addresses. Admins can change them, and so can
-          the people named as owners of a system, for that system. Search finds only what you could already open.
+          descriptions, support contacts, status updates, logos, job titles and email addresses. That includes each
+          vendor's contact person and notes, if the Vendors module is on. Admins can change them, and so can the people
+          named as owners of a system, for that system. Search finds only what you could already open.
         </li>
         <li>
           Admins and reviewers need two-step sign-in, and an admin can require it for everyone. People can put it off
@@ -67,9 +68,10 @@ export function SecurityPolicy() {
         </li>
         <li>
           People can make API tokens for their scripts. A token works in one organization, can do no more than the
-          person who made it, and lasts a year at most. One that can read apps can also read systems, people and teams.
-          It can't approve anything, manage people or make more tokens. We keep only a scrambled copy, so we can't show
-          it again. Admins can see and remove everyone's.
+          person who made it, and lasts a year at most. One that can read apps can also read systems, vendors and their
+          contacts, people and teams. One that can make changes can add a system or post a status update, if its person
+          can. It can't approve anything, manage people or make more tokens. We keep only a scrambled copy, so we can't
+          show it again. Admins can see and remove everyone's.
         </li>
         <li>Personal email addresses, like Gmail and Outlook, can't sign up or be invited.</li>
         <li>
@@ -89,7 +91,8 @@ export function SecurityPolicy() {
         <li>
           Changes are recorded in an activity log that nobody can edit from Palouse. New entries hold an ID for each
           person and not their name, which we look up when someone reads the log. When someone changes a description, a
-          contact or a job title, the log says that it changed and not what it says. Older entries hold names.
+          contact or a job title, or posts a status update, the log says so and leaves out what they wrote. Older
+          entries hold names.
         </li>
       </ul>
       <h2>Where it is</h2>
@@ -99,6 +102,11 @@ export function SecurityPolicy() {
         <li>
           If AI review is on, Anthropic gets the code of each app you scan, with known secrets taken out, and its
           findings.
+        </li>
+        <li>
+          With the Systems module on, our server fetches the icons of the websites that your systems and vendors link
+          to, and keeps a copy for your organization. Those websites see a request from Palouse. They don't see who you
+          are or which page you're on, and your browser never contacts them for an icon.
         </li>
         <li>We back up the database before each update.</li>
       </ul>

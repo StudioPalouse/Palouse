@@ -1,16 +1,21 @@
 import * as core from "@palouse/core";
 import type { Db } from "@palouse/db";
 import { detect, type GitHub, GitHubError, mainAuthor, parseRepo } from "@palouse/ingest";
+import type { SafeGet } from "@palouse/safe-fetch";
 import {
   acceptInvitationInput,
   answerRequestInput,
+  auditQuery,
   type Connections,
   createAppInput,
   createInvitationInput,
   createPersonInput,
   createRequestInput,
+  createSystemInput,
+  createSystemsInput,
   createTeamInput,
   createTokenInput,
+  createVendorInput,
   decideRequestInput,
   deleteOrganizationInput,
   findingsQuery,
@@ -25,6 +30,10 @@ import {
   readNotificationsInput,
   searchQuery,
   standardInput,
+  systemLogoInput,
+  systemOwnerInput,
+  systemUpdateInput,
+  systemUpdatesQuery,
   updateAppInput,
   updateMemberInput,
   updateOrganizationInput,
@@ -32,6 +41,7 @@ import {
   updateRequestInput,
   updateSystemInput,
   updateTeamInput,
+  updateVendorInput,
 } from "@palouse/schemas";
 import { Hono, type Context as HonoContext } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -63,6 +73,7 @@ type SignedIn = { user: User; sessionId: string; twoStep: boolean };
 /** With an API token there is a context from the start and nobody is signed in. */
 type Env = { Variables: { user: User; signedIn: SignedIn; ctx: core.Context } };
 
+const IMAGES = /^\/api\/v1\/(systems\/[^/]+\/logo|icons)$/;
 const TWO_STEP = { error: "Set up two-step sign-in first. You need it in this organization.", code: "two_step" };
 const TWO_STEP_FOR_THIS = { error: "Set up two-step sign-in before you change who can get in", code: "two_step" };
 
@@ -72,6 +83,8 @@ export function createServer(deps: {
   config: typeof Config;
   github: GitHub;
   webRoot?: string;
+  /** Reads public websites, for the icons of systems. Missing when that's turned off. */
+  readPublic?: SafeGet;
   /** Called when a scan is waiting. Missing when no scanner is set up. */
   onScan?: () => void;
 }) {
@@ -84,6 +97,10 @@ export function createServer(deps: {
 
   const api = new Hono<Env>();
   const allowed = atMost(300);
+  // A page of systems asks for a picture of each, so those have a limit of their own.
+  const allowedImages = atMost(1_000);
+  const isImage = (c: HonoContext) => c.req.method === "GET" && IMAGES.test(c.req.path);
+  const withinLimit = (c: HonoContext, who: string) => (isImage(c) ? allowedImages : allowed)(who);
   // Reading a large repo takes a good part of a small server's memory, so only one is read at a time.
   const reading = oneAtATime(5);
 
@@ -110,7 +127,7 @@ export function createServer(deps: {
       throw fail(401, "This token doesn't work. It may have expired or been removed. Make a new one in Palouse.");
     }
     const { ctx, org, twoStep } = found;
-    if (!ctx.token || !allowed(`token:${ctx.token.id}`)) throw new core.AppError(429, BUSY);
+    if (!ctx.token || !withinLimit(c, `token:${ctx.token.id}`)) throw new core.AppError(429, BUSY);
     if (!mayUse(ctx.token.scope, c.req.method, c.req.path.replace(/^\/api\/v1/, ""))) {
       throw fail(403, `A token with the scope "${ctx.token.scope}" can't do this`);
     }
@@ -186,7 +203,7 @@ export function createServer(deps: {
     if (!found) throw fail(401, "Sign in first");
     c.set("signedIn", found);
     c.set("user", found.user);
-    if (!allowed(found.user.id)) throw new core.AppError(429, BUSY);
+    if (!withinLimit(c, found.user.id)) throw new core.AppError(429, BUSY);
     await next();
   });
 
@@ -253,12 +270,13 @@ export function createServer(deps: {
     return back("connected");
   });
 
-  // Everything below belongs to one organization. The header only picks among the person's own memberships.
+  // Everything below belongs to one organization. The header only picks among the person's own memberships, and so
+  // does the address of an image, because a page can't send a header with one.
   api.use(async (c, next) => {
     if (c.get("ctx")) return next();
     const user = c.get("user");
     const mine = await core.listOrganizations(db, user.id);
-    const wanted = c.req.header("palouse-organization");
+    const wanted = c.req.header("palouse-organization") ?? (isImage(c) ? c.req.query("organization") : undefined);
     const org = wanted ? mine.find((o) => o.id === wanted) : mine[0];
     if (!org) throw fail(403, "You aren't a member of this organization");
     await checkTwoStep(org, c.get("signedIn"));
@@ -331,10 +349,70 @@ export function createServer(deps: {
     return c.body(null, 204);
   });
 
+  const readPublic = deps.readPublic ?? null;
+  /** An empty answer when there's none. The page shows the first letter then, and a 404 would look like a fault. */
+  const image = (c: HonoContext, found: core.Image | null) => {
+    if (found) return c.body(new Uint8Array(found.image), 200, { "content-type": found.contentType });
+    return c.body(null, 204);
+  };
   api.get("/systems", async (c) => c.json(await core.listSystems(c.get("ctx"))));
+  api.post("/systems", async (c) =>
+    c.json(await core.createSystem(c.get("ctx"), await body(c, createSystemInput)), 201),
+  );
+  api.post("/systems/bulk", async (c) => {
+    const { systems } = await body(c, createSystemsInput);
+    return c.json(await core.createSystems(c.get("ctx"), systems), 201);
+  });
+  api.get("/systems/:id", async (c) => c.json(await core.getSystem(c.get("ctx"), idParam(c))));
   api.patch("/systems/:id", async (c) =>
     c.json(await core.updateSystem(c.get("ctx"), idParam(c), await body(c, updateSystemInput))),
   );
+  api.delete("/systems/:id", async (c) => {
+    await core.deleteSystem(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+  api.post("/systems/:id/owners", async (c) =>
+    c.json(await core.addSystemOwner(c.get("ctx"), idParam(c), await body(c, systemOwnerInput)), 201),
+  );
+  api.delete("/systems/:id/owners/:ownerId", async (c) => {
+    await core.removeSystemOwner(c.get("ctx"), idParam(c), idParam(c, "ownerId"));
+    return c.body(null, 204);
+  });
+  api.get("/systems/:id/updates", async (c) => {
+    const { limit } = systemUpdatesQuery.parse(c.req.query());
+    return c.json(await core.listSystemUpdates(c.get("ctx"), idParam(c), limit));
+  });
+  api.post("/systems/:id/updates", async (c) =>
+    c.json(await core.postSystemUpdate(c.get("ctx"), idParam(c), await body(c, systemUpdateInput)), 201),
+  );
+  api.delete("/systems/:id/updates/:updateId", async (c) => {
+    await core.deleteSystemUpdate(c.get("ctx"), idParam(c), idParam(c, "updateId"));
+    return c.body(null, 204);
+  });
+  api.get("/systems/:id/logo", async (c) => image(c, await core.getSystemLogo(c.get("ctx"), idParam(c), readPublic)));
+  api.put("/systems/:id/logo", async (c) => {
+    await core.setSystemLogo(c.get("ctx"), idParam(c), (await body(c, systemLogoInput)).dataUrl);
+    return c.body(null, 204);
+  });
+  api.delete("/systems/:id/logo", async (c) => {
+    await core.deleteSystemLogo(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+  api.get("/icons", async (c) => image(c, await core.getIcon(c.get("ctx"), c.req.query("url") ?? "", readPublic)));
+  api.get("/starter-catalog", async (c) => c.json(await core.getStarterCatalog(c.get("ctx"))));
+
+  api.get("/vendors", async (c) => c.json(await core.listVendors(c.get("ctx"))));
+  api.post("/vendors", async (c) =>
+    c.json(await core.createVendor(c.get("ctx"), await body(c, createVendorInput)), 201),
+  );
+  api.get("/vendors/:id", async (c) => c.json(await core.getVendor(c.get("ctx"), idParam(c))));
+  api.patch("/vendors/:id", async (c) =>
+    c.json(await core.updateVendor(c.get("ctx"), idParam(c), await body(c, updateVendorInput))),
+  );
+  api.delete("/vendors/:id", async (c) => {
+    await core.deleteVendor(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
 
   // Reads a repository so the person doesn't have to describe it. Nothing is registered until they confirm.
   api.post("/repo-inspections", async (c) => {
@@ -514,9 +592,8 @@ export function createServer(deps: {
   });
 
   api.get("/audit", async (c) => {
-    const before = z.coerce.number().int().positive().optional().safeParse(c.req.query("before"));
-    if (!before.success) throw fail(400, "before must be a number");
-    return c.json(await core.listAudit(c.get("ctx"), before.data ? { before: before.data } : {}));
+    const { before, about } = auditQuery.parse(c.req.query());
+    return c.json(await core.listAudit(c.get("ctx"), { before, about }));
   });
   api.get("/audit/verify", async (c) => c.json(await core.verifyAudit(c.get("ctx"))));
 

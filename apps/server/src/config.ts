@@ -85,6 +85,8 @@ export const config = {
         baseUrl: env.PALOUSE_REVIEW_URL || undefined,
       }
     : null,
+  /** Whether to fetch the icons of the websites that systems link to. */
+  siteIcons: env.PALOUSE_SITE_ICONS !== "false",
   /** Stops after this long without visitors or scans. 0 keeps it running. */
   idleMinutes: Number(env.PALOUSE_STOP_WHEN_IDLE_MINUTES) || 0,
   ...mailConfig(env),

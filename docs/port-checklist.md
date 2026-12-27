@@ -34,7 +34,7 @@ Update this in every pull request that ports something: put the pull request's n
 | Count of requests waiting for you, in the navigation | Port | 5 | |
 | Turning features on and off | Port, as modules. Off to start with, where Patch's start on | 2 | #126 for Systems. Each of the others is offered when its phase ships |
 | Overview: counts, what needs attention | Port | 2 | #126 for what exists so far. Each phase adds its own part |
-| Overview: open problems | Port | 3a | |
+| Overview: open problems | Port | 3a | #129 |
 | Overview: open incidents, waiting for your review | Port | 4 | |
 | Search across records, with the keyboard | Port, and add apps, findings and requests | 2 | #126. Each phase adds its records |
 | First-run setup: choose, add systems, invite people | Port, joined to Palouse's setup | 2 (modules), 3b | |
@@ -44,26 +44,26 @@ Update this in every pull request that ports something: put the pull request's n
 
 | Feature | Decision | Phase | Done |
 |---|---|---|---|
-| Systems: list, filter, detail, add, edit, delete | Port onto Palouse's `system`. The fields and permissions come in phase 2, the screens in 3a | 2, 3a | #126 for the fields and permissions |
-| Kind, category, description, link, lifecycle, criticality, platform flag | Port | 2, 3a | |
-| Services, listed apart | Port | 3a | |
-| Owners: business, technical, admin, champion | Port | 2, 3a | |
-| Naming an owner who has no login | Port. Palouse already lets anyone add a person by name while filling in a form | 3a | |
+| Systems: list, filter, detail, add, edit, delete | Port onto Palouse's `system`. The fields and permissions come in phase 2, the screens in 3a | 2, 3a | #126 for the fields and permissions, #129 |
+| Kind, category, description, link, lifecycle, criticality, platform flag | Port | 2, 3a | #129 |
+| Services, listed apart | Port | 3a | #129 |
+| Owners: business, technical, admin, champion | Port | 2, 3a | #129 |
+| Naming an owner who has no login | Port. Palouse already lets anyone add a person by name while filling in a form | 3a | #129 |
 | An owner's access comes from the owners list | Port | 2 | #126 |
 | Someone who joins gets what their email address already owns | Have it, and the owners list builds on it | 2 | #126 |
-| People: job title, team, access (member, invited, none), what they own | Port | 2, 3a | |
+| People: job title, team, access (member, invited, none), what they own | Port | 2, 3a | #129 |
 | Inviting someone from their person page | Port, with Palouse's invitations | 2 | #126 |
 | Teams: description, people, use cases | Port | 2, 4 | |
-| Vendors: details, contact, status page, security page, their systems and incidents | Port. The incidents come in phase 4 | 3a, 4 | |
-| Matching vendor names, and "did you mean" for typos | Port | 3a | |
-| Only admins add vendors, except through an approved AI tool request | Port | 3a, 5 | |
-| Renaming a vendor updates its systems, deleting one keeps them | Port | 3a | |
-| Starter catalog, filling in details from it, adding many at once | Port | 3a | |
-| Support route, "Get help", naming the help desk from its link | Port | 3a | |
-| Status updates, current status, status page falling back to the vendor's | Port | 3a | |
-| Uploaded logos | Port | 3a | |
-| Site icons, fetched and kept for 30 days, failures for one | Port, with a copy for each organization | 3a | |
-| Guarded client for outside addresses | Port as `packages/safe-fetch`, and add Azure's metadata address | 3a | |
+| Vendors: details, contact, status page, security page, their systems and incidents | Port. The incidents come in phase 4 | 3a, 4 | #129 for what's in 3a |
+| Matching vendor names, and "did you mean" for typos | Port | 3a | #129 |
+| Only admins add vendors, except through an approved AI tool request | Port | 3a, 5 | #129 for what's in 3a |
+| Renaming a vendor updates its systems, deleting one keeps them | Port | 3a | #129 |
+| Starter catalog, filling in details from it, adding many at once | Port | 3a | #129 |
+| Support route, "Get help", naming the help desk from its link | Port | 3a | #129 |
+| Status updates, current status, status page falling back to the vendor's | Port | 3a | #129 |
+| Uploaded logos | Port | 3a | #129 |
+| Site icons, fetched and kept for 30 days, failures for one | Port, with a copy for each organization | 3a | #129 |
+| Guarded client for outside addresses | Port as `packages/safe-fetch`, and add Azure's metadata address | 3a | #129 |
 | Export to CSV, blank templates | Port | 3b | |
 | Import with preview, all or nothing, for systems, people and vendors | Port | 3b | |
 | Import and export of the AI inventory | Port | 5 | |
@@ -128,10 +128,10 @@ Update this in every pull request that ports something: put the pull request's n
 | `people`, `teams` | Port | `person`, `team`, more fields | 2 | #126 |
 | `org_settings` | Port | `organization_settings` | 2 | #126 |
 | `system_owners` | Port | `system_owner` | 2 | #126 |
-| `vendors` | Port | `vendor` | 3a | |
-| `system_updates` | Port | `system_update` | 3a | |
-| `system_logos` | Port | `system_logo` | 3a | |
-| `site_icons` | Port | `site_icon`, one set for each organization | 3a | |
+| `vendors` | Port | `vendor` | 3a | #129 |
+| `system_updates` | Port | `system_update` | 3a | #129 |
+| `system_logos` | Port | `system_logo` | 3a | #129 |
+| `site_icons` | Port | `site_icon`, one set for each organization | 3a | #129 |
 | `identity_connections` | Port | `identity_connection` | 3b | |
 | `use_cases` | Port | `use_case` | 4 | |
 | `use_case_systems`, `use_case_artifacts` | Port | `use_case_system`, `use_case_artifact`, with `organization_id` | 4 | |
@@ -162,16 +162,16 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `GET /people/:id`, `PUT /people/:id`, `DELETE /people/:id` | Port | Same | 2 | #126 |
 | `GET /teams`, `POST /teams` | Have it | Same, with the new fields | 2 | #126 |
 | `GET /teams/:id`, `PUT /teams/:id`, `DELETE /teams/:id` | Port | Same | 2 | #126 |
-| `GET /systems` | Have it | Same, with the new fields and filters | 2, 3a | |
-| `POST /systems`, `POST /systems/bulk` | Port | Same | 3a | |
-| `GET /systems/:id`, `DELETE /systems/:id` | Port | Same | 3a | |
-| `PUT /systems/:id`, `PUT /systems/:id/support` | Port | `PATCH /systems/:id`, which also renames and combines | 2, 3a | |
-| `POST /systems/:id/owners`, `DELETE /systems/:id/owners/:ownershipId` | Port | Same | 3a | |
-| `GET /systems/:id/updates`, `POST /systems/:id/updates`, `DELETE /systems/:id/updates/:updateId` | Port | Same | 3a | |
-| `GET /systems/:id/logo`, `PUT /systems/:id/logo`, `DELETE /systems/:id/logo` | Port | Same | 3a | |
-| `GET /icons` | Port | Same | 3a | |
-| `GET /catalog` | Port | `GET /starter-catalog` | 3a | |
-| `GET /vendors`, `POST /vendors`, `GET /vendors/:id`, `PUT /vendors/:id`, `DELETE /vendors/:id` | Port | Same | 3a | |
+| `GET /systems` | Have it | Same, with the new fields and filters | 2, 3a | #129 |
+| `POST /systems`, `POST /systems/bulk` | Port | Same | 3a | #129 |
+| `GET /systems/:id`, `DELETE /systems/:id` | Port | Same | 3a | #129 |
+| `PUT /systems/:id`, `PUT /systems/:id/support` | Port | `PATCH /systems/:id`, which also renames and combines | 2, 3a | #129 |
+| `POST /systems/:id/owners`, `DELETE /systems/:id/owners/:ownershipId` | Port | Same | 3a | #129 |
+| `GET /systems/:id/updates`, `POST /systems/:id/updates`, `DELETE /systems/:id/updates/:updateId` | Port | Same | 3a | #129 |
+| `GET /systems/:id/logo`, `PUT /systems/:id/logo`, `DELETE /systems/:id/logo` | Port | Same | 3a | #129 |
+| `GET /icons` | Port | Same | 3a | #129 |
+| `GET /catalog` | Port | `GET /starter-catalog` | 3a | #129 |
+| `GET /vendors`, `POST /vendors`, `GET /vendors/:id`, `PUT /vendors/:id`, `DELETE /vendors/:id` | Port | Same | 3a | #129 |
 | `GET /export/:file` | Port | `GET /export/:dataset` | 3b, 5 | |
 | `POST /import/:dataset` | Port | Same | 3b, 5 | |
 | `GET /integrations`, `POST /integrations/entra/connect`, `GET /integrations/:provider/apps`, `DELETE /integrations/:provider` | Port | Same, for `entra` | 3b | |
@@ -206,10 +206,10 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `/` | Port | The Overview | 2 | #126 for what exists so far |
 | `/people`, `/people/new`, `/people/$id`, `/people/$id/edit` | Port | Same | 2 | #126 |
 | `/teams`, `/teams/new`, `/teams/$id`, `/teams/$id/edit` | Port | Same | 2 | #126 |
-| `/systems`, `/systems/new`, `/systems/$id`, `/systems/$id/edit` | Port | Same | 3a | |
-| `/services`, `/services/new`, `/services/$id`, `/services/$id/edit` | Port | Same | 3a | |
-| `/vendors`, `/vendors/new`, `/vendors/$id`, `/vendors/$id/edit` | Port | Same | 3a | |
-| `/catalog` | Port | Part of adding systems | 3a | |
+| `/systems`, `/systems/new`, `/systems/$id`, `/systems/$id/edit` | Port | Same | 3a | #129 |
+| `/services`, `/services/new`, `/services/$id`, `/services/$id/edit` | Port | Same | 3a | #129 |
+| `/vendors`, `/vendors/new`, `/vendors/$id`, `/vendors/$id/edit` | Port | Same | 3a | #129 |
+| `/catalog` | Port | Part of adding systems | 3a | #129 |
 | `/setup` | Port | `/welcome` | 3b | |
 | `/import-export` | Port | `/import`. Patch's old address isn't kept | 3b | |
 | `/use-cases`, `/use-cases/new`, `/use-cases/$id`, `/use-cases/$id/edit` | Port | Same | 4 | |
@@ -244,7 +244,7 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `PATCH_BLOCKED_EMAIL_DOMAINS` | Drop | See Features | | |
 | `PATCH_AUTO_MIGRATE` | Drop | Palouse updates the database with a separate login, never from the server | | |
 | `PATCH_PLATFORM_ADMINS`, `PATCH_ADMIN_HOST` | Have it | The admin portal's own settings | | |
-| `PATCH_SITE_ICONS` | Port | `PALOUSE_SITE_ICONS` | 3a | |
+| `PATCH_SITE_ICONS` | Port | `PALOUSE_SITE_ICONS` | 3a | #129 |
 | `PATCH_ENTRA_CLIENT_ID`, `PATCH_ENTRA_CLIENT_SECRET` | Port | `PALOUSE_ENTRA_CLIENT_ID`, `PALOUSE_ENTRA_CLIENT_SECRET` | 3b | |
 
 ## Tests
@@ -253,14 +253,14 @@ Rewritten for Palouse's helpers in the phase that ports what they cover.
 
 | Patch test | Decision | Phase | Done |
 |---|---|---|---|
-| `core.test.ts` | Port. Tenant isolation goes in `isolation.test.ts` | 2, 3a, 4 | #126 for search, people and combining |
+| `core.test.ts` | Port. Tenant isolation goes in `isolation.test.ts` | 2, 3a, 4 | #126 for search, people and combining, #129 for what's in 3a |
 | `features.test.ts` | Port | 2 on | #126 for Systems, in `modules.test.ts` |
 | `people.test.ts` | Port | 2 | #126 |
 | `roles.test.ts` | Port | 2, 4 | #126 for owners and admins |
-| `catalog.test.ts` | Port | 3a, 3b | |
-| `services.test.ts` | Port | 3a, 4 | |
-| `support.test.ts` | Port | 3a | |
-| `site-icons.test.ts` | Port | 3a | |
+| `catalog.test.ts` | Port | 3a, 3b | #129 for what's in 3a |
+| `services.test.ts` | Port | 3a, 4 | #129 for what's in 3a |
+| `support.test.ts` | Port | 3a | #129 |
+| `site-icons.test.ts` | Port | 3a | #129 |
 | `csv.test.ts` | Port | 3b, 5 | |
 | `identity.test.ts` | Port | 3b | |
 | `security.test.ts` | Port the Entra part. Palouse tests the rest | 3b | |

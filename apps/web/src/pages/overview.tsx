@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { modulesOn, queries } from "../api.ts";
-import { plural } from "../format.ts";
+import { formatMoment, KIND_PATH, plural, SYSTEM_STATUS_LABEL } from "../format.ts";
 import { moreGroups, PageHeader, useMe } from "../layout.tsx";
 import { ActivityEntries } from "./activity.tsx";
 import { Apps } from "./apps.tsx";
@@ -14,20 +14,26 @@ export const Home = () => (modulesOn() ? <Overview /> : <Apps />);
 function Overview() {
   const { org } = useMe();
   const { data } = useSuspenseQuery(queries.overview);
-  const { counts, waiting, appsWithoutOwner, activity } = data;
-  const parts: [LinkProps["to"], string, number][] = [
+  const { counts, problems, waiting, appsWithoutOwner, systemsWithoutOwner, activity } = data;
+  const parts: [LinkProps["to"], string, number | null][] = [
     ["/apps", "Apps in use", counts.apps],
     ["/findings", "Open findings", counts.findings],
     ["/systems", "Systems", counts.systems],
+    ["/services", "Services", counts.services],
+    ["/vendors", "Vendors", counts.vendors],
     ["/people", "People", counts.people],
     ["/teams", "Teams", counts.teams],
   ];
-  const quiet = !waiting.length && !appsWithoutOwner.total;
+  const shown = parts.filter(([, , n]) => n !== null);
+  const quiet = !problems.length && !waiting.length && !appsWithoutOwner.total && !systemsWithoutOwner.total;
   return (
     <>
       <PageHeader title="Overview" sub={`What ${org.name} runs on, and what needs someone.`} />
-      <ul className="card grid grid-cols-2 overflow-hidden sm:grid-cols-5" aria-label="Counts">
-        {parts.map(([to, label, n]) => (
+      <ul
+        className="card grid grid-cols-2 overflow-hidden sm:grid-cols-[repeat(auto-fit,minmax(110px,1fr))]"
+        aria-label="Counts"
+      >
+        {shown.map(([to, label, n]) => (
           <li key={label}>
             <Link to={to} className="finding-row h-full flex-col items-start! gap-0!">
               <span className="text-[22px] leading-7 font-semibold tabular-nums">{n}</span>
@@ -37,6 +43,19 @@ function Overview() {
         ))}
       </ul>
       {quiet && <p className="card p-5">Nothing needs attention right now.</p>}
+      {problems.length > 0 && (
+        <LinkGroup title={`Not working as usual (${problems.length})`}>
+          {problems.map((s) => (
+            <Row
+              key={s.id}
+              to={KIND_PATH[s.kind]}
+              params={{ id: s.id }}
+              name={s.name}
+              about={`${SYSTEM_STATUS_LABEL[s.problem.status]} as of ${formatMoment(s.problem.createdAt)}`}
+            />
+          ))}
+        </LinkGroup>
+      )}
       {waiting.length > 0 && (
         <LinkGroup title={`Waiting for you (${waiting.length})`}>
           {waiting.map((r) => (
@@ -58,6 +77,16 @@ function Overview() {
           {appsWithoutOwner.total > appsWithoutOwner.first.length && (
             <Row to="/apps" name={`See all ${plural(counts.apps, "app")}`} />
           )}
+        </LinkGroup>
+      )}
+      {systemsWithoutOwner.total > 0 && (
+        <LinkGroup
+          title={`${counts.services === null ? "Systems" : "Systems and services"} with no owner (${systemsWithoutOwner.total})`}
+        >
+          {systemsWithoutOwner.first.map((s) => (
+            <Row key={s.id} to={KIND_PATH[s.kind]} params={{ id: s.id }} name={s.name} />
+          ))}
+          {systemsWithoutOwner.total > systemsWithoutOwner.first.length && <Row to="/systems" name="See all systems" />}
         </LinkGroup>
       )}
       {activity && activity.length > 0 && (

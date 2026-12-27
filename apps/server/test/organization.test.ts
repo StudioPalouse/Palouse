@@ -97,12 +97,18 @@ describe("deleting an organization", () => {
       systems,
     });
     const [app, system] = [made.body.id, made.body.systems[0].id];
-    await admin.call("PATCH", "/organization", { modules: { systems: true } });
+    await admin.call("PATCH", "/organization", { modules: { systems: true, services: true, vendors: true } });
     await admin.call("PATCH", `/people/${owner}`, { title: "Controller", teamId: team });
-    await admin.call("PATCH", `/systems/${system}`, { supportTeamId: team });
+    await admin.call("PATCH", `/systems/${system}`, { supportTeamId: team, vendorName: "Oracle" });
+    await admin.call("POST", `/systems/${system}/owners`, { personId: owner, kind: "business" });
+    await admin.call("POST", `/systems/${system}/updates`, { status: "outage", message: "Down" });
     await ownerDb
-      .insert(schema.systemOwner)
-      .values({ organizationId: gone.id, systemId: system, personId: owner, kind: "business" });
+      .insert(schema.systemLogo)
+      .values({ organizationId: gone.id, systemId: system, contentType: "image/png", image: Buffer.from("x") });
+    await ownerDb.insert(schema.siteIcon).values({ organizationId: gone.id, domain: "netsuite.com" });
+    for (const table of [schema.vendor, schema.systemOwner, schema.systemUpdate, schema.systemLogo, schema.siteIcon]) {
+      expect(await ownerDb.select().from(table).where(eq(table.organizationId, gone.id))).toHaveLength(1);
+    }
     const base = { organizationId: gone.id, appId: app };
     const [scan] = await ownerDb
       .insert(schema.scan)

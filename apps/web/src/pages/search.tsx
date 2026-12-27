@@ -11,18 +11,24 @@ import { LinkGroup, Row } from "./directory.tsx";
 const KINDS: [SearchHit["type"], string][] = [
   ["app", "Apps"],
   ["system", "Systems"],
+  ["service", "Services"],
+  ["vendor", "Vendors"],
   ["person", "People"],
   ["team", "Teams"],
   ["request", "Requests for apps"],
   ["finding", "Open findings"],
 ];
-function linkTo({ type, id, name }: SearchHit): LinkProps {
+function linkTo({ type, id }: SearchHit): LinkProps {
   const params = { id };
   switch (type) {
     case "app":
       return { to: "/apps/$id", params };
     case "system":
-      return { to: "/systems", search: { q: name } as never };
+      return { to: "/systems/$id", params };
+    case "service":
+      return { to: "/services/$id", params };
+    case "vendor":
+      return { to: "/vendors/$id", params };
     case "person":
       return { to: "/people/$id", params };
     case "team":

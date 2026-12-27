@@ -1,12 +1,13 @@
 import { schema } from "@palouse/db";
-import { SEARCH_MIN, type SearchHit, systemKey } from "@palouse/schemas";
+import { moduleOn, SEARCH_MIN, type SearchHit, systemKey } from "@palouse/schemas";
 import { and, asc, eq, ilike, isNull, or } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { type Context, inTenant, requireModule } from "./context.ts";
 import { visible as visibleRequests } from "./requests.ts";
 import { mostUrgent, ownerJoin, visibleTo } from "./scans.ts";
+import { shownSystems } from "./system-access.ts";
 
-const { app, appRequest, finding, person, system, team } = schema;
+const { app, appRequest, finding, person, system, team, vendor } = schema;
 /** Of each kind. */
 const LIMIT = 10;
 const DETAIL_MAX = 140;
@@ -27,11 +28,17 @@ export async function search(ctx: Context, q: string): Promise<SearchHit[]> {
       .orderBy(asc(app.name))
       .limit(LIMIT);
     const systems = await tx
-      .select({ id: system.id, name: system.name, vendor: system.vendorName, category: system.category })
+      .select({
+        type: system.kind,
+        id: system.id,
+        name: system.name,
+        vendor: system.vendorName,
+        category: system.category,
+      })
       .from(system)
       .where(
         and(
-          eq(system.organizationId, org),
+          shownSystems(ctx),
           or(
             has(system.name, system.vendorName, system.category, system.description),
             // "net suite" finds NetSuite.
@@ -41,6 +48,14 @@ export async function search(ctx: Context, q: string): Promise<SearchHit[]> {
       )
       .orderBy(asc(system.name))
       .limit(LIMIT);
+    const vendors = moduleOn(ctx.modules, "vendors")
+      ? await tx
+          .select({ id: vendor.id, name: vendor.name, detail: vendor.contactName })
+          .from(vendor)
+          .where(and(eq(vendor.organizationId, org), has(vendor.name, vendor.contactName, vendor.notes)))
+          .orderBy(asc(vendor.name))
+          .limit(LIMIT)
+      : [];
     const people = await tx
       .select({ id: person.id, name: person.name, title: person.title, email: person.email })
       .from(person)
@@ -80,11 +95,11 @@ export async function search(ctx: Context, q: string): Promise<SearchHit[]> {
       .limit(LIMIT);
     const hits: SearchHit[] = [
       ...apps.map((r) => ({ type: "app" as const, ...r })),
-      ...systems.map(({ vendor, category, ...r }) => ({
-        type: "system" as const,
+      ...systems.map(({ vendor: by, category, ...r }) => ({
         ...r,
-        detail: [vendor, category].filter(Boolean).join(", "),
+        detail: [by, category].filter(Boolean).join(", "),
       })),
+      ...vendors.map((r) => ({ type: "vendor" as const, ...r, detail: r.detail ?? "" })),
       ...people.map(({ title, email, ...r }) => ({ type: "person" as const, ...r, detail: title ?? email ?? "" })),
       ...teams.map((r) => ({ type: "team" as const, ...r })),
       ...requests.map((r) => ({ type: "request" as const, ...r })),
