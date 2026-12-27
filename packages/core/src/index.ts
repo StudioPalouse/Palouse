@@ -1,5 +1,13 @@
 export { createToken, deleteToken, listTokens, openToken } from "./api-tokens.ts";
 export * from "./apps.ts";
+export {
+  createArtifact,
+  deleteArtifact,
+  getArtifact,
+  listArtifacts,
+  reviewArtifact,
+  updateArtifact,
+} from "./artifacts.ts";
 export { listAudit, verifyAudit } from "./audit.ts";
 export type { Context } from "./context.ts";
 export {
@@ -20,6 +28,15 @@ export { getFixPrompt } from "./fix-prompt.ts";
 export { dismissGettingStarted, getGettingStarted } from "./getting-started.ts";
 export { connectEntra, disconnectEntra, findEntraApps, getIntegrations, matchApp } from "./identity.ts";
 export { importCsv } from "./import.ts";
+export {
+  createIncident,
+  deleteIncident,
+  getIncident,
+  listIncidents,
+  removeIncidentImpact,
+  setIncidentImpact,
+  updateIncident,
+} from "./incidents.ts";
 export { addJob, addScheduled, claimJob, failJob, finishJob, type Job, nextJobAt, releaseJob } from "./jobs.ts";
 export { deleteSystemLogo, getIcon, getSystemLogo, type Image, iconsIn, imageType, setSystemLogo } from "./logos.ts";
 export * from "./members.ts";
@@ -62,6 +79,7 @@ export {
 export * from "./staff.ts";
 export { createStandard, deleteStandard, listStandards, updateStandard } from "./standards.ts";
 export { getStarterCatalog } from "./starter-catalog.ts";
+export { listSubmissions, SUBMISSION_EMAIL, type SubmissionEmail, submissionEmail } from "./submissions.ts";
 export { deleteSystemUpdate, listSystemUpdates, postSystemUpdate } from "./system-status.ts";
 export {
   addSystemOwner,
@@ -73,5 +91,13 @@ export {
   removeSystemOwner,
   updateSystem,
 } from "./systems.ts";
+export {
+  createUseCase,
+  deleteUseCase,
+  getUseCase,
+  listUseCases,
+  reviewUseCase,
+  updateUseCase,
+} from "./use-cases.ts";
 export { createVendor, deleteVendor, getVendor, listVendors, updateVendor } from "./vendors.ts";
 export { isWorkEmail, WORK_EMAIL } from "./work-email.ts";

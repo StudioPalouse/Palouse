@@ -22,10 +22,12 @@ import { Account } from "./pages/account.tsx";
 import { Activity } from "./pages/activity.tsx";
 import { EditApp, NewAppByHand } from "./pages/app-form.tsx";
 import { AppDetail, Apps } from "./pages/apps.tsx";
+import { ArtifactDetail, Artifacts, EditArtifact, NewArtifact } from "./pages/artifacts.tsx";
 import { EditPerson, EditTeam, NewPerson, NewTeam, People, PersonPage, TeamPage, Teams } from "./pages/directory.tsx";
 import { AcceptInvitation, ForgotPassword, ResetPassword, SignIn } from "./pages/door.tsx";
 import { FindingDetail, Findings, ScanDetail } from "./pages/findings.tsx";
 import { ImportExport } from "./pages/import.tsx";
+import { EditIncident, IncidentDetail, Incidents, NewIncident } from "./pages/incidents.tsx";
 import { Organization } from "./pages/organization.tsx";
 import { Home, More } from "./pages/overview.tsx";
 import { Members } from "./pages/people.tsx";
@@ -38,6 +40,7 @@ import { Standards } from "./pages/standards.tsx";
 import { EditSystem, NewService, NewSystem, StarterSystems, SystemDetail } from "./pages/system.tsx";
 import { Services, Systems } from "./pages/systems.tsx";
 import { SetUpTwoStep } from "./pages/two-step.tsx";
+import { EditUseCase, NewUseCase, UseCaseDetail, UseCases } from "./pages/use-cases.tsx";
 import { EditVendor, NewVendor, VendorDetail, Vendors } from "./pages/vendors.tsx";
 import { Welcome } from "./pages/welcome.tsx";
 
@@ -246,6 +249,66 @@ const router = createRouter({
         "/vendors/$id/edit",
         EditVendor,
         inModule(({ id }) => [queries.vendor(id)], "vendors"),
+      ),
+      page(
+        "/use-cases",
+        UseCases,
+        inModule(() => [queries.useCases], "use_cases"),
+      ),
+      page(
+        "/use-cases/new",
+        NewUseCase,
+        inModule(() => [queries.systems, queries.teams], "use_cases"),
+      ),
+      page(
+        "/use-cases/$id",
+        UseCaseDetail,
+        inModule(({ id }) => [queries.useCase(id)], "use_cases"),
+      ),
+      page(
+        "/use-cases/$id/edit",
+        EditUseCase,
+        inModule(({ id }) => [queries.useCase(id), queries.systems, queries.teams], "use_cases"),
+      ),
+      page(
+        "/artifacts",
+        Artifacts,
+        inModule(() => [queries.artifacts], "artifacts"),
+      ),
+      page(
+        "/artifacts/new",
+        NewArtifact,
+        inModule(() => [queries.systems, queries.people], "artifacts"),
+      ),
+      page(
+        "/artifacts/$id",
+        ArtifactDetail,
+        inModule(({ id }) => [queries.artifact(id)], "artifacts"),
+      ),
+      page(
+        "/artifacts/$id/edit",
+        EditArtifact,
+        inModule(({ id }) => [queries.artifact(id), queries.systems, queries.people], "artifacts"),
+      ),
+      page(
+        "/incidents",
+        Incidents,
+        inModule(() => [queries.incidents], "incidents"),
+      ),
+      page(
+        "/incidents/new",
+        NewIncident,
+        inModule(() => [...(modulesOn("vendors") ? [queries.vendors] : [])], "incidents"),
+      ),
+      page(
+        "/incidents/$id",
+        IncidentDetail,
+        inModule(({ id }) => [queries.incident(id)], "incidents"),
+      ),
+      page(
+        "/incidents/$id/edit",
+        EditIncident,
+        inModule(({ id }) => [queries.incident(id), ...(modulesOn("vendors") ? [queries.vendors] : [])], "incidents"),
       ),
       page("/import", ImportExport, inModule()),
       page("/members", Members, () => [queries.members]),

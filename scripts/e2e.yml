@@ -23,6 +23,8 @@ services:
     ports: ["127.0.0.1:8090:8090", "127.0.0.1:8092:8092"]
     environment:
       PALOUSE_SIGN_UP: open
+      # Each run says which address it comes from, as the proxy does when hosted, so one can't use up the other's tries.
+      PALOUSE_CLIENT_IP_HEADER: x-test-address
       # The tests must not depend on other people's websites.
       PALOUSE_SITE_ICONS: "false"
       GITHUB_API_URL: http://localhost:8090

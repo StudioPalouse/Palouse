@@ -11,6 +11,7 @@ import {
   type UpdateAppInput,
 } from "@palouse/schemas";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
+import { linkArtifact } from "./artifacts.ts";
 import { audit, diff } from "./audit.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
@@ -162,7 +163,7 @@ const facts = (a: App) => ({
 
 export function createApp(ctx: Context, input: CreateAppInput): Promise<App> {
   return inTenant(ctx, async (tx) => {
-    const { systems = [], inspectionId, urlAuthorized, requestId, ...fields } = input;
+    const { systems = [], inspectionId, urlAuthorized, requestId, artifactId, ...fields } = input;
     await checkRefs(tx, ctx, fields);
     const taken = await tx
       .select({ slug: app.slug })
@@ -195,6 +196,7 @@ export function createApp(ctx: Context, input: CreateAppInput): Promise<App> {
       after: { ...facts(created.view), urlAuthorized: urlAuthorized ?? false },
     });
     await linkRequest(tx, ctx, row.id, input);
+    await linkArtifact(tx, ctx, row.id, artifactId);
     await tellOwner(tx, ctx, row.id, created.row.ownerId);
     const [linked] = requestId ? await load(tx, ctx, row.id) : [created];
     return (linked ?? created).view;

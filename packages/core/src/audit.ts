@@ -3,16 +3,22 @@ import { schema, type Tx } from "@palouse/db";
 import type { AuditCheck, AuditEvent } from "@palouse/schemas";
 import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { type Context, inTenant, requireRole } from "./context.ts";
+import { seenArtifacts, seenIncidents, seenUseCases } from "./submission-access.ts";
 
-const { auditEvent, invitation, organization, person, team, user, vendor } = schema;
+const { artifact, auditEvent, incident, invitation, organization, person, team, useCase, user, vendor } = schema;
 type Row = typeof auditEvent.$inferSelect;
 type Values = Record<string, unknown>;
 /**
- * Entries can't be changed, so a name or an address in one could never be taken out. For people they hold only an
- * id, and so they do for vendors, which are named by whoever adds them. The types keep it that way. Put ids in `before` and `after` too: see `ownerId` in listAudit.
+ * Entries can't be changed, so a name or an address in one could never be taken out. For people they hold only an id.
+ * So they do for vendors, use cases, artifacts and incidents, whose names are whatever someone typed. The types keep it
+ * that way. Put ids in `before` and `after` too: see `ownerId` in listAudit.
  */
 type Entity =
-  | { type: "user" | "person" | "invitation" | "vendor"; id: string; name?: never }
+  | {
+      type: "user" | "person" | "invitation" | "vendor" | "use_case" | "artifact" | "incident";
+      id: string;
+      name?: never;
+    }
   | {
       type: "app" | "connection" | "organization" | "request" | "standard" | "system" | "team" | "token";
       id: string;
@@ -23,6 +29,13 @@ type Actor = { id: string } | { id: null; name: string };
 const GONE = "Someone who left";
 const GONE_TEAM = "A team that was deleted";
 const GONE_VENDOR = "A vendor that was deleted";
+/** Deleted, declined, or part of a module that's off. */
+const GONE_RECORD: Record<string, string> = {
+  vendor: GONE_VENDOR,
+  use_case: "A use case that isn't shown now",
+  artifact: "An artifact that isn't shown now",
+  incident: "An incident that isn't shown now",
+};
 
 const FIRST = "0".repeat(64);
 
@@ -143,13 +156,16 @@ export async function listAudit(
   });
 }
 
-/** Looks up everyone the entries mention. Only people in this organization's own entries, so nobody else's. */
+/**
+ * Looks up everyone the entries mention. Only people in this organization's own entries, so nobody else's. What someone
+ * called a use case or an artifact is only there for people who can open it.
+ */
 async function namesFor(tx: Tx, ctx: Context, rows: Row[]) {
   const about = (type: string) => rows.filter((r) => r.entityType === type).map((r) => r.entityId);
   const inValues = (...keys: string[]) =>
     rows.flatMap((r) => keys.flatMap((k) => [r.before?.[k], r.after?.[k]])).filter((id) => typeof id === "string");
   const owners = inValues("ownerId");
-  const [users, people, teams, vendors, invitations, [org]] = await Promise.all([
+  const [users, people, teams, vendors, useCases, artifacts, incidents, invitations, [org]] = await Promise.all([
     tx
       .select({ id: user.id, name: user.name, email: user.email })
       .from(user)
@@ -172,13 +188,30 @@ async function namesFor(tx: Tx, ctx: Context, rows: Row[]) {
         ),
       ),
     tx
+      .select({ id: useCase.id, name: useCase.title })
+      .from(useCase)
+      .where(and(seenUseCases(ctx), inArray(useCase.id, about("use_case")))),
+    tx
+      .select({ id: artifact.id, name: artifact.name })
+      .from(artifact)
+      .where(and(seenArtifacts(tx, ctx), inArray(artifact.id, about("artifact")))),
+    tx
+      .select({ id: incident.id, name: incident.title })
+      .from(incident)
+      .where(and(seenIncidents(ctx), inArray(incident.id, about("incident")))),
+    tx
       .select({ id: invitation.id, name: invitation.email })
       .from(invitation)
       .where(and(eq(invitation.organizationId, ctx.organizationId), inArray(invitation.id, about("invitation")))),
     tx.select({ name: organization.name }).from(organization).where(eq(organization.id, ctx.organizationId)),
   ]);
   return {
-    names: new Map([...users, ...people, ...teams, ...vendors, ...invitations].map((r) => [r.id, r.name])),
+    names: new Map(
+      [...users, ...people, ...teams, ...vendors, ...useCases, ...artifacts, ...incidents, ...invitations].map((r) => [
+        r.id,
+        r.name,
+      ]),
+    ),
     emails: new Map(users.map((r) => [r.id, r.email])),
     organization: org?.name ?? "",
   };
@@ -206,9 +239,7 @@ function shown(row: Row, found: Awaited<ReturnType<typeof namesFor>>): AuditEven
     actorName: actorToken === null ? actor : `${actor} (token: ${actorToken})`,
     // Two people can share a name, so the address says which one it was.
     actorEmail: found.emails.get(actorUserId ?? "") ?? null,
-    entityName: asked
-      ? found.organization
-      : row.entityName || nameOf(row.entityId, row.entityType === "vendor" ? GONE_VENDOR : GONE),
+    entityName: asked ? found.organization : row.entityName || nameOf(row.entityId, GONE_RECORD[row.entityType]),
     before: withNames(row.before),
     after: withNames(row.after),
     at: row.at.toISOString(),

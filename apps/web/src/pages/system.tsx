@@ -18,22 +18,27 @@ import { Alert, RequiredNote, SelectField, TextArea, TextField } from "@palouse/
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
-import { ApiError, api, queries, queryClient } from "../api.ts";
+import { ApiError, api, modulesOn, queries, queryClient } from "../api.ts";
 import {
+  ARTIFACT_STATUS_LABEL,
+  ARTIFACT_TYPE_LABEL,
   CLASS_LABEL,
   CRITICALITY_LABEL,
   formatMoment,
+  IMPACT_LABEL,
   KIND_PATH,
   LIFECYCLE_LABEL,
   OWNER_LABEL,
   plural,
+  REVIEW_LABEL,
   SYSTEM_STATUS_LABEL,
   TIER_LABEL,
 } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { SiteIcon, SystemLogo } from "../logo.tsx";
 import { RecordActivity } from "./activity.tsx";
-import { DeleteRecord, Linked, Row, textIn } from "./directory.tsx";
+import { DeleteRecord, Linked, Row, textIn, useCaseRow } from "./directory.tsx";
+import { incidentRow } from "./incidents.tsx";
 import { Rename, SystemStatus } from "./systems.tsx";
 import { VendorField } from "./vendor-field.tsx";
 import { VendorContact } from "./vendors.tsx";
@@ -44,7 +49,7 @@ const LIST = {
 } as const;
 const BackTo = ({ kind }: { kind: SystemKind }) => <Back to={LIST[kind].to}>{LIST[kind].title}</Back>;
 
-const Card = ({ title, children }: { title: string; children: ReactNode }) => (
+export const Card = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="card flex flex-col items-start gap-3 p-5 *:max-w-full">
     <h2>{title}</h2>
     {children}
@@ -52,7 +57,7 @@ const Card = ({ title, children }: { title: string; children: ReactNode }) => (
 );
 
 /** Every change here can show up in lists, the overview and the log, so they're all read again. */
-const useChange = <T,>(change: (input: T) => Promise<unknown>, done?: () => void) =>
+export const useChange = <T,>(change: (input: T) => Promise<unknown>, done?: () => void) =>
   useMutation({
     mutationFn: change,
     onSuccess: async () => {
@@ -62,7 +67,7 @@ const useChange = <T,>(change: (input: T) => Promise<unknown>, done?: () => void
   });
 
 /** A form that's behind a button until someone wants it. */
-function Behind({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
+export function Behind({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   if (open) return children(() => setOpen(false));
   return (
@@ -72,7 +77,7 @@ function Behind({ label, children }: { label: string; children: (close: () => vo
   );
 }
 
-function SmallForm({
+export function SmallForm({
   save,
   action,
   onSubmit,
@@ -187,6 +192,39 @@ export function SystemDetail() {
               />
             ))}
           </Linked>
+          {system.useCases && (
+            <Linked
+              title="Use cases"
+              empty="Nobody has said what it's used for yet."
+              action={<AddTo to="/use-cases/new" system={id} label="Add use case" />}
+            >
+              {system.useCases.map(useCaseRow)}
+            </Linked>
+          )}
+          {system.artifacts && (details.isPlatform || system.artifacts.length > 0) && (
+            <Linked
+              title="Artifacts"
+              empty="No flows, forms, bots or reports are listed yet."
+              action={<AddTo to="/artifacts/new" system={id} label="Add artifact" />}
+            >
+              {system.artifacts.map((a) => (
+                <Row
+                  key={a.id}
+                  to="/artifacts/$id"
+                  params={{ id: a.id }}
+                  name={a.name}
+                  about={[ARTIFACT_TYPE_LABEL[a.type], ARTIFACT_STATUS_LABEL[a.status], REVIEW_LABEL[a.review]]
+                    .filter(Boolean)
+                    .join(", ")}
+                />
+              ))}
+            </Linked>
+          )}
+          {system.incidents && system.incidents.length > 0 && (
+            <Linked title="Security incidents" empty="">
+              {system.incidents.map((i) => incidentRow(i, IMPACT_LABEL[i.impact]))}
+            </Linked>
+          )}
           <Updates system={system} />
         </div>
         <aside className="flex min-w-0 flex-col gap-4">
@@ -205,7 +243,7 @@ export function SystemDetail() {
           {system.canDelete && (
             <DeleteRecord
               name={system.name}
-              about="Its owners, updates and support details go too. This can't be undone."
+              about={`Its owners, updates and support details go too.${modulesOn("use_cases") || modulesOn("incidents") ? " Use cases and incidents stay, without it." : ""} This can't be undone.`}
               remove={() => api.deleteSystem(id)}
               to={LIST[kind].to}
             />
@@ -217,7 +255,14 @@ export function SystemDetail() {
   );
 }
 
-const Out = ({ href }: { href: string }) => (
+/** Opens a form with this system already chosen. */
+const AddTo = ({ to, system, label }: { to: "/use-cases/new" | "/artifacts/new"; system: string; label: string }) => (
+  <Link to={to} search={{ system } as never} className="btn">
+    {label}
+  </Link>
+);
+
+export const Out = ({ href }: { href: string }) => (
   <a href={href} target="_blank" rel="noreferrer">
     {href.replace(/^https?:\/\/(www\.)?|\/$/g, "")}
   </a>

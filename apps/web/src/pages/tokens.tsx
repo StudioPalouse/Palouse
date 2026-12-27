@@ -8,8 +8,14 @@ import { formatDay } from "../format.ts";
 import { useMe } from "../layout.tsx";
 
 const SCOPES: Record<TokenScope, [label: string, about: string]> = {
-  read: ["Read", "Can see the apps, findings, policies, systems, people and teams you can see"],
-  write: ["Read and write", "Can also add and change apps, and start scans"],
+  read: [
+    "Read",
+    "Can see what you can in apps, findings, policies and the catalog, including vendor contacts and incidents",
+  ],
+  write: [
+    "Read and write",
+    "Can also add and change apps, start scans, and send in use cases and artifacts for review",
+  ],
   "build-context": ["Policies only", "Can read your policies, and no apps or findings"],
 };
 const LASTS = [30, 90, TOKEN_MAX_DAYS];

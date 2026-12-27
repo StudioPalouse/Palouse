@@ -97,6 +97,21 @@ export const READY_MODULES: Partial<Record<Module, { label: string; about: strin
     about:
       "Keep a page for each company behind your systems, with who to call there and where it posts outages. Needs Systems.",
   },
+  use_cases: {
+    label: "Use cases",
+    about:
+      "Keep a list of what your company uses its systems for. Anyone can add one, and a system's owner reviews it. Needs Systems.",
+  },
+  artifacts: {
+    label: "Artifacts",
+    about:
+      "Keep a list of the flows, forms, bots and reports that people build on your systems. Anyone can add one, and the system's owner reviews it. Needs Systems.",
+  },
+  incidents: {
+    label: "Security incidents",
+    about:
+      "Record security incidents at your vendors, which of your systems they affect and what the vendor said. Needs Systems.",
+  },
 };
 /** Every module builds on Systems, so with that off they're all off. What was chosen for them is kept. */
 export const moduleOn = (chosen: readonly Module[], module: Module) =>
@@ -138,6 +153,53 @@ export const SYSTEM_STATUS_LABEL: Record<SystemStatus, string> = {
   degraded: "Having problems",
   outage: "Down",
   maintenance: "Maintenance",
+};
+
+export const USE_CASE_STATUSES = ["idea", "active", "retired"] as const;
+/** What people build on a platform. An app isn't one of these, because Palouse has apps already. */
+export const ARTIFACT_TYPES = ["flow", "form", "workflow", "bot", "agent", "report", "integration", "other"] as const;
+export const ARTIFACT_STATUSES = ["draft", "active", "deprecated", "retired"] as const;
+/** Where something that someone sent in stands. A declined one is only there for whoever sent it. */
+export const REVIEW_STATUSES = ["pending", "approved", "declined"] as const;
+export const INCIDENT_STATUSES = ["investigating", "monitoring", "resolved"] as const;
+export const INCIDENT_IMPACTS = ["unknown", "not_affected", "affected", "mitigated"] as const;
+export type UseCaseStatus = (typeof USE_CASE_STATUSES)[number];
+export type ArtifactType = (typeof ARTIFACT_TYPES)[number];
+export type ArtifactStatus = (typeof ARTIFACT_STATUSES)[number];
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+export type IncidentStatus = (typeof INCIDENT_STATUSES)[number];
+export type IncidentImpactLevel = (typeof INCIDENT_IMPACTS)[number];
+export const USE_CASE_STATUS_LABEL: Record<UseCaseStatus, string> = {
+  idea: "Idea",
+  active: "Active",
+  retired: "Retired",
+};
+export const ARTIFACT_TYPE_LABEL: Record<ArtifactType, string> = {
+  flow: "Flow",
+  form: "Form",
+  workflow: "Workflow",
+  bot: "Bot",
+  agent: "Agent",
+  report: "Report",
+  integration: "Integration",
+  other: "Other",
+};
+export const ARTIFACT_STATUS_LABEL: Record<ArtifactStatus, string> = {
+  draft: "Draft",
+  active: "Active",
+  deprecated: "Being phased out",
+  retired: "Retired",
+};
+export const INCIDENT_STATUS_LABEL: Record<IncidentStatus, string> = {
+  investigating: "Investigating",
+  monitoring: "Monitoring",
+  resolved: "Resolved",
+};
+export const IMPACT_LABEL: Record<IncidentImpactLevel, string> = {
+  unknown: "Not checked yet",
+  not_affected: "Not affected",
+  affected: "Affected",
+  mitigated: "Fixed or contained",
 };
 
 export const inspectRepoInput = z.strictObject({
@@ -277,7 +339,11 @@ export const createAppInput = appFields
   .partial()
   .required({ name: true, riskTier: true })
   /** The accepted request that this app came from. */
-  .extend({ requestId: z.uuid().optional() })
+  .extend({
+    requestId: z.uuid().optional(),
+    /** The artifact that turned out to be an app. */
+    artifactId: z.uuid().optional(),
+  })
   .refine((v) => !v.deployedUrl || v.urlAuthorized, URL_NOT_AUTHORIZED);
 export type CreateAppInput = z.infer<typeof createAppInput>;
 
@@ -342,6 +408,77 @@ export const createTeamInput = teamFields.partial().required({ name: true });
 export type CreateTeamInput = z.infer<typeof createTeamInput>;
 export const updateTeamInput = teamFields.partial().refine((v) => Object.keys(v).length > 0, NOTHING);
 export type UpdateTeamInput = z.infer<typeof updateTeamInput>;
+
+const title = z
+  .string()
+  .trim()
+  .min(1, "Enter a title")
+  .max(200, "Use 200 characters or fewer")
+  .refine((v) => !HIDDEN.test(v), "Remove the hidden characters from the title");
+const long = z.string().trim().max(5_000, "Use 5,000 characters or fewer");
+const ids = (max: number) => z.array(z.uuid()).max(max, `Choose ${max} at most`);
+const useCaseFields = z.strictObject({
+  title,
+  description: long,
+  businessValue: long,
+  status: z.enum(USE_CASE_STATUSES),
+  teamId: z.uuid().nullable(),
+  systemIds: ids(50),
+  artifactIds: ids(100),
+});
+export const createUseCaseInput = useCaseFields.partial().required({ title: true });
+export type CreateUseCaseInput = z.infer<typeof createUseCaseInput>;
+export const updateUseCaseInput = useCaseFields.partial().refine((v) => Object.keys(v).length > 0, NOTHING);
+export type UpdateUseCaseInput = z.infer<typeof updateUseCaseInput>;
+
+const artifactFields = z.strictObject({
+  /** The system it's built on. */
+  systemId: z.uuid(),
+  name,
+  type: z.enum(ARTIFACT_TYPES),
+  description: long,
+  url: webUrl.nullable(),
+  /** What the system itself calls it. */
+  externalId: optionalText(200),
+  /** Only a label, such as "Production". */
+  environment: optionalText(50),
+  status: z.enum(ARTIFACT_STATUSES),
+  ownerId: z.uuid().nullable(),
+});
+export const createArtifactInput = artifactFields.partial().required({ systemId: true, name: true });
+export type CreateArtifactInput = z.infer<typeof createArtifactInput>;
+export const updateArtifactInput = artifactFields.partial().refine((v) => Object.keys(v).length > 0, NOTHING);
+export type UpdateArtifactInput = z.infer<typeof updateArtifactInput>;
+
+/** The version is the one they read, so nobody approves something that has changed since. */
+export const reviewInput = z.discriminatedUnion("decision", [
+  z.strictObject({ decision: z.literal("approve"), version }),
+  z.strictObject({ decision: z.literal("decline"), version, note: written(2_000, "Write a reason first") }),
+]);
+export type ReviewInput = z.infer<typeof reviewInput>;
+
+const incidentFields = z.strictObject({
+  title,
+  description: long,
+  severity: z.enum(CRITICALITIES),
+  status: z.enum(INCIDENT_STATUSES),
+  occurredOn: z.iso.date("Enter a date").nullable(),
+  vendorId: z.uuid().nullable(),
+  /** Where it was announced. */
+  sourceUrl: webUrl.nullable(),
+  /** Numbers to look it up by, such as CVE-2026-12345. */
+  references: optionalText(1_000),
+});
+export const createIncidentInput = incidentFields.partial().required({ title: true });
+export type CreateIncidentInput = z.infer<typeof createIncidentInput>;
+export const updateIncidentInput = incidentFields.partial().refine((v) => Object.keys(v).length > 0, NOTHING);
+export type UpdateIncidentInput = z.infer<typeof updateIncidentInput>;
+export const incidentImpactInput = z.strictObject({
+  impact: z.enum(INCIDENT_IMPACTS),
+  vendorResponse: long.default(""),
+  notes: long.default(""),
+});
+export type IncidentImpactInput = z.input<typeof incidentImpactInput>;
 
 export const SEARCH_MIN = 2;
 /** `about` keeps the entries about one record. */
@@ -675,9 +812,14 @@ export type Notification = {
     | "request_answered"
     | "request_asked"
     | "request_accepted"
-    | "request_declined";
+    | "request_declined"
+    | "submission_received"
+    | "submission_approved"
+    | "submission_declined";
   app: PersonRef | null;
   request: PersonRef | null;
+  useCase: PersonRef | null;
+  artifact: PersonRef | null;
   scanId: string | null;
   /** For a finished scan. */
   counts: ScanCounts | null;
@@ -747,7 +889,88 @@ export type SystemPage = Omit<System, "details"> & {
   /** Its own status page, or its vendor's. */
   statusPage: { url: string; vendors: boolean } | null;
   vendor: (PersonRef & Pick<Vendor, "website" | "contactName" | "contactEmail" | "contactPhone">) | null;
+  /** These three are null when their module is off. */
+  useCases: UseCaseRef[] | null;
+  artifacts: ArtifactRef[] | null;
+  incidents: (IncidentRef & { impact: IncidentImpactLevel; vendorResponse: string })[] | null;
   canDelete: boolean;
+};
+/** Something that anyone can send in, and that a system's owner or an admin reviews. */
+type Reviewed = {
+  review: ReviewStatus;
+  /** Why it was declined. */
+  reviewNote: string | null;
+  submittedBy: string;
+  isYours: boolean;
+  /** Changing and deleting go together. */
+  canEdit: boolean;
+  canReview: boolean;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+export type UseCaseRef = PersonRef & { status: UseCaseStatus; review: ReviewStatus };
+export type ArtifactRef = PersonRef & { type: ArtifactType; status: ArtifactStatus; review: ReviewStatus };
+export type IncidentRef = PersonRef & {
+  severity: Severity;
+  status: IncidentStatus;
+  occurredOn: string | null;
+};
+export type SystemRef = PersonRef & { kind: SystemKind };
+export type UseCase = Reviewed & {
+  id: string;
+  title: string;
+  description: string;
+  businessValue: string;
+  status: UseCaseStatus;
+  team: PersonRef | null;
+  systems: SystemRef[];
+  artifacts: ArtifactRef[];
+};
+export type Artifact = Reviewed & {
+  id: string;
+  name: string;
+  type: ArtifactType;
+  description: string;
+  url: string | null;
+  externalId: string | null;
+  environment: string | null;
+  status: ArtifactStatus;
+  system: SystemRef;
+  owner: PersonRef | null;
+  /** The app it was registered as. */
+  app: PersonRef | null;
+  useCases: UseCaseRef[];
+};
+/** Something that waits for this person's review. */
+export type Submission = PersonRef & { type: "use_case" | "artifact"; submittedBy: string; updatedAt: string };
+export type Incident = {
+  id: string;
+  title: string;
+  description: string;
+  severity: Severity;
+  status: IncidentStatus;
+  occurredOn: string | null;
+  vendor: PersonRef | null;
+  sourceUrl: string | null;
+  references: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  systems: number;
+  affected: number;
+  unknown: number;
+  canEdit: boolean;
+};
+export type IncidentPage = Incident & {
+  vendorPages: Pick<Vendor, "statusPageUrl" | "securityUrl"> | null;
+  impacts: {
+    system: SystemRef & { criticality: SystemDetails["criticality"] };
+    impact: IncidentImpactLevel;
+    vendorResponse: string;
+    notes: string;
+    updatedAt: string;
+    canEdit: boolean;
+  }[];
 };
 export type NewSystems = { created: PersonRef[]; skipped: string[] };
 export type Vendor = PersonRef & {
@@ -762,6 +985,8 @@ export type Vendor = PersonRef & {
 };
 export type VendorPage = Omit<Vendor, "systems"> & {
   systems: (PersonRef & { kind: SystemKind; lifecycle: SystemDetails["lifecycle"]; problem: SystemUpdate | null })[];
+  /** Null when that module is off. */
+  incidents: IncidentRef[] | null;
 };
 export type StarterCatalog = {
   categories: string[];
@@ -819,7 +1044,13 @@ export type PersonDetail = Person & {
   apps: PersonRef[];
 };
 export type Team = PersonRef & { description: string; people: number; apps: number };
-export type TeamDetail = PersonRef & { description: string; people: Person[]; apps: PersonRef[] };
+export type TeamDetail = PersonRef & {
+  description: string;
+  people: Person[];
+  apps: PersonRef[];
+  /** Null when that module is off. */
+  useCases: UseCaseRef[] | null;
+};
 /** What someone sees first when a module is on. */
 export type Overview = {
   counts: {
@@ -829,6 +1060,8 @@ export type Overview = {
     /** Null when that module is off. */
     services: number | null;
     vendors: number | null;
+    useCases: number | null;
+    artifacts: number | null;
     people: number;
     teams: number;
   };
@@ -836,13 +1069,28 @@ export type Overview = {
   problems: (PersonRef & { kind: SystemKind; problem: SystemUpdate })[];
   /** Requests for an app that need this person's answer. */
   waiting: PersonRef[];
+  /** Use cases and artifacts that this person can approve. */
+  submissions: Submission[];
+  /** Incidents that aren't resolved. Null when that module is off. */
+  incidents: IncidentRef[] | null;
   appsWithoutOwner: { total: number; first: PersonRef[] };
   systemsWithoutOwner: { total: number; first: (PersonRef & { kind: SystemKind })[] };
   /** Null for people who can't read the activity log. */
   activity: AuditEvent[] | null;
 };
 export type SearchHit = {
-  type: "app" | "finding" | "request" | "system" | "service" | "vendor" | "person" | "team";
+  type:
+    | "app"
+    | "finding"
+    | "request"
+    | "system"
+    | "service"
+    | "vendor"
+    | "use_case"
+    | "artifact"
+    | "incident"
+    | "person"
+    | "team";
   id: string;
   name: string;
   /** A line to tell it apart. */

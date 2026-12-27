@@ -18,7 +18,9 @@ const rawFor =
     server.request(`/api/v1${path}`, { headers: { cookie, ...headers } });
 /** Pages that only exist with a module on have to be on for both, or a 404 would prove nothing. */
 const useSystems = (call: Client) =>
-  call("PATCH", "/organization", { modules: { systems: true, services: true, vendors: true } });
+  call("PATCH", "/organization", {
+    modules: { systems: true, services: true, vendors: true, use_cases: true, artifacts: true, incidents: true },
+  });
 /** The smallest thing that passes for an image. */
 const PNG = `data:image/png;base64,${Buffer.from("\x89PNG\r\n\x1a\nSecret B", "latin1").toString("base64")}`;
 const ids: Record<string, string> = {};
@@ -115,6 +117,12 @@ beforeAll(async () => {
   ids.team = (await b.call("POST", "/teams", { name: "Secret B team" })).body.id;
   const naming = { personId: ids.person, kind: "business" };
   ids.owner = (await b.call("POST", `/systems/${ids.system}/owners`, naming)).body.id;
+  const flow = { systemId: ids.system, name: "Secret B flow" };
+  ids.artifact = (await b.call("POST", "/artifacts", flow)).body.id;
+  const use = { title: "Secret B use", systemIds: [ids.system], artifactIds: [ids.artifact], teamId: ids.team };
+  ids.useCase = (await b.call("POST", "/use-cases", use)).body.id;
+  const breach = { title: "Secret B breach", vendorId: ids.vendor };
+  ids.incident = (await b.call("POST", "/incidents", breach)).body.id;
   ids.member = (await b.call("GET", "/members")).body[0].id;
   ids.standard = (await b.call("POST", "/standards", { title: "Secret B policy", guidance: "Ask first." })).body.id;
   ids.request = (await b.call("POST", "/requests", idea("Secret B request"))).body.id;
@@ -251,18 +259,26 @@ const cases: Record<string, () => Promise<void>> = {
       findings: 1,
       systems: 1,
       vendors: 1,
+      useCases: 1,
+      artifacts: 1,
     });
     expect((await a.call("GET", "/overview")).body.counts).toMatchObject({
       apps: 0,
       findings: 0,
       systems: 0,
       vendors: 0,
+      useCases: 0,
+      artifacts: 0,
     });
     await seesNothing("/overview");
   },
   "GET /search": async () => {
     const types = (await b.call("GET", "/search?q=secret")).body.map((h: { type: string }) => h.type);
-    expect(new Set(types)).toEqual(new Set(["app", "system", "vendor", "person", "team", "request", "finding"]));
+    expect(new Set(types)).toEqual(
+      new Set(
+        ["app", "system", "vendor", "person", "team", "request", "finding"].concat("use_case", "artifact", "incident"),
+      ),
+    );
     await seesNothing("/search?q=secret");
   },
   "GET /people/:id": async () => {
@@ -405,6 +421,111 @@ const cases: Record<string, () => Promise<void>> = {
     expect(borrowed.status).toBe(400);
     await a.call("PATCH", `/apps/${app.id}`, { retired: true, systems: [] });
     await ownerDb.delete(schema.system).where(eq(schema.system.id, app.systems[0].id));
+  },
+  "GET /use-cases": async () => {
+    expect((await b.call("GET", "/use-cases")).body).toHaveLength(1);
+    await seesNothing("/use-cases");
+  },
+  "POST /use-cases": async () => {
+    await staysHome("/use-cases", { title: "Ours" });
+    for (const ref of [{ systemIds: [ids.system] }, { artifactIds: [ids.artifact] }, { teamId: ids.team }]) {
+      expect((await a.call("POST", "/use-cases", { title: "X", ...ref })).status).toBe(400);
+    }
+  },
+  "GET /use-cases/:id": async () => {
+    expect((await b.call("GET", `/use-cases/${ids.useCase}`)).body.systems).toHaveLength(1);
+    expect((await a.call("GET", `/use-cases/${ids.useCase}`)).status).toBe(404);
+  },
+  "PATCH /use-cases/:id": async () => {
+    expect((await a.call("PATCH", `/use-cases/${ids.useCase}`, { title: "Taken" })).status).toBe(404);
+    const ours = (await a.call("POST", "/use-cases", { title: "Ours to change" })).body.id;
+    for (const ref of [{ systemIds: [ids.system] }, { artifactIds: [ids.artifact] }, { teamId: ids.team }]) {
+      expect((await a.call("PATCH", `/use-cases/${ours}`, ref)).status).toBe(400);
+    }
+  },
+  "DELETE /use-cases/:id": async () => {
+    expect((await a.call("DELETE", `/use-cases/${ids.useCase}`)).status).toBe(404);
+    expect((await b.call("GET", `/use-cases/${ids.useCase}`)).body.title).toBe("Secret B use");
+  },
+  "POST /use-cases/:id/review": async () => {
+    const input = { decision: "approve", version: 1 };
+    expect((await a.call("POST", `/use-cases/${ids.useCase}/review`, input)).status).toBe(404);
+  },
+  "GET /artifacts": async () => {
+    expect((await b.call("GET", "/artifacts")).body).toHaveLength(1);
+    await seesNothing("/artifacts");
+  },
+  "POST /artifacts": async () => {
+    const ours = (await a.call("POST", "/systems", { name: "Our platform" })).body.id;
+    await staysHome("/artifacts", { systemId: ours, name: "Our flow" });
+    expect((await a.call("POST", "/artifacts", { systemId: ids.system, name: "X" })).status).toBe(400);
+    expect((await a.call("POST", "/artifacts", { systemId: ours, name: "X", ownerId: ids.person })).status).toBe(400);
+    const taken = await a.call("POST", "/apps", { name: "X", riskTier: "team", artifactId: ids.artifact });
+    expect(taken.status).toBe(400);
+  },
+  "GET /artifacts/:id": async () => {
+    expect((await b.call("GET", `/artifacts/${ids.artifact}`)).body.name).toBe("Secret B flow");
+    expect((await a.call("GET", `/artifacts/${ids.artifact}`)).status).toBe(404);
+  },
+  "PATCH /artifacts/:id": async () => {
+    expect((await a.call("PATCH", `/artifacts/${ids.artifact}`, { name: "Taken" })).status).toBe(404);
+    const ours = (await a.call("GET", "/artifacts")).body[0].id;
+    for (const ref of [{ systemId: ids.system }, { ownerId: ids.person }]) {
+      expect((await a.call("PATCH", `/artifacts/${ours}`, ref)).status).toBe(400);
+    }
+  },
+  "DELETE /artifacts/:id": async () => {
+    expect((await a.call("DELETE", `/artifacts/${ids.artifact}`)).status).toBe(404);
+    expect((await b.call("GET", `/artifacts/${ids.artifact}`)).body.name).toBe("Secret B flow");
+  },
+  "POST /artifacts/:id/review": async () => {
+    const input = { decision: "decline", version: 1, note: "x" };
+    expect((await a.call("POST", `/artifacts/${ids.artifact}/review`, input)).status).toBe(404);
+  },
+  "GET /submissions": async () => {
+    const { organizationId } = { organizationId: b.id };
+    const row = { organizationId, title: "Secret B idea", reviewStatus: "pending", submittedBy: "x" } as const;
+    const [made] = await ownerDb.insert(schema.useCase).values(row).returning();
+    expect((await b.call("GET", "/submissions")).body).toHaveLength(1);
+    await seesNothing("/submissions");
+    await ownerDb.delete(schema.useCase).where(eq(schema.useCase.id, made?.id ?? ""));
+  },
+  "GET /incidents": async () => {
+    expect((await b.call("GET", "/incidents")).body).toHaveLength(1);
+    await seesNothing("/incidents");
+  },
+  "POST /incidents": async () => {
+    await staysHome("/incidents", { title: "Ours" });
+    expect((await a.call("POST", "/incidents", { title: "X", vendorId: ids.vendor })).status).toBe(400);
+  },
+  "GET /incidents/:id": async () => {
+    expect((await b.call("GET", `/incidents/${ids.incident}`)).body.impacts).toHaveLength(1);
+    expect((await a.call("GET", `/incidents/${ids.incident}`)).status).toBe(404);
+  },
+  "PATCH /incidents/:id": async () => {
+    expect((await a.call("PATCH", `/incidents/${ids.incident}`, { title: "Taken" })).status).toBe(404);
+    const ours = (await a.call("GET", "/incidents")).body[0].id;
+    expect((await a.call("PATCH", `/incidents/${ours}`, { vendorId: ids.vendor })).status).toBe(400);
+  },
+  "DELETE /incidents/:id": async () => {
+    expect((await a.call("DELETE", `/incidents/${ids.incident}`)).status).toBe(404);
+    expect((await b.call("GET", "/incidents")).body).toHaveLength(1);
+  },
+  "PUT /incidents/:id/impacts/:systemId": async () => {
+    const [incident, system] = [
+      (await a.call("GET", "/incidents")).body[0].id,
+      (await a.call("POST", "/systems", { name: "Our other platform" })).body.id,
+    ];
+    const set = (i: string | undefined, s: string | undefined) =>
+      a.call("PUT", `/incidents/${i}/impacts/${s}`, { impact: "affected" });
+    expect((await set(incident, system)).status).toBe(200);
+    expect((await set(ids.incident, system)).status).toBe(404);
+    expect((await set(incident, ids.system)).status).toBe(404);
+    expect((await b.call("GET", `/incidents/${ids.incident}`)).body.impacts).toMatchObject([{ impact: "unknown" }]);
+  },
+  "DELETE /incidents/:id/impacts/:systemId": async () => {
+    expect((await a.call("DELETE", `/incidents/${ids.incident}/impacts/${ids.system}`)).status).toBe(404);
+    expect((await b.call("GET", `/incidents/${ids.incident}`)).body.impacts).toHaveLength(1);
   },
   "POST /repo-inspections": async () => {
     // B's connection opens this private repository. A can't use it, or what B already read.
@@ -667,7 +788,10 @@ describe("the database enforces it without the app's help", () => {
     const rows = await withScope(db, { userId: who?.userId ?? "" }, (tx) =>
       tx.select().from(schema.organizationSettings),
     );
-    const theirs = { organizationId: a.id, modules: ["systems", "services", "vendors"] };
+    const theirs = {
+      organizationId: a.id,
+      modules: ["systems", "services", "vendors", "use_cases", "artifacts", "incidents"],
+    };
     expect(rows).toEqual([{ ...theirs, checklistDismissedAt: expect.any(Date) }]);
     expect(await db.select().from(schema.organizationSettings)).toEqual([]);
   });
@@ -680,6 +804,23 @@ describe("the database enforces it without the app's help", () => {
     await expect(ownerDb.insert(schema.systemLogo).values(logo)).rejects.toThrow();
     const borrowed = { organizationId: a.id, name: "x", nameKey: "x", vendorId: ids.vendor ?? "" };
     await expect(ownerDb.insert(schema.system).values(borrowed)).rejects.toThrow();
+  });
+
+  it("refuses a link from a use case, artifact or incident to another tenant's row, even from the owner", async () => {
+    const [mine] = await ownerDb.select().from(schema.useCase).where(eq(schema.useCase.organizationId, a.id));
+    const link = { organizationId: a.id, useCaseId: mine?.id ?? "" };
+    await expect(
+      ownerDb.insert(schema.useCaseSystem).values({ ...link, systemId: ids.system ?? "" }),
+    ).rejects.toThrow();
+    await expect(
+      ownerDb.insert(schema.useCaseArtifact).values({ ...link, artifactId: ids.artifact ?? "" }),
+    ).rejects.toThrow();
+    const [incident] = await ownerDb.select().from(schema.incident).where(eq(schema.incident.organizationId, a.id));
+    const impact = { organizationId: a.id, incidentId: incident?.id ?? "", systemId: ids.system ?? "" };
+    await expect(ownerDb.insert(schema.incidentImpact).values(impact)).rejects.toThrow();
+    for (const table of [schema.useCase, schema.artifact, schema.incident, schema.incidentImpact]) {
+      expect(await db.select().from(table)).toEqual([]);
+    }
   });
 
   it("shows the app no vendor, update, logo or icon without its organization", async () => {

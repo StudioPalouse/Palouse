@@ -1,3 +1,4 @@
+import type { SubmissionEmail } from "@palouse/core";
 import tokens from "../../../design/tokens.json" with { type: "json" };
 
 export type Mail = { to: string; subject: string; text: string; html: string };
@@ -84,6 +85,29 @@ export const joinRequestEmail = (opts: {
     outro: "If you don't know this person, open the members page and turn them down.",
   });
 
+/** Says what to open and nothing about it. What people wrote stays in Palouse. */
+export function submissionMail({ to, type, what, organization, url }: Omit<SubmissionEmail, "path"> & { url: string }) {
+  const a = what === "artifact" ? "An artifact" : "A use case";
+  const { subject, intro, action } = {
+    submission_received: {
+      subject: `${a} is waiting for your review`,
+      intro: `${a} was sent in for review at ${organization}. You can approve it or decline it.`,
+      action: `Review the ${what}`,
+    },
+    submission_approved: {
+      subject: `Your ${what} was approved`,
+      intro: `The ${what} you sent in at ${organization} was approved, so it's on the list now.`,
+      action: `Open the ${what}`,
+    },
+    submission_declined: {
+      subject: `Your ${what} was declined`,
+      intro: `The ${what} you sent in at ${organization} was declined. Open it to see why. You can change it and send it again.`,
+      action: `Open the ${what}`,
+    },
+  }[type];
+  return actionEmail({ to, subject, intro, action, url });
+}
+
 export const twoStepOffEmail = (opts: { to: string; by?: string; baseUrl: string }) =>
   actionEmail({
     to: opts.to,
@@ -136,8 +160,11 @@ export const invitationUrl = (baseUrl: string, token: string) => `${baseUrl}/inv
 
 export const signUpUrl = (baseUrl: string, token: string) => `${baseUrl}/sign-up#${token}`;
 
-/** Sends through Resend. Errors never include the message, its links or what Resend answered. */
-export async function sendMail(mail: Mail, config: MailConfig): Promise<{ sent: boolean }> {
+/**
+ * Sends through Resend. Errors never include the message, its links or what Resend answered. With a key, sending the
+ * same message again within a day does nothing.
+ */
+export async function sendMail(mail: Mail, config: MailConfig, key?: string): Promise<{ sent: boolean }> {
   if (!config.resendApiKey) {
     const reason = "[mail] Not sent, because RESEND_API_KEY isn't set.";
     console.log(config.printEmails ? `${reason} To: ${mail.to}\n${mail.subject}\n${mail.text}` : reason);
@@ -145,7 +172,11 @@ export async function sendMail(mail: Mail, config: MailConfig): Promise<{ sent: 
   }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
-    headers: { authorization: `Bearer ${config.resendApiKey}`, "content-type": "application/json" },
+    headers: {
+      authorization: `Bearer ${config.resendApiKey}`,
+      "content-type": "application/json",
+      ...(key ? { "idempotency-key": key } : {}),
+    },
     body: JSON.stringify({
       from: config.mailFrom,
       to: [mail.to],

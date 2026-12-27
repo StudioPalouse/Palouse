@@ -7,6 +7,7 @@ import { KIND_PATH, LIFECYCLE_LABEL, plural, SYSTEM_STATUS_LABEL } from "../form
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { RecordActivity } from "./activity.tsx";
 import { DeleteRecord, Linked, Listing, RecordForm, Row, textIn, useSave } from "./directory.tsx";
+import { incidentRow } from "./incidents.tsx";
 
 export function Vendors() {
   const { org } = useMe();
@@ -100,6 +101,11 @@ export function VendorDetail() {
               />
             ))}
           </Linked>
+          {vendor.incidents && (
+            <Linked title="Security incidents" empty="No incident names this vendor.">
+              {vendor.incidents.map((i) => incidentRow(i))}
+            </Linked>
+          )}
           {vendor.notes && (
             <section className="card flex flex-col gap-2 p-5">
               <h2>Notes</h2>
@@ -126,7 +132,7 @@ export function VendorDetail() {
           {admin && (
             <DeleteRecord
               name={vendor.name}
-              about="Its systems stay, without a vendor. This can't be undone."
+              about="Its systems and incidents stay, without a vendor. This can't be undone."
               remove={() => api.deleteVendor(id)}
               to="/vendors"
             />

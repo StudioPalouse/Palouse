@@ -52,7 +52,7 @@ describe("modules", () => {
 
   it("can't be turned on before they're built", async () => {
     await turn(true);
-    for (const name of ["use_cases", "artifacts", "incidents", "ai", "nonsense"]) {
+    for (const name of ["ai", "nonsense"]) {
       expect((await admin.call("PATCH", "/organization", { modules: { [name]: true } })).status).toBe(400);
     }
   });
@@ -83,6 +83,26 @@ describe("modules", () => {
       ["PATCH", `/teams/${team}`, { name: "X" }],
       ["DELETE", `/teams/${team}`],
       ["PATCH", `/systems/${id}`, { category: "X" }],
+      ["GET", "/use-cases"],
+      ["POST", "/use-cases", { title: "X" }],
+      ["GET", `/use-cases/${id}`],
+      ["PATCH", `/use-cases/${id}`, { title: "X" }],
+      ["DELETE", `/use-cases/${id}`],
+      ["POST", `/use-cases/${id}/review`, { decision: "approve", version: 1 }],
+      ["GET", "/artifacts"],
+      ["POST", "/artifacts", { systemId: id, name: "X" }],
+      ["GET", `/artifacts/${id}`],
+      ["PATCH", `/artifacts/${id}`, { name: "X" }],
+      ["DELETE", `/artifacts/${id}`],
+      ["POST", `/artifacts/${id}/review`, { decision: "approve", version: 1 }],
+      ["GET", "/submissions"],
+      ["GET", "/incidents"],
+      ["POST", "/incidents", { title: "X" }],
+      ["GET", `/incidents/${id}`],
+      ["PATCH", `/incidents/${id}`, { title: "X" }],
+      ["DELETE", `/incidents/${id}`],
+      ["PUT", `/incidents/${id}/impacts/${id}`, { impact: "affected" }],
+      ["DELETE", `/incidents/${id}/impacts/${id}`],
     ];
     for (const [method, path, json] of closed) {
       expect([method, path, (await admin.call(method, path, json)).status]).toEqual([method, path, 404]);

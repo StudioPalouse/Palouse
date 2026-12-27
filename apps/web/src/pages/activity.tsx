@@ -1,8 +1,15 @@
-import { type AuditEvent, type Module, type OwnerKind, READY_MODULES, type SystemStatus } from "@palouse/schemas";
+import {
+  type AuditEvent,
+  type IncidentImpactLevel,
+  type Module,
+  type OwnerKind,
+  READY_MODULES,
+  type SystemStatus,
+} from "@palouse/schemas";
 import { Alert, Icon } from "@palouse/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, queries } from "../api.ts";
-import { formatMoment, OWNER_LABEL, plural, SYSTEM_STATUS_LABEL } from "../format.ts";
+import { formatMoment, IMPACT_LABEL, OWNER_LABEL, plural, SYSTEM_STATUS_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
 
 const ACTIONS: Record<string, string> = {
@@ -29,6 +36,26 @@ const ACTIONS: Record<string, string> = {
   "vendor.created": "added the vendor",
   "vendor.updated": "changed the vendor",
   "vendor.deleted": "deleted the vendor",
+  "use_case.added": "added the use case",
+  "use_case.submitted": "sent in the use case",
+  "use_case.resent": "sent in a new version of the use case",
+  "use_case.updated": "changed the use case",
+  "use_case.approved": "approved the use case",
+  "use_case.declined": "declined a use case:",
+  "use_case.deleted": "deleted a use case:",
+  "artifact.added": "added the artifact",
+  "artifact.submitted": "sent in the artifact",
+  "artifact.resent": "sent in a new version of the artifact",
+  "artifact.updated": "changed the artifact",
+  "artifact.approved": "approved the artifact",
+  "artifact.declined": "declined an artifact:",
+  "artifact.deleted": "deleted an artifact:",
+  "artifact.registered": "made an app from the artifact",
+  "incident.created": "added the incident",
+  "incident.updated": "changed the incident",
+  "incident.deleted": "deleted an incident:",
+  "incident.impact_set": "recorded the impact of the incident",
+  "incident.impact_removed": "took a system off the incident",
   "system.updated": "changed the details of",
   "system.owner_removed": "removed an owner from",
   "system.renamed": "renamed a system to",
@@ -78,6 +105,11 @@ const FIELDS: Record<string, string> = {
   domain: "Email domain",
   aiReview: "Send code to Anthropic",
   title: "Job title",
+  businessValue: "Why it matters",
+  externalId: "ID in the system",
+  occurredOn: "Date",
+  sourceUrl: "Source",
+  vendorResponse: "What the vendor said",
   vendorName: "Vendor",
   url: "Link",
   statusPageUrl: "Status page",
@@ -170,12 +202,16 @@ export function RecordActivity({ id }: { id: string }) {
 function aboutEntry({ action, before, after }: AuditEvent) {
   const about = after ?? before;
   if (/^system\.owner_/.test(action) && about?.owner) return `${about.owner}, ${OWNER_LABEL[about.kind as OwnerKind]}`;
+  if (/^incident\.impact_/.test(action)) {
+    const impact = IMPACT_LABEL[about?.impact as IncidentImpactLevel];
+    return action === "incident.impact_set" ? `${about?.system}: ${impact}` : String(about?.system);
+  }
   return /^system\.status_/.test(action) ? SYSTEM_STATUS_LABEL[about?.status as SystemStatus] : null;
 }
 
 function Entry({ event }: { event: AuditEvent }) {
   const changes =
-    event.before && event.after
+    event.before && event.after && event.action !== "incident.impact_set"
       ? Object.keys(event.after).filter((field) => field !== "retired" && field !== "changed")
       : [];
   // What people typed isn't in the log, only that it changed.

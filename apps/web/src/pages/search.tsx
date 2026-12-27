@@ -13,6 +13,9 @@ const KINDS: [SearchHit["type"], string][] = [
   ["system", "Systems"],
   ["service", "Services"],
   ["vendor", "Vendors"],
+  ["use_case", "Use cases"],
+  ["artifact", "Artifacts"],
+  ["incident", "Security incidents"],
   ["person", "People"],
   ["team", "Teams"],
   ["request", "Requests for apps"],
@@ -29,6 +32,12 @@ function linkTo({ type, id }: SearchHit): LinkProps {
       return { to: "/services/$id", params };
     case "vendor":
       return { to: "/vendors/$id", params };
+    case "use_case":
+      return { to: "/use-cases/$id", params };
+    case "artifact":
+      return { to: "/artifacts/$id", params };
+    case "incident":
+      return { to: "/incidents/$id", params };
     case "person":
       return { to: "/people/$id", params };
     case "team":

@@ -13,6 +13,15 @@ const monthsAgo = (id: string, months: number) =>
     sql`update organization set deleted_at = now() - make_interval(months => ${months}) - interval '1 day' where id = ${id}`,
   );
 
+const MODULES = {
+  systems: true,
+  services: true,
+  vendors: true,
+  use_cases: true,
+  artifacts: true,
+  incidents: true,
+};
+
 describe("organization settings", () => {
   it("are for admins, and changes are recorded", async () => {
     const { id } = await newOrganization("Old name");
@@ -97,7 +106,7 @@ describe("deleting an organization", () => {
       systems,
     });
     const [app, system] = [made.body.id, made.body.systems[0].id];
-    await admin.call("PATCH", "/organization", { modules: { systems: true, services: true, vendors: true } });
+    await admin.call("PATCH", "/organization", { modules: MODULES });
     await admin.call("PATCH", `/people/${owner}`, { title: "Controller", teamId: team });
     await admin.call("PATCH", `/systems/${system}`, { supportTeamId: team, vendorName: "Oracle" });
     await admin.call("POST", `/systems/${system}/owners`, { personId: owner, kind: "business" });
@@ -110,8 +119,23 @@ describe("deleting an organization", () => {
     await ownerDb
       .insert(schema.identityConnection)
       .values({ organizationId: gone.id, provider: "entra", tenantId: "t" });
+    const flow = { name: "Approvals", systemId: system, ownerId: owner };
+    const artifact = (await admin.call("POST", "/artifacts", flow)).body.id;
+    await admin.call("POST", "/apps", { name: "Approvals app", riskTier: "team", artifactId: artifact });
+    const use = { title: "Invoices", teamId: team, systemIds: [system], artifactIds: [artifact] };
+    await admin.call("POST", "/use-cases", use);
+    await both.call("POST", "/use-cases", { title: "Expenses" });
+    const { vendor } = (await admin.call("GET", `/systems/${system}`)).body;
+    await admin.call("POST", "/incidents", { title: "Breach", vendorId: vendor.id });
     const filled = [schema.vendor, schema.systemOwner, schema.systemUpdate, schema.systemLogo, schema.siteIcon];
-    for (const table of [...filled, schema.identityConnection, schema.organizationSettings]) {
+    const newer = [
+      schema.artifact,
+      schema.useCaseSystem,
+      schema.useCaseArtifact,
+      schema.incident,
+      schema.incidentImpact,
+    ];
+    for (const table of [...filled, ...newer, schema.identityConnection, schema.organizationSettings]) {
       expect(await ownerDb.select().from(table).where(eq(table.organizationId, gone.id))).toHaveLength(1);
     }
     const base = { organizationId: gone.id, appId: app };

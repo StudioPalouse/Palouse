@@ -1,10 +1,10 @@
-import type { Person, PersonAccess, PersonDetail, PersonRef, Role, TeamDetail } from "@palouse/schemas";
+import type { Person, PersonAccess, PersonDetail, PersonRef, Role, TeamDetail, UseCaseRef } from "@palouse/schemas";
 import { Alert, Icon, RequiredNote, SelectField, TextArea, TextField } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useId, useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
-import { KIND_PATH, OWNER_LABEL, plural } from "../format.ts";
+import { KIND_PATH, OWNER_LABEL, plural, REVIEW_LABEL, USE_CASE_STATUS_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { Invited, roleOptions } from "./people.tsx";
 
@@ -22,7 +22,12 @@ export function Rows({ label, children }: { label: string; children: ReactNode }
     </ul>
   );
 }
-export function Row({ name, about, ...link }: LinkProps & { name: string; about?: string | undefined }) {
+export function Row({
+  name,
+  about,
+  end,
+  ...link
+}: LinkProps & { name: string; about?: string | undefined; end?: ReactNode }) {
   return (
     <li className="border-b border-(--line) last:border-0">
       <Link {...link} className="finding-row">
@@ -30,20 +35,43 @@ export function Row({ name, about, ...link }: LinkProps & { name: string; about?
           <span className="font-semibold [overflow-wrap:anywhere]">{name}</span>
           {about && <span className="small muted [overflow-wrap:anywhere]">{about}</span>}
         </span>
+        {end}
       </Link>
     </li>
   );
 }
 
 /** A heading with a short list of links under it, or a line that says there's nothing. */
-export function Linked({ title, empty, children }: { title: string; empty: string; children: ReactNode[] }) {
+export function Linked({
+  title,
+  empty,
+  action,
+  children,
+}: {
+  title: string;
+  empty: string;
+  action?: ReactNode;
+  children: ReactNode[];
+}) {
   return (
     <section className="flex min-w-0 flex-col gap-2">
-      <h2 className="px-1">{title}</h2>
+      <div className="flex items-center gap-3 px-1">
+        <h2 className="flex-1">{title}</h2>
+        {action}
+      </div>
       {children.length ? <Rows label={title}>{children}</Rows> : <p className="card p-5">{empty}</p>}
     </section>
   );
 }
+export const useCaseRow = (u: UseCaseRef) => (
+  <Row
+    key={u.id}
+    to="/use-cases/$id"
+    params={{ id: u.id }}
+    name={u.name}
+    about={[USE_CASE_STATUS_LABEL[u.status], REVIEW_LABEL[u.review]].filter(Boolean).join(", ")}
+  />
+);
 const appRow = (a: PersonRef) => <Row key={a.id} to="/apps/$id" params={{ id: a.id }} name={a.name} />;
 const personRow = (p: Person, withTeam = true) => (
   <Row
@@ -127,7 +155,7 @@ export function DeleteRecord({
   name: string;
   about: string;
   remove: () => Promise<unknown>;
-  to: "/people" | "/teams" | "/systems" | "/services" | "/vendors";
+  to: "/people" | "/teams" | "/systems" | "/services" | "/vendors" | "/use-cases" | "/artifacts" | "/incidents";
 }) {
   const navigate = useNavigate();
   const [asking, setAsking] = useState(false);
@@ -462,11 +490,16 @@ export function TeamPage() {
         <Linked title="Apps" empty="This team has no apps in use.">
           {team.apps.map(appRow)}
         </Linked>
+        {team.useCases && (
+          <Linked title="Use cases" empty="No use case names this team.">
+            {team.useCases.map(useCaseRow)}
+          </Linked>
+        )}
       </div>
       {isAdmin(org) && (
         <DeleteRecord
           name={team.name}
-          about="Its people and apps stay, without a team. This can't be undone."
+          about="Its people, apps and use cases stay, without a team. This can't be undone."
           remove={() => api.deleteTeam(id)}
           to="/teams"
         />

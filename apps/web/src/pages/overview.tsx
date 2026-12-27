@@ -8,6 +8,7 @@ import { moreGroups, PageHeader, useMe } from "../layout.tsx";
 import { ActivityEntries } from "./activity.tsx";
 import { Apps } from "./apps.tsx";
 import { LinkGroup, Row } from "./directory.tsx";
+import { incidentRow } from "./incidents.tsx";
 import { SwitchOrganization } from "./organization.tsx";
 
 /** The first page. Without modules that's the apps, as it was before there were any. */
@@ -17,18 +18,22 @@ function Overview() {
   const { org } = useMe();
   const { data } = useSuspenseQuery(queries.overview);
   const { data: started } = useQuery({ ...queries.gettingStarted, enabled: org.role === "admin" });
-  const { counts, problems, waiting, appsWithoutOwner, systemsWithoutOwner, activity } = data;
+  const { counts, problems, submissions, incidents, waiting, appsWithoutOwner, systemsWithoutOwner, activity } = data;
   const parts: [LinkProps["to"], string, number | null][] = [
     ["/apps", "Apps in use", counts.apps],
     ["/findings", "Open findings", counts.findings],
     ["/systems", "Systems", counts.systems],
     ["/services", "Services", counts.services],
     ["/vendors", "Vendors", counts.vendors],
+    ["/use-cases", "Use cases", counts.useCases],
+    ["/artifacts", "Artifacts", counts.artifacts],
     ["/people", "People", counts.people],
     ["/teams", "Teams", counts.teams],
   ];
   const shown = parts.filter(([, , n]) => n !== null);
-  const quiet = !problems.length && !waiting.length && !appsWithoutOwner.total && !systemsWithoutOwner.total;
+  const waitingFor = waiting.length + submissions.length;
+  const quiet =
+    !problems.length && !incidents?.length && !waitingFor && !appsWithoutOwner.total && !systemsWithoutOwner.total;
   return (
     <>
       <PageHeader title="Overview" sub={`What ${org.name} runs on, and what needs someone.`} />
@@ -60,8 +65,22 @@ function Overview() {
           ))}
         </LinkGroup>
       )}
-      {waiting.length > 0 && (
-        <LinkGroup title={`Waiting for you (${waiting.length})`}>
+      {incidents && incidents.length > 0 && (
+        <LinkGroup title={`Open security incidents (${incidents.length})`}>
+          {incidents.map((i) => incidentRow(i))}
+        </LinkGroup>
+      )}
+      {waitingFor > 0 && (
+        <LinkGroup title={`Waiting for you (${waitingFor})`}>
+          {submissions.map((s) => (
+            <Row
+              key={s.id}
+              to={s.type === "use_case" ? "/use-cases/$id" : "/artifacts/$id"}
+              params={{ id: s.id }}
+              name={s.name}
+              about={`${s.type === "use_case" ? "A use case" : "An artifact"} from ${s.submittedBy}`}
+            />
+          ))}
           {waiting.map((r) => (
             <Row
               key={r.id}

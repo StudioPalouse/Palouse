@@ -12,7 +12,16 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
   const scan: LinkProps = n.scanId ? { to: "/scans/$id", params: { id: n.scanId } } : { to: "/apps" };
   const idea = n.request?.name ?? "an app";
   const request: LinkProps = n.request ? { to: "/apps/requests/$id", params: { id: n.request.id } } : { to: "/apps" };
+  const [what, name, sent]: [string, string, LinkProps] = n.useCase
+    ? ["use case", n.useCase.name, { to: "/use-cases/$id", params: { id: n.useCase.id } }]
+    : ["artifact", n.artifact?.name ?? "It", n.artifact ? { to: "/artifacts/$id", params: { id: n.artifact.id } } : {}];
   switch (n.type) {
+    case "submission_received":
+      return { title: `${name} is waiting for your review`, about: `Approve this ${what} or decline it.`, to: sent };
+    case "submission_approved":
+      return { title: `${name} was approved`, about: `Your ${what} is on the list now.`, to: sent };
+    case "submission_declined":
+      return { title: `${name} was declined`, about: "Read why. You can change it and send it again.", to: sent };
     case "scan_done":
       return {
         title: `${app} was scanned`,
@@ -109,7 +118,7 @@ export function Bell() {
         {failed && <Alert>{failed}</Alert>}
         {data?.notifications.length === 0 && (
           <p className="p-4">
-            Nothing yet. You'll hear here when a scan finishes, an app becomes yours or a request needs you.
+            Nothing yet. You'll hear here when a scan finishes, an app becomes yours or something needs your review.
           </p>
         )}
         <ul>
