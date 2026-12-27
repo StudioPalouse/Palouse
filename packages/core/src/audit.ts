@@ -4,7 +4,7 @@ import type { AuditCheck, AuditEvent } from "@palouse/schemas";
 import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { type Context, inTenant, requireRole } from "./context.ts";
 
-const { auditEvent, invitation, organization, person, user } = schema;
+const { auditEvent, invitation, organization, person, team, user } = schema;
 type Row = typeof auditEvent.$inferSelect;
 type Values = Record<string, unknown>;
 /**
@@ -21,6 +21,7 @@ type Entity =
 type Actor = { id: string } | { id: null; name: string };
 /** Shown when the record that held the name is gone. */
 const GONE = "Someone who left";
+const GONE_TEAM = "A team that was deleted";
 
 const FIRST = "0".repeat(64);
 
@@ -87,6 +88,18 @@ export function diff(before: Values, after: Values) {
   return { before: pick(before), after: pick(after) };
 }
 
+/**
+ * What changed, without the words people typed in `written`. Those could hold a name or an address, and an entry can't
+ * be changed later, so it only says that they changed.
+ */
+export function changesTo(before: Values, after: Values, written: readonly string[]) {
+  const change = diff(before, after);
+  if (!change) return null;
+  const typed = Object.keys(change.after).filter((k) => written.includes(k));
+  const pick = (from: Values) => Object.fromEntries(Object.entries(from).filter(([k]) => !written.includes(k)));
+  return { before: pick(change.before), after: { ...pick(change.after), ...(typed.length ? { changed: typed } : {}) } };
+}
+
 export async function listAudit(ctx: Context, opts: { before?: number; limit?: number } = {}): Promise<AuditEvent[]> {
   requireRole(ctx, "admin", "reviewer");
   return inTenant(ctx, async (tx) => {
@@ -109,8 +122,10 @@ export async function listAudit(ctx: Context, opts: { before?: number; limit?: n
 /** Looks up everyone the entries mention. Only people in this organization's own entries, so nobody else's. */
 async function namesFor(tx: Tx, ctx: Context, rows: Row[]) {
   const about = (type: string) => rows.filter((r) => r.entityType === type).map((r) => r.entityId);
-  const owners = rows.flatMap((r) => [r.before?.ownerId, r.after?.ownerId]).filter((id) => typeof id === "string");
-  const [users, people, invitations, [org]] = await Promise.all([
+  const inValues = (...keys: string[]) =>
+    rows.flatMap((r) => keys.flatMap((k) => [r.before?.[k], r.after?.[k]])).filter((id) => typeof id === "string");
+  const owners = inValues("ownerId");
+  const [users, people, teams, invitations, [org]] = await Promise.all([
     tx
       .select({ id: user.id, name: user.name, email: user.email })
       .from(user)
@@ -120,13 +135,17 @@ async function namesFor(tx: Tx, ctx: Context, rows: Row[]) {
       .from(person)
       .where(and(eq(person.organizationId, ctx.organizationId), inArray(person.id, [...about("person"), ...owners]))),
     tx
+      .select({ id: team.id, name: team.name })
+      .from(team)
+      .where(and(eq(team.organizationId, ctx.organizationId), inArray(team.id, inValues("teamId", "supportTeamId")))),
+    tx
       .select({ id: invitation.id, name: invitation.email })
       .from(invitation)
       .where(and(eq(invitation.organizationId, ctx.organizationId), inArray(invitation.id, about("invitation")))),
     tx.select({ name: organization.name }).from(organization).where(eq(organization.id, ctx.organizationId)),
   ]);
   return {
-    names: new Map([...users, ...people, ...invitations].map((r) => [r.id, r.name])),
+    names: new Map([...users, ...people, ...teams, ...invitations].map((r) => [r.id, r.name])),
     emails: new Map(users.map((r) => [r.id, r.email])),
     organization: org?.name ?? "",
   };
@@ -135,11 +154,16 @@ async function namesFor(tx: Tx, ctx: Context, rows: Row[]) {
 function shown(row: Row, found: Awaited<ReturnType<typeof namesFor>>): AuditEvent {
   const { organizationId, actorUserId, actorToken, prevHash, hash, ...rest } = row;
   const nameOf = (id: string) => found.names.get(id) ?? GONE;
-  const withOwner = (values: Values | null) => {
-    if (!values || !("ownerId" in values)) return values;
-    const { ownerId, ...others } = values;
-    return { ...others, owner: ownerId ? nameOf(String(ownerId)) : null };
-  };
+  /** Swaps each id for a name: ownerId becomes owner. */
+  const withNames = (values: Values | null) =>
+    values &&
+    Object.fromEntries(
+      Object.entries(values).map(([key, value]) => {
+        if (key === "ownerId") return ["owner", value ? nameOf(String(value)) : null];
+        if (key !== "teamId" && key !== "supportTeamId") return [key, value];
+        return [key.slice(0, -2), value ? (found.names.get(String(value)) ?? GONE_TEAM) : null];
+      }),
+    );
   // Someone who asks to join has no account yet, only the address they asked with.
   const asked = row.action === "member.asked" && !row.actorName;
   const actor = row.actorName || (asked ? nameOf(row.entityId) : nameOf(actorUserId ?? ""));
@@ -149,8 +173,8 @@ function shown(row: Row, found: Awaited<ReturnType<typeof namesFor>>): AuditEven
     // Two people can share a name, so the address says which one it was.
     actorEmail: found.emails.get(actorUserId ?? "") ?? null,
     entityName: asked ? found.organization : row.entityName || nameOf(row.entityId),
-    before: withOwner(row.before),
-    after: withOwner(row.after),
+    before: withNames(row.before),
+    after: withNames(row.after),
     at: row.at.toISOString(),
   };
 }

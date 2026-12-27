@@ -8,7 +8,7 @@ import { formatDay } from "../format.ts";
 import { useMe } from "../layout.tsx";
 
 const SCOPES: Record<TokenScope, [label: string, about: string]> = {
-  read: ["Read", "Can see the apps, findings and policies you can see"],
+  read: ["Read", "Can see the apps, findings, policies, systems, people and teams you can see"],
   write: ["Read and write", "Can also add and change apps, and start scans"],
   "build-context": ["Policies only", "Can read your policies, and no apps or findings"],
 };

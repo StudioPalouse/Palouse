@@ -1,4 +1,4 @@
-import type { AuditEvent } from "@palouse/schemas";
+import { type AuditEvent, type Module, READY_MODULES } from "@palouse/schemas";
 import { Alert, Icon } from "@palouse/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, queries } from "../api.ts";
@@ -19,12 +19,18 @@ const ACTIONS: Record<string, string> = {
   "request.added": "added an app for the request",
   "scan.requested": "started a scan of",
   "scan.finished": "finished scanning",
+  "system.updated": "changed the details of",
+  "system.owner_removed": "removed an owner from",
   "system.renamed": "renamed a system to",
   "system.combined": "combined a system into",
   "connection.added": "connected",
   "connection.removed": "disconnected",
   "person.created": "listed",
+  "person.updated": "changed the details of",
+  "person.deleted": "stopped listing",
   "team.created": "created the team",
+  "team.updated": "changed the team",
+  "team.deleted": "deleted the team",
   "member.invited": "invited",
   "member.joined": "joined as",
   "member.role_changed": "changed the role of",
@@ -40,6 +46,7 @@ const ACTIONS: Record<string, string> = {
   "organization.created": "created",
   "organization.set_up": "finished setting up",
   "organization.two_step_changed": "changed two-step sign-in for",
+  "organization.modules_changed": "changed the modules for",
   "organization.ai_review_changed": "changed the AI review for",
   "member.asked": "asked to join",
   "standard.created": "added the policy",
@@ -60,16 +67,31 @@ const FIELDS: Record<string, string> = {
   requireTwoStep: "Required for everyone",
   domain: "Email domain",
   aiReview: "Send code to Anthropic",
+  title: "Job title",
+  vendorName: "Vendor",
+  url: "Link",
+  statusPageUrl: "Status page",
+  isPlatform: "People build on it",
+  supportKind: "Support by",
+  supportContact: "Support contact",
+  supportTeam: "Support team",
   // Entries from before systems were records of their own.
   dataSources: "Data",
 };
 const label = (field: string) => FIELDS[field] ?? field.charAt(0).toUpperCase() + field.slice(1);
 
-function show(value: unknown): string {
+const itemName = (item: { name?: string } | string, field?: string) =>
+  typeof item === "object"
+    ? item?.name
+    : field === "modules"
+      ? (READY_MODULES[item as Module]?.label ?? item)
+      : String(item);
+
+function show(value: unknown, field?: string): string {
   if (value === null || value === undefined || value === "") return "nothing";
   if (value === true) return "yes";
   if (value === false) return "no";
-  if (Array.isArray(value)) return value.map((v) => v?.name ?? String(v)).join(", ") || "nothing";
+  if (Array.isArray(value)) return value.map((v) => itemName(v, field)).join(", ") || "nothing";
   const text = String(value);
   return text.length > 200 ? `${text.slice(0, 200)}...` : text;
 }
@@ -99,11 +121,7 @@ export function Activity() {
         </p>
       )}
       {error && <Alert>{error.message}</Alert>}
-      <ol className="card" aria-label="Activity">
-        {log.data?.pages.flat().map((e) => (
-          <Entry key={e.id} event={e} />
-        ))}
-      </ol>
+      <ActivityEntries events={log.data?.pages.flat() ?? []} />
       {log.hasNextPage && (
         <button type="button" className="btn self-center" disabled={log.isFetching} onClick={() => log.fetchNextPage()}>
           Show older
@@ -113,8 +131,21 @@ export function Activity() {
   );
 }
 
+export const ActivityEntries = ({ events }: { events: AuditEvent[] }) => (
+  <ol className="card" aria-label="Activity">
+    {events.map((e) => (
+      <Entry key={e.id} event={e} />
+    ))}
+  </ol>
+);
+
 function Entry({ event }: { event: AuditEvent }) {
-  const changes = event.before && event.after ? Object.keys(event.after).filter((field) => field !== "retired") : [];
+  const changes =
+    event.before && event.after
+      ? Object.keys(event.after).filter((field) => field !== "retired" && field !== "changed")
+      : [];
+  // What people typed isn't in the log, only that it changed.
+  const typed = Array.isArray(event.after?.changed) ? event.after.changed.map((field) => label(String(field))) : [];
   return (
     <li className="flex flex-col gap-0.5 border-b border-(--line) px-4 py-3 last:border-0">
       <p className="[overflow-wrap:anywhere]">
@@ -125,9 +156,10 @@ function Entry({ event }: { event: AuditEvent }) {
       </p>
       {changes.map((field) => (
         <p key={field} className="small [overflow-wrap:anywhere]">
-          {label(field)}: {show(event.before?.[field])} to {show(event.after?.[field])}
+          {label(field)}: {show(event.before?.[field], field)} to {show(event.after?.[field], field)}
         </p>
       ))}
+      {typed.length > 0 && <p className="small">Changed: {typed.join(", ")}</p>}
       {event.after?.ownRequest === true && <p className="small">Decided on their own request</p>}
       {event.action === "scan.finished" && event.after && (
         <p className="small [overflow-wrap:anywhere]">

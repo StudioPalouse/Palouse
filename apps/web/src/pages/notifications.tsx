@@ -9,9 +9,9 @@ import { formatMoment, plural } from "../format.ts";
 /** What to say, and where to go. */
 function news(n: Notification): { title: string; about: string; to: LinkProps } {
   const app = n.app?.name ?? "An app";
-  const scan: LinkProps = n.scanId ? { to: "/scans/$id", params: { id: n.scanId } } : { to: "/" };
+  const scan: LinkProps = n.scanId ? { to: "/scans/$id", params: { id: n.scanId } } : { to: "/apps" };
   const idea = n.request?.name ?? "an app";
-  const request: LinkProps = n.request ? { to: "/apps/requests/$id", params: { id: n.request.id } } : { to: "/" };
+  const request: LinkProps = n.request ? { to: "/apps/requests/$id", params: { id: n.request.id } } : { to: "/apps" };
   switch (n.type) {
     case "scan_done":
       return {
@@ -25,7 +25,7 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
       return {
         title: `You own ${app} now`,
         about: "Check its details and findings.",
-        to: n.app ? { to: "/apps/$id", params: { id: n.app.id } } : { to: "/" },
+        to: n.app ? { to: "/apps/$id", params: { id: n.app.id } } : { to: "/apps" },
       };
     case "member_joined":
       return { title: `${n.detail} joined`, about: "They accepted your invitation.", to: { to: "/members" } };

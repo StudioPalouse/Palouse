@@ -23,12 +23,15 @@ import {
   type Organization,
   onboardingInput,
   readNotificationsInput,
+  searchQuery,
   standardInput,
   updateAppInput,
   updateMemberInput,
   updateOrganizationInput,
+  updatePersonInput,
   updateRequestInput,
   updateSystemInput,
+  updateTeamInput,
 } from "@palouse/schemas";
 import { Hono, type Context as HonoContext } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -246,7 +249,7 @@ export function createServer(deps: {
     const [installation] = chosen;
     if (!installation) return back(wanted ? "not-admin" : "not-installed");
     if (chosen.length > 1) return back("several");
-    await core.connectGitHub({ db, organizationId: org.id, user, role: org.role }, installation);
+    await core.connectGitHub({ db, organizationId: org.id, user, role: org.role, modules: org.modules }, installation);
     return back("connected");
   });
 
@@ -259,9 +262,12 @@ export function createServer(deps: {
     const org = wanted ? mine.find((o) => o.id === wanted) : mine[0];
     if (!org) throw fail(403, "You aren't a member of this organization");
     await checkTwoStep(org, c.get("signedIn"));
-    c.set("ctx", { db, organizationId: org.id, user, role: org.role });
+    c.set("ctx", { db, organizationId: org.id, user, role: org.role, modules: org.modules });
     await next();
   });
+
+  api.get("/overview", async (c) => c.json(await core.getOverview(c.get("ctx"))));
+  api.get("/search", async (c) => c.json(await core.search(c.get("ctx"), searchQuery.parse(c.req.query()).q)));
 
   api.get("/apps", async (c) => c.json(await core.listApps(c.get("ctx"))));
   api.post("/apps", async (c) => c.json(await core.createApp(c.get("ctx"), await body(c, createAppInput)), 201));
@@ -419,8 +425,24 @@ export function createServer(deps: {
   api.post("/people", async (c) =>
     c.json(await core.createPerson(c.get("ctx"), await body(c, createPersonInput)), 201),
   );
+  api.get("/people/:id", async (c) => c.json(await core.getPerson(c.get("ctx"), idParam(c))));
+  api.patch("/people/:id", async (c) =>
+    c.json(await core.updatePerson(c.get("ctx"), idParam(c), await body(c, updatePersonInput))),
+  );
+  api.delete("/people/:id", async (c) => {
+    await core.deletePerson(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
   api.get("/teams", async (c) => c.json(await core.listTeams(c.get("ctx"))));
   api.post("/teams", async (c) => c.json(await core.createTeam(c.get("ctx"), await body(c, createTeamInput)), 201));
+  api.get("/teams/:id", async (c) => c.json(await core.getTeam(c.get("ctx"), idParam(c))));
+  api.patch("/teams/:id", async (c) =>
+    c.json(await core.updateTeam(c.get("ctx"), idParam(c), await body(c, updateTeamInput))),
+  );
+  api.delete("/teams/:id", async (c) => {
+    await core.deleteTeam(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
 
   api.get("/members", async (c) => c.json(await core.listMembers(c.get("ctx"))));
   api.patch("/members/:id", confirmed, async (c) => {

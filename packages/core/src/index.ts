@@ -9,6 +9,7 @@ export { addJob, addScheduled, claimJob, failJob, finishJob, type Job, nextJobAt
 export * from "./members.ts";
 export { listNotifications, readNotifications } from "./notifications.ts";
 export { deleteOrganization, finishOnboarding, updateOrganization } from "./organizations.ts";
+export { getOverview } from "./overview.ts";
 export {
   answerRequest,
   createRequest,
@@ -31,6 +32,7 @@ export {
   type ScanJob,
   setScanStep,
 } from "./scans.ts";
+export { search } from "./search.ts";
 export * from "./security.ts";
 export { askToJoin, createOrganization, previewSignUp } from "./sign-up.ts";
 export { claimAddress, slugify } from "./slug.ts";

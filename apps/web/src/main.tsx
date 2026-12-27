@@ -16,19 +16,22 @@ import {
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { addressOutput, inAddress, withoutOrg } from "./address.ts";
-import { ApiError, currentOrg, queries, queryClient } from "./api.ts";
+import { ApiError, currentOrg, modulesOn, queries, queryClient } from "./api.ts";
 import { Door, Shell } from "./layout.tsx";
 import { Account } from "./pages/account.tsx";
 import { Activity } from "./pages/activity.tsx";
 import { EditApp, NewAppByHand } from "./pages/app-form.tsx";
 import { AppDetail, Apps } from "./pages/apps.tsx";
+import { EditPerson, EditTeam, NewPerson, NewTeam, People, PersonPage, TeamPage, Teams } from "./pages/directory.tsx";
 import { AcceptInvitation, ForgotPassword, ResetPassword, SignIn } from "./pages/door.tsx";
 import { FindingDetail, Findings, ScanDetail } from "./pages/findings.tsx";
 import { Organization } from "./pages/organization.tsx";
+import { Home, More } from "./pages/overview.tsx";
 import { Members } from "./pages/people.tsx";
 import { AiPolicy, SecurityPolicy } from "./pages/policies.tsx";
 import { LinkRepo, NewApp } from "./pages/repo.tsx";
 import { EditRequest, NewRequest, RequestDetail } from "./pages/requests.tsx";
+import { Search } from "./pages/search.tsx";
 import { SignUp } from "./pages/sign-up.tsx";
 import { Standards } from "./pages/standards.tsx";
 import { Systems } from "./pages/systems.tsx";
@@ -103,6 +106,14 @@ const page = <P extends string>(
     },
   });
 
+/** For pages that belong to a module. When it's off, they aren't there. */
+const inModule =
+  (needs: (params: { id: string }) => Needs[] = () => []) =>
+  (params: { id: string }) => {
+    if (!modulesOn()) throw new ApiError(404, "Your organization doesn't use this part of Palouse.");
+    return needs(params);
+  };
+
 const router = createRouter({
   routeTree: root.addChildren([
     at("/sign-in", SignIn),
@@ -114,7 +125,50 @@ const router = createRouter({
     at("/no-organization", NoOrganization),
     at("/two-step", SetUpTwoStep),
     shell.addChildren([
-      page("/", Apps, () => [queries.apps, queries.requests]),
+      page("/", Home, () => (modulesOn() ? [queries.overview] : [queries.apps, queries.requests])),
+      page("/apps", Apps, () => {
+        // Without modules, Apps is the home page.
+        if (!modulesOn()) throw redirect({ to: "/", replace: true });
+        return [queries.apps, queries.requests];
+      }),
+      page("/more", More, inModule()),
+      page("/search", Search, inModule()),
+      page(
+        "/people",
+        People,
+        inModule(() => [queries.people]),
+      ),
+      page(
+        "/people/new",
+        NewPerson,
+        inModule(() => [queries.teams]),
+      ),
+      page(
+        "/people/$id",
+        PersonPage,
+        inModule(({ id }) => [queries.person(id)]),
+      ),
+      page(
+        "/people/$id/edit",
+        EditPerson,
+        inModule(({ id }) => [queries.person(id), queries.teams]),
+      ),
+      page(
+        "/teams",
+        Teams,
+        inModule(() => [queries.teams]),
+      ),
+      page("/teams/new", NewTeam, inModule()),
+      page(
+        "/teams/$id",
+        TeamPage,
+        inModule(({ id }) => [queries.team(id)]),
+      ),
+      page(
+        "/teams/$id/edit",
+        EditTeam,
+        inModule(({ id }) => [queries.team(id)]),
+      ),
       page("/apps/requests/new", NewRequest, () => [queries.people, queries.systems]),
       page("/apps/requests/$id", RequestDetail, ({ id }) => [queries.request(id)]),
       page("/apps/requests/$id/edit", EditRequest, ({ id }) => [queries.request(id), queries.people, queries.systems]),
@@ -158,7 +212,7 @@ function ProblemText({ error }: { error: unknown }) {
     <>
       <p role="alert">{error instanceof ApiError ? error.message : "Something went wrong. Try again."}</p>
       <a href="/" className="btn">
-        Go to apps
+        Go to the home page
       </a>
     </>
   );
@@ -174,7 +228,7 @@ function Problem({ error }: ErrorComponentProps) {
 function NotFound() {
   return (
     <Door title="We can't find that page">
-      <Link to="/">Go to apps</Link>
+      <Link to="/">Go to the home page</Link>
     </Door>
   );
 }

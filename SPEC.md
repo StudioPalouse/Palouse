@@ -39,6 +39,7 @@ Palouse has one sign-in, one database and one list of systems. Apps, findings, p
 - Organizations that exist today start with every module off, and Palouse works for them as it does now. New ones choose during setup.
 - With Systems off, the Systems page still lists the names of systems and the apps that use them, because apps link to systems either way.
 - When a module is off, its API routes answer 404, and it's gone from navigation, search and MCP. Its data stays, and comes back when the module does. Turning Systems off hides every other module too, and their own settings are kept.
+- A module is offered only once it does something, so setup and settings list the ones that are built.
 - Modules are part of core. Only an admin can turn one on or off, with a recent sign-in, and the activity log records it.
 
 ### Where the systems list lives
@@ -93,7 +94,7 @@ Everyone can do what a member can. An empty cell means no.
 | **AI governance** | | | | | |
 | See AI tools and what each may be used for | Yes | Yes | Yes | Yes | Yes |
 | Ask for an AI tool | Yes | Yes | Yes | Yes | Yes |
-| See AI tool requests | Their own | Their own | All | All | All |
+| See AI tool requests, so nobody asks for the same tool twice | Yes | Yes | Yes | Yes | Yes |
 | Decide on a stage | | | Stages they're in | | When the stage has nobody else |
 | Edit a tool's AI details, capabilities, usage and rollout | | Yes | Yes | | Yes |
 | Change the council | | | | | Yes |
@@ -105,8 +106,8 @@ Everyone can do what a member can. An empty cell means no.
 - **Two-step sign-in** is required for council members, as it already is for admins and reviewers, because they decide who gets company data.
 - **Submissions** wait for an owner of the artifact's system, or of any system a use case is linked to. If nobody with a sign-in owns one, they wait for an admin. Everyone can see that one is waiting. A declined one is visible only to its author, on every page and in search, and the author can change it and send it again.
 - **A token never approves.** What an owner or an admin submits with a token waits for review like anyone else's.
-- **AI tool requests:** people don't decide on their own request, unless they're the only admin and nobody else can. A stage with nobody left to review falls back to the admins. Being an admin or a reviewer doesn't give someone a place in a stage.
-- **People and teams:** a person who is a member, or who owns an app or is named on a request for one, can't be deleted until that's changed. Deleting a team leaves its people and apps without one.
+- **AI tool requests** are open for everyone in the organization to read, unlike requests for apps, where members see only their own. People don't decide on their own request, unless they're the only admin and nobody else can. A stage with nobody left to review falls back to the admins. Being an admin or a reviewer doesn't give someone a place in a stage.
+- **People and teams:** a person who is a member, or who owns an app or is named on a request for one, can't be deleted until that's changed. A request that's been decided on doesn't count, and loses the name. Deleting a team leaves its people and apps without one.
 
 ### Navigation
 
@@ -133,11 +134,11 @@ With every module off, navigation stays as it is today, and Apps is the home pag
 **More** is a page that lists everything else under the same headings as the sidebar.
 
 - **Search** opens from the page header, beside notifications, on every size. It covers apps, findings, requests, systems, services, vendors, people, teams, use cases, artifacts and incidents, and only what the person may open.
-- **Requests** lists requests for apps and for AI tools together, with a filter for each kind and for what's waiting on you. Without AI governance, requests for apps stay on the Apps page.
+- **Requests** lists requests for apps and for AI tools together, with a filter for each kind and for what's waiting on you. Members see their own requests for apps and everyone's requests for AI tools. Without AI governance, requests for apps stay on the Apps page.
 - **Organization settings** gains Modules, AI council, and Import and export. **Account** gains Connected agents.
 - **The Overview** shows systems with an open problem, open incidents, what waits for your review, what has no owner, counts for each part, and, for admins, the getting-started checklist. Recent activity shows only to people who may read the activity log.
 
-**Addresses.** New pages live at `/requests`, `/services`, `/vendors`, `/use-cases`, `/artifacts`, `/incidents`, `/ai-tools`, `/people`, `/teams`, `/search`, `/import`, `/council` and `/more`, after the organization's name. Those words can't be an organization's address, so one that already uses one gets a new address when this ships, and we tell its admins first.
+**Addresses.** New pages live at `/requests`, `/services`, `/vendors`, `/use-cases`, `/artifacts`, `/incidents`, `/ai-tools`, `/people`, `/teams`, `/search`, `/import`, `/council` and `/more`, after the organization's name. Those words can't be an organization's address, so one that already uses one gets a new address when this ships, such as `teams-2`.
 
 ### Names in the interface
 
@@ -277,11 +278,11 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 
 ### Tables for the modules
 
-None of these exist yet. The number is the phase that adds each one, from [docs/milestones.md](docs/milestones.md). All have `id` (UUID), `organization_id` and `created_at` unless it says otherwise. All get forced row-level security with the `tenant` policy, and grants to `palouse_app` only.
+Phase 2 has added its tables. The rest don't exist yet. The number is the phase that adds each one, from [docs/milestones.md](docs/milestones.md). All have `id` (UUID), `organization_id` and `created_at` unless it says otherwise. All get forced row-level security with the `tenant` policy, and grants to `palouse_app` only.
 
 | Table | Phase | Key fields |
 |---|---|---|
-| `organization_settings` | 2 | One row per organization: modules that are on, when the checklist was dismissed. It's a table of its own because the admin portal's login can read all of `organization`. People can read the row of an organization they belong to before it's chosen, because the menu depends on it |
+| `organization_settings` | 2 | One row per organization: modules that are on. Phase 3b adds when the checklist was dismissed. No row means nothing was chosen. It's a table of its own because the admin portal's login can read all of `organization`. People can read the row of an organization they belong to before it's chosen, because the menu depends on it |
 | `system`, more fields | 2 | kind (system, service), description, category, vendor name, link, status page, lifecycle (evaluating, pilot, active, sunsetting, retired), criticality (low, medium, high, critical), whether people build on it, support kind (email, form), support contact, support team. `vendor_id` comes in 3a |
 | `person`, `team`, more fields | 2 | Person: job title, team. Team: description |
 | `system_owner` | 2 | system, person, kind (business, technical, admin, champion). Unique on all three |
@@ -588,7 +589,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 
 | Area | Phase | Routes | Token |
 |---|---|---|---|
-| Search | 2 | `GET /search` | read |
+| Search | 2 | `GET /search`. A token doesn't get requests, because the rest of the API doesn't show it those | read |
 | Overview | 2 | `GET /overview` | |
 | People and teams | 2 | `GET /people/:id`, `GET /teams/:id` | read |
 | | 2 | `PATCH, DELETE /people/:id`, `PATCH, DELETE /teams/:id` | |
@@ -754,5 +755,4 @@ Change any of these by commenting on this file.
 | Does the lifecycle match how companies work, and what can each app builder tell us? The design is approved, and three to five conversations with IT people are still to come. [#104](https://github.com/StudioPalouse/Palouse/issues/104) | Before the timeline is built |
 | Can Azure DevOps sign in without a stored key, and how does Palouse hear about a deployment that went ahead while it was down? [#112](https://github.com/StudioPalouse/Palouse/issues/112) | Before pipelines can connect |
 | What happens to the names in audit events from before people were kept as ids? They stay for now. [#87](https://github.com/StudioPalouse/Palouse/issues/87) | Before one person's data can be erased |
-| Should members see each other's AI tool requests? The plan is no, as with requests for apps. They can see every approved tool | Phase 5 |
 | How is a connected agent tied to one organization, now that sign-in and organizations are separate? Outlined in section 13. [#35](https://github.com/StudioPalouse/Palouse/issues/35) | Phase 6 |

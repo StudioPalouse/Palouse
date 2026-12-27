@@ -1,11 +1,17 @@
 import {
   type AppSystemInput,
+  CRITICALITIES,
   type Detected,
   type FindingReview,
+  LIFECYCLES,
+  type Module,
+  OWNER_KINDS,
   type Package,
   SCAN_STEPS,
   type ScanCounts,
   type ScanReview,
+  SUPPORT_KINDS,
+  SYSTEM_KINDS,
   TOKEN_SCOPES,
 } from "@palouse/schemas";
 import { sql } from "drizzle-orm";
@@ -167,6 +173,15 @@ const org = () =>
     .notNull()
     .references((): AnyPgColumn => organization.id, { onDelete: "cascade" });
 
+/**
+ * Kept apart from the organization, because staff can read every column there. No row means that nothing was chosen.
+ */
+export const organizationSettings = pgTable("organization_settings", {
+  organizationId: org().primaryKey(),
+  /** The modules an admin chose. */
+  modules: text("modules").array().$type<Module[]>().notNull().default(sql`'{}'::text[]`),
+});
+
 export const member = pgTable(
   "member",
   {
@@ -231,6 +246,7 @@ export const team = pgTable(
     id: id(),
     organizationId: org(),
     name: text("name").notNull(),
+    description: text("description").notNull().default(""),
     externalRefs: jsonb("external_refs").$type<Record<string, string>>().notNull().default({}),
     createdAt: createdAt(),
   },
@@ -244,11 +260,19 @@ export const person = pgTable(
     organizationId: org(),
     name: text("name").notNull(),
     email: text("email"),
+    /** Their job title. */
+    title: text("title"),
+    teamId: uuid("team_id"),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     externalRefs: jsonb("external_refs").$type<Record<string, string>>().notNull().default({}),
     createdAt: createdAt(),
   },
-  (t) => [unique().on(t.organizationId, t.id), unique().on(t.organizationId, t.email)],
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    unique().on(t.organizationId, t.email),
+    index().on(t.organizationId, t.teamId),
+    foreignKey({ columns: [t.organizationId, t.teamId], foreignColumns: [team.organizationId, team.id] }),
+  ],
 );
 
 export const app = pgTable(
@@ -284,8 +308,8 @@ export const app = pgTable(
 );
 
 /**
- * A system that apps connect to, such as NetSuite. Palouse keeps only its name:
- * vendor, contract and support details stay in the customer's own system list.
+ * A system that apps connect to, such as NetSuite. A scan or an app form adds one with only a name. The rest is for
+ * the Systems module, and stays as it was when the module is turned off.
  */
 export const system = pgTable(
   "system",
@@ -295,10 +319,45 @@ export const system = pgTable(
     name: text("name").notNull(),
     /** The name without case, spaces or punctuation, so "Net Suite" and "NetSuite" are one system. */
     nameKey: text("name_key").notNull(),
+    kind: text("kind", { enum: SYSTEM_KINDS }).notNull().default("system"),
+    description: text("description").notNull().default(""),
+    category: text("category"),
+    vendorName: text("vendor_name"),
+    url: text("url"),
+    statusPageUrl: text("status_page_url"),
+    lifecycle: text("lifecycle", { enum: LIFECYCLES }).notNull().default("active"),
+    criticality: text("criticality", { enum: CRITICALITIES }).notNull().default("medium"),
+    isPlatform: boolean("is_platform").notNull().default(false),
+    supportKind: text("support_kind", { enum: SUPPORT_KINDS }),
+    supportContact: text("support_contact"),
+    supportTeamId: uuid("support_team_id"),
     externalRefs: jsonb("external_refs").$type<Record<string, string>>().notNull().default({}),
     createdAt: createdAt(),
   },
-  (t) => [unique().on(t.organizationId, t.id), unique().on(t.organizationId, t.nameKey)],
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    unique().on(t.organizationId, t.nameKey),
+    foreignKey({ columns: [t.organizationId, t.supportTeamId], foreignColumns: [team.organizationId, team.id] }),
+  ],
+);
+
+/** Who looks after a system. Someone here who can sign in may change it, so this is a permission too. */
+export const systemOwner = pgTable(
+  "system_owner",
+  {
+    id: id(),
+    organizationId: org(),
+    systemId: uuid("system_id").notNull(),
+    personId: uuid("person_id").notNull(),
+    kind: text("kind", { enum: OWNER_KINDS }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.systemId, t.personId, t.kind),
+    index().on(t.organizationId, t.personId),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+    foreignKey({ columns: [t.organizationId, t.personId], foreignColumns: [person.organizationId, person.id] }),
+  ],
 );
 
 export const appSystem = pgTable(

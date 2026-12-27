@@ -150,6 +150,7 @@ export async function openToken(
       organizationId: org.id,
       user: { id: who.id, name: who.name, email: who.email },
       role: org.role,
+      modules: org.modules,
       token: { id: found.id, name: found.name, scope: found.scope },
     },
     org,

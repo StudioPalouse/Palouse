@@ -1,7 +1,7 @@
 import type { System } from "@palouse/schemas";
 import { Alert, TextField } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { ApiError, api, queries, queryClient } from "../api.ts";
 import { CLASS_LABEL, plural, TIER_LABEL } from "../format.ts";
@@ -9,8 +9,8 @@ import { PageHeader, useMe } from "../layout.tsx";
 
 export function Systems() {
   const { data: systems } = useSuspenseQuery(queries.systems);
-  const { org } = useMe();
-  const [search, setSearch] = useState("");
+  const { q = "" } = useSearch({ strict: false }) as { q?: string | number };
+  const [search, setSearch] = useState(String(q));
   const wanted = search.trim().toLowerCase();
   const shown = systems.filter((s) => [s.name, ...s.apps.map((a) => a.name)].join(" ").toLowerCase().includes(wanted));
   return (
@@ -33,7 +33,7 @@ export function Systems() {
           {shown.length === 0 && <p className="card p-5">No systems match that search.</p>}
           <ul className="grid gap-4 lg:grid-cols-2">
             {shown.map((s) => (
-              <SystemCard key={s.id} system={s} canEdit={org.role !== "member"} />
+              <SystemCard key={s.id} system={s} />
             ))}
           </ul>
         </>
@@ -42,7 +42,7 @@ export function Systems() {
   );
 }
 
-function SystemCard({ system, canEdit }: { system: System; canEdit: boolean }) {
+function SystemCard({ system }: { system: System }) {
   const [editing, setEditing] = useState(false);
   return (
     <li className="card flex flex-col gap-3 p-5">
@@ -54,7 +54,7 @@ function SystemCard({ system, canEdit }: { system: System; canEdit: boolean }) {
             <h2 className="[overflow-wrap:anywhere]">{system.name}</h2>
             <p className="small muted">{plural(system.apps.length, "app")} in use</p>
           </div>
-          {canEdit && (
+          {system.canRename && (
             <button type="button" className="btn" aria-label={`Rename ${system.name}`} onClick={() => setEditing(true)}>
               Rename
             </button>
@@ -81,6 +81,7 @@ function SystemCard({ system, canEdit }: { system: System; canEdit: boolean }) {
 }
 
 function Rename({ system, onDone }: { system: System; onDone: () => void }) {
+  const { org } = useMe();
   const [name, setName] = useState(system.name);
   const save = useMutation({
     mutationFn: (combine: boolean) => api.updateSystem(system.id, { name, combine }),
@@ -89,7 +90,7 @@ function Rename({ system, onDone }: { system: System; onDone: () => void }) {
       onDone();
     },
   });
-  const taken = save.error instanceof ApiError && save.error.status === 409;
+  const taken = org.role !== "member" && save.error instanceof ApiError && save.error.status === 409;
   return (
     <form
       className="flex flex-col gap-3"

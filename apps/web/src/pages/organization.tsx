@@ -1,4 +1,4 @@
-import { KEEP_DELETED_MONTHS, TWO_STEP_SKIP_DAYS } from "@palouse/schemas";
+import { KEEP_DELETED_MONTHS, type Module, READY_MODULES, TWO_STEP_SKIP_DAYS } from "@palouse/schemas";
 import { Alert, Icon, SelectField, TextField } from "@palouse/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -76,6 +76,7 @@ export function Organization() {
         <>
           <Rename key={org.id} name={org.name} slug={org.slug} />
           <TwoStepSetting key={`${org.id}${org.requireTwoStep}`} required={org.requireTwoStep} />
+          <ModuleSetting key={`modules${org.id}${org.modules}`} on={org.modules} />
           {(aiReviewAvailable || org.aiReview) && (
             <AiReviewSetting key={`ai${org.id}${org.aiReview}`} on={org.aiReview} />
           )}
@@ -196,6 +197,61 @@ function TwoStepSetting({ required }: { required: boolean }) {
       {save.error && <Alert>{save.error.message}</Alert>}
       <button type="submit" className="btn self-start" disabled={save.isPending || value === required}>
         Save choice
+      </button>
+    </form>
+  );
+}
+
+/** Only the ones that are ready. */
+export function ModuleList({ on, onChange }: { on: Module[]; onChange: (on: Module[]) => void }) {
+  return (
+    <ul className="flex flex-col rounded-(--radius-card) border border-(--line)">
+      {(Object.entries(READY_MODULES) as [Module, { label: string; about: string }][]).map(
+        ([key, { label, about }]) => (
+          <li key={key} className="border-b border-(--line) last:border-0">
+            <label className="flex cursor-pointer items-start gap-3 p-4">
+              <input
+                type="checkbox"
+                className="mt-1 size-4 shrink-0 accent-(--primary)"
+                checked={on.includes(key)}
+                onChange={(e) => onChange(e.target.checked ? [...on, key] : on.filter((k) => k !== key))}
+              />
+              <span>
+                <span className="font-semibold">{label}</span>
+                <span className="block">{about}</span>
+              </span>
+            </label>
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}
+
+function ModuleSetting({ on }: { on: Module[] }) {
+  const [value, setValue] = useState(on);
+  const changed = (Object.keys(READY_MODULES) as Module[]).filter((m) => value.includes(m) !== on.includes(m));
+  const save = useMutation({
+    mutationFn: () =>
+      api.updateOrganization({ modules: Object.fromEntries(changed.map((m) => [m, value.includes(m)])) }),
+    // What's in the menu and on most pages depends on it.
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+  return (
+    <form
+      id="modules"
+      className="card flex max-w-[560px] flex-col gap-4 p-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <h2>Modules</h2>
+      <p>Turn on the parts of Palouse you want to use. Turning one off hides it, and keeps what's in it.</p>
+      <ModuleList on={value} onChange={setValue} />
+      {save.error && <Alert>{save.error.message}</Alert>}
+      <button type="submit" className="btn self-start" disabled={save.isPending || !changed.length}>
+        Save modules
       </button>
     </form>
   );

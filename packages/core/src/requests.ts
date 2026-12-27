@@ -25,7 +25,7 @@ const OPEN_MAX = 50;
 const GONE = "Someone who left";
 
 /** Members see only what they asked for. Reviewers and admins see everything. */
-const visible = (ctx: Context, id?: string) =>
+export const visible = (ctx: Context, id?: string) =>
   and(
     eq(appRequest.organizationId, ctx.organizationId),
     ctx.role === "member" ? eq(appRequest.requestedBy, ctx.user.id) : undefined,

@@ -209,7 +209,7 @@ export function AppDetail() {
   });
   return (
     <>
-      <PageHeader back={<Back to="/">Apps</Back>} title={app.name} sub={app.description || "No description yet."}>
+      <PageHeader back={<Back to="/apps">Apps</Back>} title={app.name} sub={app.description || "No description yet."}>
         {app.canEdit && (
           <>
             <button type="button" className="btn" disabled={retire.isPending} onClick={() => retire.mutate()}>

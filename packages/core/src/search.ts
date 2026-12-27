@@ -1,0 +1,99 @@
+import { schema } from "@palouse/db";
+import { SEARCH_MIN, type SearchHit, systemKey } from "@palouse/schemas";
+import { and, asc, eq, ilike, isNull, or } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { type Context, inTenant, requireModule } from "./context.ts";
+import { visible as visibleRequests } from "./requests.ts";
+import { mostUrgent, ownerJoin, visibleTo } from "./scans.ts";
+
+const { app, appRequest, finding, person, system, team } = schema;
+/** Of each kind. */
+const LIMIT = 10;
+const DETAIL_MAX = 140;
+
+/** Looks through everything this person may open, and nothing else. */
+export async function search(ctx: Context, q: string): Promise<SearchHit[]> {
+  requireModule(ctx, "systems");
+  if (q.length < SEARCH_MIN) return [];
+  const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const has = (...columns: AnyPgColumn[]) => or(...columns.map((c) => ilike(c, pattern)));
+  const key = systemKey(q);
+  const org = ctx.organizationId;
+  return inTenant(ctx, async (tx) => {
+    const apps = await tx
+      .select({ id: app.id, name: app.name, detail: app.description })
+      .from(app)
+      .where(and(eq(app.organizationId, org), has(app.name, app.description)))
+      .orderBy(asc(app.name))
+      .limit(LIMIT);
+    const systems = await tx
+      .select({ id: system.id, name: system.name, vendor: system.vendorName, category: system.category })
+      .from(system)
+      .where(
+        and(
+          eq(system.organizationId, org),
+          or(
+            has(system.name, system.vendorName, system.category, system.description),
+            // "net suite" finds NetSuite.
+            key ? ilike(system.nameKey, `%${key}%`) : undefined,
+          ),
+        ),
+      )
+      .orderBy(asc(system.name))
+      .limit(LIMIT);
+    const people = await tx
+      .select({ id: person.id, name: person.name, title: person.title, email: person.email })
+      .from(person)
+      .where(and(eq(person.organizationId, org), has(person.name, person.email, person.title)))
+      .orderBy(asc(person.name))
+      .limit(LIMIT);
+    const teams = await tx
+      .select({ id: team.id, name: team.name, detail: team.description })
+      .from(team)
+      .where(and(eq(team.organizationId, org), has(team.name, team.description)))
+      .orderBy(asc(team.name))
+      .limit(LIMIT);
+    // Requests are closed to tokens, so a search can't be a way around that.
+    const requests = ctx.token
+      ? []
+      : await tx
+          .select({ id: appRequest.id, name: appRequest.name, detail: appRequest.purpose })
+          .from(appRequest)
+          .where(and(visibleRequests(ctx), has(appRequest.name, appRequest.purpose)))
+          .orderBy(asc(appRequest.name))
+          .limit(LIMIT);
+    const findings = await tx
+      .select({ id: finding.id, name: finding.title, app: app.name, path: finding.path })
+      .from(finding)
+      .innerJoin(app, and(eq(app.organizationId, finding.organizationId), eq(app.id, finding.appId)))
+      .leftJoin(person, ownerJoin)
+      .where(
+        and(
+          eq(finding.organizationId, org),
+          eq(finding.state, "open"),
+          isNull(app.retiredAt),
+          visibleTo(ctx),
+          has(finding.title, finding.path),
+        ),
+      )
+      .orderBy(...mostUrgent, asc(finding.id))
+      .limit(LIMIT);
+    const hits: SearchHit[] = [
+      ...apps.map((r) => ({ type: "app" as const, ...r })),
+      ...systems.map(({ vendor, category, ...r }) => ({
+        type: "system" as const,
+        ...r,
+        detail: [vendor, category].filter(Boolean).join(", "),
+      })),
+      ...people.map(({ title, email, ...r }) => ({ type: "person" as const, ...r, detail: title ?? email ?? "" })),
+      ...teams.map((r) => ({ type: "team" as const, ...r })),
+      ...requests.map((r) => ({ type: "request" as const, ...r })),
+      ...findings.map(({ app: name, path, ...r }) => ({
+        type: "finding" as const,
+        ...r,
+        detail: [name, path].filter(Boolean).join(", "),
+      })),
+    ];
+    return hits.map((h) => ({ ...h, detail: h.detail.slice(0, DETAIL_MAX) }));
+  });
+}

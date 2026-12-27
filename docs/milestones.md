@@ -19,8 +19,8 @@ Palouse is taking in everything from Patch, Studio Palouse's systems catalog, as
 
 | Phase | What | Done when |
 |---|---|---|
-| 1 | **Spec** | The design, tables, permissions and navigation are approved. No code before this |
-| 2 | **Foundation** | An admin can turn modules on and off. With all of them off, Palouse looks and works as it did before. Navigation, the More page, the Overview and search work on desktop and phone, and a system's owner can edit only that system |
+| 1 | **Spec** (done) | The design, tables, permissions and navigation are approved. No code before this |
+| 2 | **Foundation** (in review) | An admin can turn modules on and off. With all of them off, Palouse looks and works as it did before. Navigation, the More page, the Overview and search work on desktop and phone, and a system's owner can edit only that system |
 | 3a | **Systems** | An admin adds systems from the starter catalog, names an owner, and the owner posts an outage that everyone sees. Combining two systems loses nothing |
 | 3b | **Import, export and setup** | An exported file imports again with no changes. Entra apps can be added as systems. A new organization gets from sign-up to a filled list |
 | 4 | **Use cases, artifacts and incidents** | A member's submission waits for the owner, is declined, and is visible only to its author until it's sent again and approved |

@@ -49,7 +49,7 @@ export function NewAppByHand() {
   return (
     <>
       <PageHeader
-        back={<Back to="/">Apps</Back>}
+        back={<Back to="/apps">Apps</Back>}
         title="Add an app by hand"
         sub="For apps that have no repo, like Power Apps or Retool."
       />
@@ -65,7 +65,7 @@ export function EditApp() {
   return (
     <>
       <PageHeader
-        back={<Back to="/">Apps</Back>}
+        back={<Back to="/apps">Apps</Back>}
         title={`Edit ${app.name}`}
         sub="Every change goes in the activity log."
       />
@@ -124,13 +124,13 @@ export function AppForm({
       let ownerId = owner;
       if (owner === NEW || owner === SUGGESTED) {
         const name = owner === NEW ? text("newOwner") : (suggested?.name ?? "");
-        ownerId = (await api.createPerson(name)).id;
+        ownerId = (await api.createPerson({ name })).id;
         await queryClient.invalidateQueries({ queryKey: ["people"] });
         setOwner(ownerId);
       }
       let teamId = team;
       if (team === NEW) {
-        teamId = (await api.createTeam(text("newTeam"))).id;
+        teamId = (await api.createTeam({ name: text("newTeam") })).id;
         await queryClient.invalidateQueries({ queryKey: ["teams"] });
         setTeam(teamId);
       }
@@ -286,7 +286,7 @@ export function AppForm({
             Cancel
           </Link>
         ) : (
-          <Link to="/" className="btn">
+          <Link to="/apps" className="btn">
             Cancel
           </Link>
         )}

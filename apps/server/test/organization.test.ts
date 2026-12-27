@@ -88,8 +88,21 @@ describe("deleting an organization", () => {
     await both.call("POST", "/invitations/accept", { token: await invite(kept.id, both.email, "member") });
     const owner = (await admin.call("POST", "/people", { name: "Owner" })).body.id;
     const team = (await admin.call("POST", "/teams", { name: "Team" })).body.id;
-    const app = (await admin.call("POST", "/apps", { name: "App", riskTier: "team", ownerId: owner, teamId: team }))
-      .body.id;
+    const systems = [{ name: "NetSuite", classification: "internal" }];
+    const made = await admin.call("POST", "/apps", {
+      name: "App",
+      riskTier: "team",
+      ownerId: owner,
+      teamId: team,
+      systems,
+    });
+    const [app, system] = [made.body.id, made.body.systems[0].id];
+    await admin.call("PATCH", "/organization", { modules: { systems: true } });
+    await admin.call("PATCH", `/people/${owner}`, { title: "Controller", teamId: team });
+    await admin.call("PATCH", `/systems/${system}`, { supportTeamId: team });
+    await ownerDb
+      .insert(schema.systemOwner)
+      .values({ organizationId: gone.id, systemId: system, personId: owner, kind: "business" });
     const base = { organizationId: gone.id, appId: app };
     const [scan] = await ownerDb
       .insert(schema.scan)

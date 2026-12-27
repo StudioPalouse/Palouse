@@ -32,7 +32,7 @@ const PALOUSE = { id: null, name: "Palouse" };
 /** Findings say what's wrong with an app, so members see only those of apps they added or own. */
 export const visibleTo = (ctx: Context): SQL | undefined =>
   ctx.role === "member" ? or(eq(app.createdBy, ctx.user.id), eq(person.userId, ctx.user.id)) : undefined;
-const ownerJoin = and(eq(person.organizationId, app.organizationId), eq(person.id, app.ownerId));
+export const ownerJoin = and(eq(person.organizationId, app.organizationId), eq(person.id, app.ownerId));
 
 const summaryOf = (row: ScanRow, requestedBy: string | null): ScanSummary => ({
   id: row.id,

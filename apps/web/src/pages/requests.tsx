@@ -75,7 +75,7 @@ export function NewRequest() {
   return (
     <>
       <PageHeader
-        back={<Back to="/">Apps</Back>}
+        back={<Back to="/apps">Apps</Back>}
         title="Ask for a new app"
         sub="Takes about two minutes. Personal tools with no company data don't need a request."
       />
@@ -90,7 +90,7 @@ export function EditRequest() {
   return (
     <>
       <PageHeader
-        back={<Back to="/">Apps</Back>}
+        back={<Back to="/apps">Apps</Back>}
         title={`Change your request for ${request.name}`}
         sub="Saving sends it to the reviewers again."
       />
@@ -209,7 +209,7 @@ function RequestForm({ request }: { request?: AppRequestDetail }) {
               Cancel
             </Link>
           ) : (
-            <Link to="/" className="btn">
+            <Link to="/apps" className="btn">
               Cancel
             </Link>
           )}
@@ -245,7 +245,7 @@ export function RequestDetail() {
   return (
     <>
       <PageHeader
-        back={<Back to="/">Apps</Back>}
+        back={<Back to="/apps">Apps</Back>}
         title={request.name}
         sub={`${request.isYours ? "You" : request.requestedBy} asked for this app on ${formatMoment(request.createdAt)}.`}
       >

@@ -26,7 +26,7 @@ export function NewApp() {
   return (
     <>
       <PageHeader
-        back={<Back to="/">Apps</Back>}
+        back={<Back to="/apps">Apps</Back>}
         title="Add an app"
         sub="Point Palouse at its repo and it fills in the details."
       >
@@ -63,7 +63,7 @@ export function LinkRepo() {
   return (
     <>
       <PageHeader
-        back={<Back to="/">Apps</Back>}
+        back={<Back to="/apps">Apps</Back>}
         title={`Link a repo to ${app.name}`}
         sub="Palouse fills in what's missing and keeps the rest."
       />
