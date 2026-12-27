@@ -195,6 +195,7 @@ const BY_CATEGORY: Record<string, Entry[]> = {
     ["Cloudflare", "Cloudflare", "cloudflare.com"],
     ["CrowdStrike Falcon", "CrowdStrike", "crowdstrike.com"],
     ["Darktrace", "Darktrace", "darktrace.com"],
+    ["Drata", "Drata", "drata.com"],
     ["KnowBe4", "KnowBe4", "knowbe4.com"],
     [
       "Microsoft Defender for Endpoint",
@@ -207,8 +208,11 @@ const BY_CATEGORY: Record<string, Entry[]> = {
     ["Proofpoint", "Proofpoint", "proofpoint.com"],
     ["Rapid7 InsightVM", "Rapid7", "rapid7.com"],
     ["SentinelOne", "SentinelOne", "sentinelone.com"],
+    ["Snyk", "Snyk", "snyk.io"],
     ["Splunk", "Cisco", "splunk.com"],
     ["Tenable", "Tenable", "tenable.com"],
+    ["Vanta", "Vanta", "vanta.com"],
+    ["Wiz", "Google", "wiz.io"],
     ["Zscaler", "Zscaler", "zscaler.com"],
   ],
   "Device management": [
@@ -228,6 +232,7 @@ const BY_CATEGORY: Record<string, Entry[]> = {
     ["JetBrains IDEs", "JetBrains", "jetbrains.com"],
     ["Postman", "Postman", "postman.com"],
     ["Sentry", "Sentry", "sentry.io"],
+    ["SonarQube", "Sonar", "sonarsource.com"],
     ["Vercel", "Vercel", "vercel.com"],
     ["Visual Studio", "Microsoft", "visualstudio.microsoft.com"],
   ],
