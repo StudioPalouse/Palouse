@@ -13,6 +13,7 @@ import { and, asc, count, eq, gt, inArray, isNotNull, isNull, type SQL } from "d
 import { audit, changesTo } from "./audit.ts";
 import { type Context, inTenant, requireModule, requireRole } from "./context.ts";
 import { AppError, isDuplicate, notFound } from "./errors.ts";
+import { shownSystems } from "./system-access.ts";
 
 const { app, appRequest, invitation, person, system, systemOwner, team } = schema;
 const EMAIL_TAKEN = "Someone with that email address is already listed";
@@ -78,13 +79,13 @@ export function getPerson(ctx: Context, id: string): Promise<PersonDetail> {
   return inTenant(ctx, async (tx) => {
     const found = await onePerson(tx, ctx, id);
     const systems = await tx
-      .select({ id: system.id, name: system.name, kind: systemOwner.kind })
+      .select({ id: system.id, name: system.name, kind: systemOwner.kind, systemKind: system.kind })
       .from(systemOwner)
       .innerJoin(
         system,
         and(eq(system.organizationId, systemOwner.organizationId), eq(system.id, systemOwner.systemId)),
       )
-      .where(and(eq(systemOwner.organizationId, ctx.organizationId), eq(systemOwner.personId, id)))
+      .where(and(shownSystems(ctx), eq(systemOwner.organizationId, ctx.organizationId), eq(systemOwner.personId, id)))
       .orderBy(asc(system.name), asc(systemOwner.kind));
     return { ...found, systems, apps: await appsInUse(tx, ctx, eq(app.ownerId, id)) };
   });
@@ -149,7 +150,8 @@ export function updatePerson(ctx: Context, id: string, input: UpdatePersonInput)
   }).catch(orTaken("person_organization_id_email_unique", EMAIL_TAKEN));
 }
 
-const listed = (names: string[]) =>
+/** The first few names, and how many more there are. */
+export const listed = (names: string[]) =>
   names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
 
 export function deletePerson(ctx: Context, id: string): Promise<void> {

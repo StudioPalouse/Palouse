@@ -24,6 +24,8 @@ type Item = {
     | "/findings"
     | "/policies"
     | "/systems"
+    | "/services"
+    | "/vendors"
     | "/people"
     | "/teams"
     | "/members"
@@ -50,7 +52,14 @@ const [OVERVIEW, APPS, FINDINGS, SYSTEMS] = MAIN as [Item, Item, Item, Item];
 const sidebarGroups = (role: Role): { label: string; items: Item[] }[] => [
   { label: "Overview", items: [OVERVIEW] },
   { label: "Development", items: [APPS, FINDINGS, { to: "/policies", icon: "policies", label: "Policies" }] },
-  { label: "Catalog", items: [SYSTEMS] },
+  {
+    label: "Catalog",
+    items: [
+      SYSTEMS,
+      ...(modulesOn("services") ? [{ to: "/services", icon: "services", label: "Services" } as const] : []),
+      ...(modulesOn("vendors") ? [{ to: "/vendors", icon: "vendors", label: "Vendors" } as const] : []),
+    ],
+  },
   {
     label: "Organization",
     items: [

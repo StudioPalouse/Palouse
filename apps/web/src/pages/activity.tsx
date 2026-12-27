@@ -1,9 +1,9 @@
-import { type AuditEvent, type Module, READY_MODULES } from "@palouse/schemas";
+import { type AuditEvent, type Module, type OwnerKind, READY_MODULES, type SystemStatus } from "@palouse/schemas";
 import { Alert, Icon } from "@palouse/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, queries } from "../api.ts";
-import { formatMoment, plural } from "../format.ts";
-import { PageHeader } from "../layout.tsx";
+import { formatMoment, OWNER_LABEL, plural, SYSTEM_STATUS_LABEL } from "../format.ts";
+import { PageHeader, useMe } from "../layout.tsx";
 
 const ACTIONS: Record<string, string> = {
   "app.registered": "added",
@@ -19,6 +19,16 @@ const ACTIONS: Record<string, string> = {
   "request.added": "added an app for the request",
   "scan.requested": "started a scan of",
   "scan.finished": "finished scanning",
+  "system.created": "added the system",
+  "system.deleted": "deleted the system",
+  "system.owner_added": "named an owner of",
+  "system.status_posted": "posted an update on",
+  "system.status_removed": "removed an update on",
+  "system.logo_changed": "uploaded a logo for",
+  "system.logo_removed": "removed the logo of",
+  "vendor.created": "added the vendor",
+  "vendor.updated": "changed the vendor",
+  "vendor.deleted": "deleted the vendor",
   "system.updated": "changed the details of",
   "system.owner_removed": "removed an owner from",
   "system.renamed": "renamed a system to",
@@ -75,6 +85,10 @@ const FIELDS: Record<string, string> = {
   supportKind: "Support by",
   supportContact: "Support contact",
   supportTeam: "Support team",
+  securityUrl: "Security page",
+  contactName: "Contact name",
+  contactEmail: "Contact email",
+  contactPhone: "Contact phone",
   // Entries from before systems were records of their own.
   dataSources: "Data",
 };
@@ -139,6 +153,26 @@ export const ActivityEntries = ({ events }: { events: AuditEvent[] }) => (
   </ol>
 );
 
+/** The last few changes to one record, for the people who can read the log. */
+export function RecordActivity({ id }: { id: string }) {
+  const { org } = useMe();
+  const { data } = useQuery({ ...queries.auditAbout(id), enabled: org.role !== "member" });
+  if (!data?.length) return null;
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="px-1">Recent activity</h2>
+      <ActivityEntries events={data.slice(0, 8)} />
+    </section>
+  );
+}
+
+/** What one entry was about, when that isn't a change from one value to another. */
+function aboutEntry({ action, before, after }: AuditEvent) {
+  const about = after ?? before;
+  if (/^system\.owner_/.test(action) && about?.owner) return `${about.owner}, ${OWNER_LABEL[about.kind as OwnerKind]}`;
+  return /^system\.status_/.test(action) ? SYSTEM_STATUS_LABEL[about?.status as SystemStatus] : null;
+}
+
 function Entry({ event }: { event: AuditEvent }) {
   const changes =
     event.before && event.after
@@ -159,6 +193,7 @@ function Entry({ event }: { event: AuditEvent }) {
           {label(field)}: {show(event.before?.[field], field)} to {show(event.after?.[field], field)}
         </p>
       ))}
+      {aboutEntry(event) && <p className="small [overflow-wrap:anywhere]">{aboutEntry(event)}</p>}
       {typed.length > 0 && <p className="small">Changed: {typed.join(", ")}</p>}
       {event.after?.ownRequest === true && <p className="small">Decided on their own request</p>}
       {event.action === "scan.finished" && event.after && (

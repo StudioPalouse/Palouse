@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { assertRestrictedRole, createDb } from "@palouse/db";
 import { createGitHub } from "@palouse/ingest";
 import { claude } from "@palouse/review";
+import { safeGet } from "@palouse/safe-fetch";
 import { createServer } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { config } from "./config.ts";
@@ -28,6 +29,7 @@ const app = createServer({
   github,
   ...(worker ? { onScan: worker.wake } : {}),
   ...(existsSync(webRoot) ? { webRoot } : {}),
+  ...(config.siteIcons ? { readPublic: safeGet } : {}),
 });
 const jobs = createJobs({ db, handlers: handlers(db), schedules: SCHEDULES });
 worker?.start();

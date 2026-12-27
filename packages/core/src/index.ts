@@ -6,6 +6,7 @@ export * from "./directory.ts";
 export { AppError } from "./errors.ts";
 export { getFixPrompt } from "./fix-prompt.ts";
 export { addJob, addScheduled, claimJob, failJob, finishJob, type Job, nextJobAt, releaseJob } from "./jobs.ts";
+export { deleteSystemLogo, getIcon, getSystemLogo, type Image, iconsIn, imageType, setSystemLogo } from "./logos.ts";
 export * from "./members.ts";
 export { listNotifications, readNotifications } from "./notifications.ts";
 export { deleteOrganization, finishOnboarding, updateOrganization } from "./organizations.ts";
@@ -45,5 +46,17 @@ export {
 } from "./sources.ts";
 export * from "./staff.ts";
 export { createStandard, deleteStandard, listStandards, updateStandard } from "./standards.ts";
-export { listSystems, updateSystem } from "./systems.ts";
+export { getStarterCatalog } from "./starter-catalog.ts";
+export { deleteSystemUpdate, listSystemUpdates, postSystemUpdate } from "./system-status.ts";
+export {
+  addSystemOwner,
+  createSystem,
+  createSystems,
+  deleteSystem,
+  getSystem,
+  listSystems,
+  removeSystemOwner,
+  updateSystem,
+} from "./systems.ts";
+export { createVendor, deleteVendor, getVendor, listVendors, updateVendor } from "./vendors.ts";
 export { isWorkEmail, WORK_EMAIL } from "./work-email.ts";

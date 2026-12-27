@@ -10,8 +10,10 @@ import type {
   Connections,
   CreateAppInput,
   CreatePersonInput,
+  CreateSystemInput,
   CreateTeamInput,
   CreateTokenInput,
+  CreateVendorInput,
   DecideRequestInput,
   Finding,
   FindingDetail,
@@ -22,12 +24,15 @@ import type {
   Invitation,
   Me,
   Member,
+  Module,
   NewApiToken,
+  NewSystems,
   Notifications,
   OnboardingInput,
   Overview,
   Person,
   PersonDetail,
+  PersonRef,
   Repository,
   Role,
   Scan,
@@ -36,7 +41,12 @@ import type {
   SignUpPreview,
   Standard,
   StandardInput,
+  StarterCatalog,
   System,
+  SystemOwnerInput,
+  SystemPage,
+  SystemUpdate,
+  SystemUpdateInput,
   Team,
   TeamDetail,
   UpdateAppInput,
@@ -45,6 +55,9 @@ import type {
   UpdateRequestInput,
   UpdateSystemInput,
   UpdateTeamInput,
+  UpdateVendorInput,
+  Vendor,
+  VendorPage,
 } from "@palouse/schemas";
 import { moduleOn } from "@palouse/schemas";
 import { QueryClient, queryOptions } from "@tanstack/react-query";
@@ -142,6 +155,12 @@ export const queries = {
   signUp: get<{ open: boolean }>(["sign-up"], "/v1/sign-up"),
   standards: get<Standard[]>(["standards"], "/v1/standards"),
   systems: get<System[]>(["systems"], "/v1/systems"),
+  system: (id: string) => get<SystemPage>(["systems", id], `/v1/systems/${encodeURIComponent(id)}`),
+  systemUpdates: (id: string) =>
+    get<SystemUpdate[]>(["systems", id, "updates"], `/v1/systems/${encodeURIComponent(id)}/updates?limit=100`),
+  starterCatalog: get<StarterCatalog>(["starter-catalog"], "/v1/starter-catalog"),
+  vendors: get<Vendor[]>(["vendors"], "/v1/vendors"),
+  vendor: (id: string) => get<VendorPage>(["vendors", id], `/v1/vendors/${encodeURIComponent(id)}`),
   connections: get<Connections>(["connections"], "/v1/connections"),
   repositories: (id: string) =>
     get<{ repositories: Repository[]; more: boolean }>(
@@ -165,13 +184,14 @@ export const queries = {
   invitations: get<Invitation[]>(["invitations"], "/v1/invitations"),
   notifications: get<Notifications>(["notifications"], "/v1/notifications"),
   tokens: get<ApiToken[]>(["tokens"], "/v1/tokens"),
+  auditAbout: (id: string) => get<AuditEvent[]>(["audit", "about", id], `/v1/audit?about=${encodeURIComponent(id)}`),
   auditCheck: get<AuditCheck>(["audit", "check"], "/v1/audit/verify"),
 };
 
-/** Whether the organization on screen uses modules. They all build on Systems, so that's the one to ask about. */
-export function modulesOn() {
+/** Whether the organization on screen uses a module. They all build on Systems, so that's the one to ask about first. */
+export function modulesOn(module: Module = "systems") {
   const org = currentOrg.pick(queryClient.getQueryData<Me>(queries.me.queryKey)?.organizations ?? []);
-  return !!org && moduleOn(org.modules, "systems");
+  return !!org && moduleOn(org.modules, module);
 }
 
 export const api = {
@@ -221,6 +241,18 @@ export const api = {
   readNotifications: (ids?: string[]) => call("POST", "/v1/notifications/read", ids ? { ids } : {}),
   inspectRepo: (input: InspectRepoInput) => call<Inspection>("POST", "/v1/repo-inspections", input),
   updateSystem: (id: string, input: UpdateSystemInput) => call<{ id: string }>("PATCH", `/v1/systems/${id}`, input),
+  createSystem: (input: CreateSystemInput) => call<PersonRef>("POST", "/v1/systems", input),
+  createSystems: (systems: CreateSystemInput[]) => call<NewSystems>("POST", "/v1/systems/bulk", { systems }),
+  deleteSystem: (id: string) => call("DELETE", `/v1/systems/${id}`),
+  addSystemOwner: (id: string, input: SystemOwnerInput) => call("POST", `/v1/systems/${id}/owners`, input),
+  removeSystemOwner: (id: string, ownerId: string) => call("DELETE", `/v1/systems/${id}/owners/${ownerId}`),
+  postSystemUpdate: (id: string, input: SystemUpdateInput) => call("POST", `/v1/systems/${id}/updates`, input),
+  deleteSystemUpdate: (id: string, updateId: string) => call("DELETE", `/v1/systems/${id}/updates/${updateId}`),
+  setSystemLogo: (id: string, dataUrl: string) => call("PUT", `/v1/systems/${id}/logo`, { dataUrl }),
+  deleteSystemLogo: (id: string) => call("DELETE", `/v1/systems/${id}/logo`),
+  createVendor: (input: CreateVendorInput) => call<{ id: string }>("POST", "/v1/vendors", input),
+  updateVendor: (id: string, input: UpdateVendorInput) => call<{ id: string }>("PATCH", `/v1/vendors/${id}`, input),
+  deleteVendor: (id: string) => call("DELETE", `/v1/vendors/${id}`),
   connectGitHub: (installed: boolean) => call<{ url: string }>("POST", "/v1/connections/github", { installed }),
   disconnect: (id: string) => call("DELETE", `/v1/connections/${id}`),
   updateOrganization: (input: UpdateOrganizationInput) => call("PATCH", "/v1/organization", input),

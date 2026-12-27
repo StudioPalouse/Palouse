@@ -204,7 +204,7 @@ Core never imports from `/ee`. The server loads `/ee` through a registration int
                                                 └──► webhooks and email
 ```
 
-The server also makes two kinds of request for the Systems module: site icons, through the guarded client, and Microsoft's own addresses for the Entra import.
+The server also makes two kinds of request for the Systems module: site icons, through the guarded client (`packages/safe-fetch`), and Microsoft's own addresses for the Entra import. Icons come only from the websites that an organization's systems and vendors link to, and from those in the starter catalog. `PALOUSE_SITE_ICONS=false` turns them off.
 
 ## 4. Scanner isolation
 
@@ -283,7 +283,7 @@ Phase 2 has added its tables. The rest don't exist yet. The number is the phase 
 | Table | Phase | Key fields |
 |---|---|---|
 | `organization_settings` | 2 | One row per organization: modules that are on. Phase 3b adds when the checklist was dismissed. No row means nothing was chosen. It's a table of its own because the admin portal's login can read all of `organization`. People can read the row of an organization they belong to before it's chosen, because the menu depends on it |
-| `system`, more fields | 2 | kind (system, service), description, category, vendor name, link, status page, lifecycle (evaluating, pilot, active, sunsetting, retired), criticality (low, medium, high, critical), whether people build on it, support kind (email, form), support contact, support team. `vendor_id` comes in 3a |
+| `system`, more fields | 2 | kind (system, service), description, category, vendor name, link, status page, lifecycle (evaluating, pilot, active, sunsetting, retired), criticality (low, medium, high, critical), whether people build on it, support kind (email, form), support contact, support team. Phase 3a adds `vendor_id`, and the vendor name becomes a copy of that vendor's |
 | `person`, `team`, more fields | 2 | Person: job title, team. Team: description |
 | `system_owner` | 2 | system, person, kind (business, technical, admin, champion). Unique on all three |
 | `vendor` | 3a | name, name_key, website, status page, security page, contact name, email and phone, notes. Unique on name_key |
@@ -619,7 +619,8 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Connected agents | 6 | `GET /connected-agents`, `DELETE /connected-agents/:id` | |
 
 - **Read tokens reach more than they do today** once a module is on, including vendor contacts and incidents. The Security page and the token form will say so.
-- **Images and downloads** are plain links, which can't send the header that names the organization. Those `GET` routes also take it as a query parameter, checked against the person's memberships in the same way.
+- **Images and downloads** are plain links, which can't send the header that names the organization. Those `GET` routes also take it as a query parameter, checked against the person's memberships in the same way. A system with no image gets an empty answer (204), and the page shows its first letter.
+- **`GET /audit`** takes `about`, a record's id, for the recent activity on that record's page.
 - **Body limits:** 256 KB everywhere, except CSV imports (a file of up to 2 MB and 2,000 rows) and logos (256 KB before encoding).
 - **An import is all or nothing.** Blank cells never erase, owners are only added, and cells that a spreadsheet would run as a formula are exported as text.
 - **Changing the council or modules** needs a recent code, like other changes to who can do what.

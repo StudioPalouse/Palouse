@@ -12,6 +12,7 @@ import {
   type ScanReview,
   SUPPORT_KINDS,
   SYSTEM_KINDS,
+  SYSTEM_STATUSES,
   TOKEN_SCOPES,
 } from "@palouse/schemas";
 import { sql } from "drizzle-orm";
@@ -19,6 +20,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   bigint,
   boolean,
+  customType,
   date,
   foreignKey,
   index,
@@ -38,6 +40,7 @@ const id = () => uuid("id").primaryKey().defaultRandom();
 const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
 const createdAt = () => at("created_at").notNull().defaultNow();
 const updatedAt = () => at("updated_at").notNull().defaultNow();
+const bytes = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 
 // Sign-in tables, owned by Better Auth. Not tied to one organization.
 export const user = pgTable("user", {
@@ -311,6 +314,27 @@ export const app = pgTable(
  * A system that apps connect to, such as NetSuite. A scan or an app form adds one with only a name. The rest is for
  * the Systems module, and stays as it was when the module is turned off.
  */
+/** A company behind systems and services, and who to call there. */
+export const vendor = pgTable(
+  "vendor",
+  {
+    id: id(),
+    organizationId: org(),
+    name: text("name").notNull(),
+    /** From vendorKey, so "Microsoft" and "Microsoft Corporation" are one vendor. */
+    nameKey: text("name_key").notNull(),
+    website: text("website"),
+    statusPageUrl: text("status_page_url"),
+    securityUrl: text("security_url"),
+    contactName: text("contact_name"),
+    contactEmail: text("contact_email"),
+    contactPhone: text("contact_phone"),
+    notes: text("notes").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.organizationId, t.id), unique().on(t.organizationId, t.nameKey)],
+);
+
 export const system = pgTable(
   "system",
   {
@@ -322,6 +346,8 @@ export const system = pgTable(
     kind: text("kind", { enum: SYSTEM_KINDS }).notNull().default("system"),
     description: text("description").notNull().default(""),
     category: text("category"),
+    vendorId: uuid("vendor_id"),
+    /** A copy of the vendor's name, for lists and search. Whatever renames the vendor changes it here too. */
     vendorName: text("vendor_name"),
     url: text("url"),
     statusPageUrl: text("status_page_url"),
@@ -337,7 +363,9 @@ export const system = pgTable(
   (t) => [
     unique().on(t.organizationId, t.id),
     unique().on(t.organizationId, t.nameKey),
+    index().on(t.organizationId, t.vendorId),
     foreignKey({ columns: [t.organizationId, t.supportTeamId], foreignColumns: [team.organizationId, team.id] }),
+    foreignKey({ columns: [t.organizationId, t.vendorId], foreignColumns: [vendor.organizationId, vendor.id] }),
   ],
 );
 
@@ -358,6 +386,57 @@ export const systemOwner = pgTable(
     foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
     foreignKey({ columns: [t.organizationId, t.personId], foreignColumns: [person.organizationId, person.id] }),
   ],
+);
+
+/** What owners tell everyone about a system. The newest one says how it is now. */
+export const systemUpdate = pgTable(
+  "system_update",
+  {
+    id: id(),
+    organizationId: org(),
+    systemId: uuid("system_id").notNull(),
+    status: text("status", { enum: SYSTEM_STATUSES }).notNull(),
+    message: text("message").notNull(),
+    userId: text("user_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index().on(t.organizationId, t.systemId, t.createdAt),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
+/** A logo that someone uploaded. Without one, the system has the icon of its website. */
+export const systemLogo = pgTable(
+  "system_logo",
+  {
+    organizationId: org(),
+    systemId: uuid("system_id").notNull(),
+    contentType: text("content_type").notNull(),
+    image: bytes("image").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.systemId] }),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
+/**
+ * Icons fetched from websites. Each organization has its own copy, so none can tell what another one looked up.
+ * Without an image, the last try found nothing.
+ */
+export const siteIcon = pgTable(
+  "site_icon",
+  {
+    organizationId: org(),
+    domain: text("domain").notNull(),
+    contentType: text("content_type"),
+    image: bytes("image"),
+    sourceUrl: text("source_url"),
+    fetchedAt: at("fetched_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.domain] })],
 );
 
 export const appSystem = pgTable(

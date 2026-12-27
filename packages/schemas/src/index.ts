@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { vendorKey } from "./vendor-match.ts";
 
 export { STARTER_STANDARDS } from "./starters.ts";
+export { matchVendor, vendorKey } from "./vendor-match.ts";
 export { compareVersions, packageAdvice, updateFor } from "./versions.ts";
 
 export const ROLES = ["admin", "reviewer", "member"] as const;
@@ -80,7 +82,16 @@ export const READY_MODULES: Partial<Record<Module, { label: string; about: strin
   systems: {
     label: "Systems",
     about:
-      "Keep your list of systems here. For now this adds an overview, search, and pages for your people and teams. Owners, support contacts and status for each system come next.",
+      "Keep your list of systems here, with who owns each one, where to get help and whether it's working. Adds an overview, search, and pages for your people and teams.",
+  },
+  services: {
+    label: "Services",
+    about: "List outside services apart from systems, such as payroll, benefits or a retirement plan. Needs Systems.",
+  },
+  vendors: {
+    label: "Vendors",
+    about:
+      "Keep a page for each company behind your systems, with who to call there and where it posts outages. Needs Systems.",
   },
 };
 /** Every module builds on Systems, so with that off they're all off. What was chosen for them is kept. */
@@ -92,6 +103,9 @@ export const SYSTEM_KINDS = ["system", "service"] as const;
 export const LIFECYCLES = ["evaluating", "pilot", "active", "sunsetting", "retired"] as const;
 export const CRITICALITIES = ["low", "medium", "high", "critical"] as const;
 export const SUPPORT_KINDS = ["email", "form"] as const;
+export const SYSTEM_STATUSES = ["operational", "degraded", "outage", "maintenance"] as const;
+export type SystemKind = (typeof SYSTEM_KINDS)[number];
+export type SystemStatus = (typeof SYSTEM_STATUSES)[number];
 /** Each gives the same access, to that system only. */
 export const OWNER_KINDS = ["business", "technical", "admin", "champion"] as const;
 export type OwnerKind = (typeof OWNER_KINDS)[number];
@@ -115,12 +129,15 @@ const optionalText = (max: number) =>
     .max(max, `Use ${max} characters or fewer`)
     .nullable()
     .transform((v) => v || null);
+/** Two ways of writing one vendor have the same key, so there has to be something to make it from. */
+const vendorName = name.refine((v) => vendorKey(v) !== "", "Use at least one letter or number");
 /** What the Systems module keeps about a system, besides its name. */
 const systemDetails = z.strictObject({
   kind: z.enum(SYSTEM_KINDS),
   description: z.string().trim().max(2_000, "Use 2000 characters or fewer"),
   category: optionalText(100),
-  vendorName: optionalText(120),
+  /** Links it to that vendor. One that isn't listed yet is added, if an admin asked. */
+  vendorName: z.union([z.literal("").transform(() => null), vendorName]).nullable(),
   url: webUrl.nullable(),
   statusPageUrl: webUrl.nullable(),
   lifecycle: z.enum(LIFECYCLES),
@@ -147,6 +164,63 @@ export const updateSystemInput = systemDetails
     "Combine them first, then change the details",
   );
 export type UpdateSystemInput = z.infer<typeof updateSystemInput>;
+export const createSystemInput = systemDetails.partial().extend({ name: systemName });
+export type CreateSystemInput = z.infer<typeof createSystemInput>;
+export const createSystemsInput = z.strictObject({
+  systems: z.array(createSystemInput).min(1, "Pick at least one").max(500, "Add 500 at a time, at most"),
+});
+export const systemOwnerInput = z.strictObject({ personId: z.uuid(), kind: z.enum(OWNER_KINDS) });
+export type SystemOwnerInput = z.infer<typeof systemOwnerInput>;
+export const systemUpdateInput = z.strictObject({
+  status: z.enum(SYSTEM_STATUSES),
+  message: z.string().trim().min(1, "Say what's happening").max(5_000, "Use 5,000 characters or fewer"),
+});
+export type SystemUpdateInput = z.infer<typeof systemUpdateInput>;
+export const systemUpdatesQuery = z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(20) });
+/** The image itself, before it's written as text to send it. */
+export const LOGO_MAX = 256 * 1024;
+export const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
+export const systemLogoInput = z.strictObject({
+  dataUrl: z.string().regex(/^data:[^;,]*;base64,[A-Za-z0-9+/]+={0,2}$/, "Choose an image"),
+});
+
+const vendorFields = z.strictObject({
+  name: vendorName,
+  website: webUrl.nullable(),
+  statusPageUrl: webUrl.nullable(),
+  /** Where it tells customers about security problems. */
+  securityUrl: webUrl.nullable(),
+  /** Someone who works there, such as an account manager. */
+  contactName: optionalText(120),
+  contactEmail: email.nullable(),
+  contactPhone: optionalText(50),
+  notes: z.string().trim().max(5_000, "Use 5,000 characters or fewer"),
+});
+export const createVendorInput = vendorFields.partial().required({ name: true });
+export type CreateVendorInput = z.infer<typeof createVendorInput>;
+export const updateVendorInput = vendorFields.partial().refine((v) => Object.keys(v).length > 0, "Nothing to change");
+export type UpdateVendorInput = z.infer<typeof updateVendorInput>;
+
+const HELP_DESKS: [host: RegExp, name: string][] = [
+  [/(^|\.)service-now\.com$/, "ServiceNow"],
+  [/(^|\.)zendesk\.com$/, "Zendesk"],
+  [/(^|\.)freshservice\.com$/, "Freshservice"],
+  [/(^|\.)freshdesk\.com$/, "Freshdesk"],
+  [/(^|\.)atlassian\.net$/, "Jira Service Management"],
+  [/(^|\.)happyfox\.com$/, "HappyFox"],
+  [/(^|\.)(halopsa|haloitsm)\.com$/, "Halo"],
+  [/(^|\.)forms\.(office|microsoft)\.com$/, "Microsoft Forms"],
+  [/(^|\.)docs\.google\.com$/, "Google Forms"],
+];
+/** Whose request form an address opens, for the ones that are easy to tell. */
+export function helpDesk(address: string): string | null {
+  const host = URL.parse(address)?.hostname ?? "";
+  return HELP_DESKS.find(([pattern]) => pattern.test(host))?.[1] ?? null;
+}
+type Support = { kind: "email" | "form"; contact: string };
+/** What "Get help" opens: an email with the system's name in the subject, or the form. */
+export const helpLink = (system: string, { kind, contact }: Support) =>
+  kind === "form" ? contact : `mailto:${contact}?subject=${encodeURIComponent(`Help with ${system}`)}`;
 
 const appFields = z.strictObject({
   name,
@@ -240,6 +314,11 @@ export const updateTeamInput = teamFields.partial().refine((v) => Object.keys(v)
 export type UpdateTeamInput = z.infer<typeof updateTeamInput>;
 
 export const SEARCH_MIN = 2;
+/** `about` keeps the entries about one record. */
+export const auditQuery = z.strictObject({
+  before: z.coerce.number().int().positive().optional(),
+  about: z.uuid().optional(),
+});
 export const searchQuery = z.strictObject({ q: z.string().trim().max(100, "Use 100 characters or fewer").default("") });
 
 export const createInvitationInput = z.strictObject({ email, role: z.enum(ROLES) });
@@ -609,10 +688,46 @@ export type System = PersonRef & {
   apps: (PersonRef & { classification: Classification; riskTier: RiskTier; detected: boolean })[];
 };
 export type SystemDetails = Omit<SystemDetailsInput, "supportTeamId"> & {
+  /** Null when Vendors is off, because there's no page to open then. */
+  vendorId: string | null;
   supportTeam: PersonRef | null;
-  owners: (PersonRef & { kind: OwnerKind })[];
+  /** The id is of the entry in this list. One person can be here twice, as different kinds of owner. */
+  owners: { id: string; personId: string; name: string; kind: OwnerKind; canSignIn: boolean }[];
+  /** The problem that's open now, or null when it's working. */
+  problem: SystemUpdate | null;
+  /** When a logo was uploaded, or null if there isn't one. */
+  logoAt: string | null;
   /** Admins, and people named as its owners. */
   canEdit: boolean;
+};
+export type SystemUpdate = { id: string; status: SystemStatus; message: string; author: string; createdAt: string };
+export type SystemPage = Omit<System, "details"> & {
+  details: SystemDetails;
+  updates: SystemUpdate[];
+  /** Its own status page, or its vendor's. */
+  statusPage: { url: string; vendors: boolean } | null;
+  vendor: (PersonRef & Pick<Vendor, "website" | "contactName" | "contactEmail" | "contactPhone">) | null;
+  canDelete: boolean;
+};
+export type NewSystems = { created: PersonRef[]; skipped: string[] };
+export type Vendor = PersonRef & {
+  website: string | null;
+  statusPageUrl: string | null;
+  securityUrl: string | null;
+  contactName: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  notes: string;
+  systems: number;
+};
+export type VendorPage = Omit<Vendor, "systems"> & {
+  systems: (PersonRef & { kind: SystemKind; lifecycle: SystemDetails["lifecycle"]; problem: SystemUpdate | null })[];
+};
+export type StarterCatalog = {
+  categories: string[];
+  systems: { name: string; vendor: string; category: string; url: string; listed: boolean }[];
+  /** Yours first, then well-known ones. */
+  vendors: { name: string; yours: boolean; systems: number }[];
 };
 export type Connection = { id: string; account: string; settingsUrl: string; createdAt: string };
 export type Connections = { available: boolean; connections: Connection[] };
@@ -631,20 +746,35 @@ export type Person = PersonRef & {
   team: PersonRef | null;
   access: PersonAccess;
 };
-export type PersonDetail = Person & { systems: (PersonRef & { kind: OwnerKind })[]; apps: PersonRef[] };
+export type PersonDetail = Person & {
+  systems: (PersonRef & { kind: OwnerKind; systemKind: SystemKind })[];
+  apps: PersonRef[];
+};
 export type Team = PersonRef & { description: string; people: number; apps: number };
 export type TeamDetail = PersonRef & { description: string; people: Person[]; apps: PersonRef[] };
 /** What someone sees first when a module is on. */
 export type Overview = {
-  counts: { apps: number; findings: number; systems: number; people: number; teams: number };
+  counts: {
+    apps: number;
+    findings: number;
+    systems: number;
+    /** Null when that module is off. */
+    services: number | null;
+    vendors: number | null;
+    people: number;
+    teams: number;
+  };
+  /** Systems that aren't working as they should. */
+  problems: (PersonRef & { kind: SystemKind; problem: SystemUpdate })[];
   /** Requests for an app that need this person's answer. */
   waiting: PersonRef[];
   appsWithoutOwner: { total: number; first: PersonRef[] };
+  systemsWithoutOwner: { total: number; first: (PersonRef & { kind: SystemKind })[] };
   /** Null for people who can't read the activity log. */
   activity: AuditEvent[] | null;
 };
 export type SearchHit = {
-  type: "app" | "finding" | "request" | "system" | "person" | "team";
+  type: "app" | "finding" | "request" | "system" | "service" | "vendor" | "person" | "team";
   id: string;
   name: string;
   /** A line to tell it apart. */

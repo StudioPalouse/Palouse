@@ -52,6 +52,10 @@
   .muted {
     color: var(--muted);
   }
+  /* Behind other companies' logos. The same in dark mode, because most are drawn for white. */
+  .logo-tile {
+    background: white;
+  }
   .small {
     font-size: 13px;
     line-height: 18px;
