@@ -23,6 +23,7 @@ const READ = [
   "GET /teams",
   "GET /teams/:id",
   "GET /search",
+  "GET /export/:dataset",
 ];
 const WRITE = [
   ...READ,

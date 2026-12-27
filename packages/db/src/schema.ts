@@ -183,6 +183,8 @@ export const organizationSettings = pgTable("organization_settings", {
   organizationId: org().primaryKey(),
   /** The modules an admin chose. */
   modules: text("modules").array().$type<Module[]>().notNull().default(sql`'{}'::text[]`),
+  /** When an admin put the getting-started checklist away, for all of them. */
+  checklistDismissedAt: at("checklist_dismissed_at"),
 });
 
 export const member = pgTable(
@@ -473,6 +475,21 @@ export const sourceConnection = pgTable(
     createdAt: createdAt(),
   },
   (t) => [unique().on(t.organizationId, t.provider, t.installationId)],
+);
+
+/** Where people sign in at the customer's company. Only which tenant it is: Palouse's own secret opens it. */
+export const identityConnection = pgTable(
+  "identity_connection",
+  {
+    id: id(),
+    organizationId: org(),
+    provider: text("provider", { enum: ["entra"] }).notNull(),
+    tenantId: text("tenant_id").notNull(),
+    connectedBy: text("connected_by").references(() => user.id, { onDelete: "set null" }),
+    lastCheckedAt: at("last_checked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.organizationId, t.provider)],
 );
 
 const repoColumns = () => ({

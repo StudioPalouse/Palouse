@@ -1,6 +1,8 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import type { GettingStarted } from "@palouse/schemas";
+import { Alert, Icon } from "@palouse/ui";
+import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps } from "@tanstack/react-router";
-import { modulesOn, queries } from "../api.ts";
+import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { formatMoment, KIND_PATH, plural, SYSTEM_STATUS_LABEL } from "../format.ts";
 import { moreGroups, PageHeader, useMe } from "../layout.tsx";
 import { ActivityEntries } from "./activity.tsx";
@@ -14,6 +16,7 @@ export const Home = () => (modulesOn() ? <Overview /> : <Apps />);
 function Overview() {
   const { org } = useMe();
   const { data } = useSuspenseQuery(queries.overview);
+  const { data: started } = useQuery({ ...queries.gettingStarted, enabled: org.role === "admin" });
   const { counts, problems, waiting, appsWithoutOwner, systemsWithoutOwner, activity } = data;
   const parts: [LinkProps["to"], string, number | null][] = [
     ["/apps", "Apps in use", counts.apps],
@@ -42,7 +45,8 @@ function Overview() {
           </li>
         ))}
       </ul>
-      {quiet && <p className="card p-5">Nothing needs attention right now.</p>}
+      {started?.show && <Checklist {...started} />}
+      {quiet && !started?.show && <p className="card p-5">Nothing needs attention right now.</p>}
       {problems.length > 0 && (
         <LinkGroup title={`Not working as usual (${problems.length})`}>
           {problems.map((s) => (
@@ -99,6 +103,77 @@ function Overview() {
         </section>
       )}
     </>
+  );
+}
+
+/** What a new organization still has to do. Gone once it's done, or when an admin puts it away. */
+function Checklist({ steps, withoutOwner }: GettingStarted) {
+  const dismiss = useMutation({
+    mutationFn: api.dismissGettingStarted,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queries.gettingStarted.queryKey }),
+  });
+  const list: { done: boolean; title: string; about: string; links: [LinkProps["to"], string][] }[] = [
+    {
+      done: steps.systems,
+      title: "Add your systems",
+      about: "Tick well-known ones, or bring in a list you already keep.",
+      links: [
+        ["/systems/well-known", "Pick from a list"],
+        ["/import", "Import"],
+      ],
+    },
+    {
+      done: steps.owners,
+      title: "Name an owner for each one",
+      about: withoutOwner
+        ? `${plural(withoutOwner, "has", "have")} no owner yet. Owners keep the details right and post updates.`
+        : "Owners keep the details right and post updates.",
+      links: [["/systems", "See systems"]],
+    },
+    {
+      done: steps.team,
+      title: "Invite your team",
+      about: "Everyone can look up a system and find out who to ask.",
+      links: [["/members", "Invite people"]],
+    },
+  ];
+  return (
+    <section className="card flex flex-col gap-2 p-5" aria-labelledby="getting-started">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 id="getting-started" className="flex-[1_1_180px]">
+          Getting started
+        </h2>
+        <button type="button" className="btn" disabled={dismiss.isPending} onClick={() => dismiss.mutate()}>
+          Hide this
+        </button>
+      </div>
+      {dismiss.error && <Alert>{dismiss.error.message}</Alert>}
+      <ul>
+        {list.map(({ done, title, about, links }) => (
+          <li key={title} className="flex flex-wrap items-center gap-3 border-t border-(--line) py-3 last:pb-0">
+            <span className={done ? "text-(--ok)" : "muted"}>
+              <Icon name={done ? "ok" : "none"} size={20} />
+            </span>
+            <div className="min-w-0 flex-[1_1_200px]">
+              <div className="font-semibold">
+                {title}
+                {done && <span className="muted font-normal"> (done)</span>}
+              </div>
+              {!done && <div className="small muted">{about}</div>}
+            </div>
+            {!done && (
+              <div className="flex flex-wrap gap-2">
+                {links.map(([to, label]) => (
+                  <Link key={label} to={to} className="btn">
+                    {label}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

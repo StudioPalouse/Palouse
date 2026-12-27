@@ -1,12 +1,6 @@
-import type {
-  Classification,
-  OwnerKind,
-  RiskTier,
-  Role,
-  SystemDetails,
-  SystemKind,
-  SystemStatus,
-} from "@palouse/schemas";
+import type { Classification, RiskTier, Role, SystemKind } from "@palouse/schemas";
+
+export { CRITICALITY_LABEL, LIFECYCLE_LABEL, OWNER_LABEL, SYSTEM_STATUS_LABEL } from "@palouse/schemas";
 
 export const TIER_LABEL: Record<RiskTier, string> = {
   personal: "Personal",
@@ -20,31 +14,6 @@ export const CLASS_LABEL: Record<Classification, string> = {
   regulated: "Regulated",
 };
 export const ROLE_LABEL: Record<Role, string> = { admin: "Admin", reviewer: "Reviewer", member: "Member" };
-export const OWNER_LABEL: Record<OwnerKind, string> = {
-  business: "Business owner",
-  technical: "Technical owner",
-  admin: "System admin",
-  champion: "Champion",
-};
-export const LIFECYCLE_LABEL: Record<SystemDetails["lifecycle"], string> = {
-  evaluating: "Evaluating",
-  pilot: "Pilot",
-  active: "Active",
-  sunsetting: "Being phased out",
-  retired: "Retired",
-};
-export const CRITICALITY_LABEL: Record<SystemDetails["criticality"], string> = {
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  critical: "Critical",
-};
-export const SYSTEM_STATUS_LABEL: Record<SystemStatus, string> = {
-  operational: "Working",
-  degraded: "Having problems",
-  outage: "Down",
-  maintenance: "Maintenance",
-};
 /** Systems and services are the same kind of record, with a list each. */
 export const KIND_PATH: Record<SystemKind, "/systems/$id" | "/services/$id"> = {
   system: "/systems/$id",

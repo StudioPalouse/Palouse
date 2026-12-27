@@ -14,7 +14,8 @@ import { AppError, notFound } from "./errors.ts";
 import { claimAddress, slugify } from "./slug.ts";
 import { addStarters } from "./standards.ts";
 
-const { invitation, member, organization, organizationSettings, scan, sourceConnection, user } = schema;
+const { identityConnection, invitation, member, organization, organizationSettings, scan, sourceConnection, user } =
+  schema;
 
 async function lock(tx: Tx, ctx: Context) {
   const [org] = await tx
@@ -153,6 +154,8 @@ export function deleteOrganization(ctx: Context, typedName: string) {
       .where(and(eq(scan.organizationId, ctx.organizationId), inArray(scan.status, ["queued", "running"])));
     // So that Palouse can't read their repos anymore.
     await tx.delete(sourceConnection).where(eq(sourceConnection.organizationId, ctx.organizationId));
+    // And can't read their apps in Entra.
+    await tx.delete(identityConnection).where(eq(identityConnection.organizationId, ctx.organizationId));
     await audit(tx, ctx, {
       action: "organization.deleted",
       entity: { type: "organization", id: org.id, name: org.name },

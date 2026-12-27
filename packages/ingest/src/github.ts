@@ -1,6 +1,7 @@
 import { createSign } from "node:crypto";
 import type { RepoCheck } from "@palouse/schemas";
 import { filesToRead, type RepoFacts } from "./detect.ts";
+import { readCapped } from "./read-capped.ts";
 
 export type GitHubApp = { slug: string; clientId: string; clientSecret: string; privateKey: string };
 export type GitHubConfig = {
@@ -67,16 +68,7 @@ export function parseRepo(input: string): { owner: string; repo: string; ref?: s
   return kind === "tree" && ref ? { owner, repo, ref, folder: folder.join("/") } : { owner, repo, folder: "" };
 }
 
-async function readCapped(res: Response, max: number): Promise<string> {
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of res.body ?? []) {
-    size += chunk.length;
-    if (size > max) throw new GitHubError("unavailable", "That repository is too large to read");
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
+const tooLarge = () => new GitHubError("unavailable", "That repository is too large to read");
 
 export function createGitHub(config: GitHubConfig = {}) {
   const api = config.apiUrl ?? "https://api.github.com";
@@ -112,7 +104,7 @@ export function createGitHub(config: GitHubConfig = {}) {
     throw new GitHubError("unavailable", `GitHub had a problem (${res.status}). Try again in a minute.`);
   }
   async function json<T>(path: string, init?: Parameters<typeof request>[1], max = MAX_JSON): Promise<T> {
-    const text = await readCapped(await request(`${api}${path}`, init), max);
+    const text = await readCapped(await request(`${api}${path}`, init), max, tooLarge);
     try {
       return JSON.parse(text) as T;
     } catch {
@@ -397,7 +389,7 @@ export function createGitHub(config: GitHubConfig = {}) {
             ? `${api}${base}/contents/${encoded}?ref=${head.sha}`
             : `${raw}/${owner}/${name}/${head.sha}/${encoded}`;
           const res = await request(url, { token, accept: "application/vnd.github.raw+json" });
-          contents.set(path, await readCapped(res, MAX_TEXT));
+          contents.set(path, await readCapped(res, MAX_TEXT, tooLarge));
         }),
       );
       return {

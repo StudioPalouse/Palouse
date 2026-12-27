@@ -828,9 +828,22 @@ export function EditSystem() {
   );
 }
 
-/** Well-known systems to tick, so nobody has to type them all. */
 export function StarterSystems() {
   const navigate = useNavigate();
+  return (
+    <>
+      <PageHeader
+        back={<BackTo kind="system" />}
+        title="Pick systems"
+        sub="Tick the ones you use. You can change their details afterwards."
+      />
+      <SystemPicker onAdded={() => navigate({ to: "/systems" })} />
+    </>
+  );
+}
+
+/** Well-known systems to tick, so nobody has to type them all. */
+export function SystemPicker({ onAdded }: { onAdded: () => unknown }) {
   const { data: starter } = useSuspenseQuery(queries.starterCatalog);
   const [picked, setPicked] = useState<string[]>([]);
   const [search, setSearch] = useState("");
@@ -844,7 +857,7 @@ export function StarterSystems() {
       ),
     onSuccess: async () => {
       await queryClient.invalidateQueries();
-      await navigate({ to: "/systems" });
+      await onAdded();
     },
   });
   const wanted = search.trim().toLowerCase();
@@ -854,11 +867,6 @@ export function StarterSystems() {
   );
   return (
     <>
-      <PageHeader
-        back={<BackTo kind="system" />}
-        title="Pick systems"
-        sub="Tick the ones you use. You can change their details afterwards."
-      />
       <div className="flex flex-wrap gap-2">
         <input
           type="search"

@@ -15,14 +15,14 @@ Every milestone ends with a demo that runs from a clean checkout and passing tes
 
 ## Modules
 
-Palouse is taking in everything from Patch, Studio Palouse's systems catalog, as modules: one app, one sign-in, one database. Section 2 of [SPEC.md](../SPEC.md) describes the result, and the [checklist](port-checklist.md) tracks every part. Each phase is one pull request, except phase 3, which is two.
+Palouse is taking in everything from Patch, Studio Palouse's systems catalog, as modules: one app, one sign-in, one database. Section 2 of [SPEC.md](../SPEC.md) describes the result, and the [checklist](port-checklist.md) tracks every part. Each phase is one pull request, except phase 3, which is two. What's in progress and what's next is on the project's board.
 
 | Phase | What | Done when |
 |---|---|---|
 | 1 | **Spec** (done) | The design, tables, permissions and navigation are approved. No code before this |
 | 2 | **Foundation** (done) | An admin can turn modules on and off. With all of them off, Palouse looks and works as it did before. Navigation, the More page, the Overview and search work on desktop and phone, and a system's owner can edit only that system |
-| 3a | **Systems** (in review) | An admin adds systems from the starter catalog, names an owner, and the owner posts an outage that everyone sees. Combining two systems loses nothing |
-| 3b | **Import, export and setup** | An exported file imports again with no changes. Entra apps can be added as systems. A new organization gets from sign-up to a filled list |
+| 3a | **Systems** (done) | An admin adds systems from the starter catalog, names an owner, and the owner posts an outage that everyone sees. Combining two systems loses nothing |
+| 3b | **Import, export and setup** (in review) | An exported file imports again with no changes. Entra apps can be added as systems. A new organization gets from sign-up to a filled list |
 | 4 | **Use cases, artifacts and incidents** | A member's submission waits for the owner, is declined, and is visible only to its author until it's sent again and approved |
 | 5 | **AI governance** | A high-risk request goes through every stage on a phone and ends up in the list of AI tools with its conditions |
 | 6 | **MCP** | Two assistants connect by signing in, answer who owns a system, and stop working the moment they're disconnected. Covers part of milestone 5 |

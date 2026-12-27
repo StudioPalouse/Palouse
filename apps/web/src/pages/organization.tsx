@@ -3,7 +3,7 @@ import { Alert, Icon, SelectField, TextField } from "@palouse/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { api, currentOrg, queries, queryClient } from "../api.ts";
+import { api, currentOrg, modulesOn, queries, queryClient } from "../api.ts";
 import { ROLE_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
 import { AllTokens } from "./tokens.tsx";
@@ -95,6 +95,15 @@ export function Organization() {
             <dd>{org.aiReview ? "On. Scans send code to Anthropic" : "Off"}</dd>
           </dl>
           <p className="small muted pt-3">Only admins can change these.</p>
+        </section>
+      )}
+      {modulesOn() && (
+        <section className="card flex max-w-[560px] flex-col gap-4 p-5">
+          <h2>Import and export</h2>
+          <p>{isAdmin ? "Bring in lists you already keep, or download" : "Download"} what's here as CSV files.</p>
+          <Link to="/import" className="btn self-start">
+            Import and export
+          </Link>
         </section>
       )}
       <Policies />

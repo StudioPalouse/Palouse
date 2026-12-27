@@ -65,6 +65,7 @@ Sign-ins to the portal are recorded in `staff.security_event`, and changes in `s
 | Admin portal | `RESEND_API_KEY` | Its own key, limited to sending from `palouse.ai`. `scripts/deploy.sh` skips the portal until it's set |
 | Release, production | `STAFF_DATABASE_URL` | The same login. The release step creates it with this password. Without it, nobody can use that login |
 | App      | `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | Reads private repos. See [GitHub](#github). Without them, only public repos work |
+| App | `PALOUSE_ENTRA_CLIENT_ID`, `PALOUSE_ENTRA_CLIENT_SECRET` | Optional. Lets admins find the apps their company signs in to. See [Microsoft Entra](#microsoft-entra). Set both or neither |
 | App | `ANTHROPIC_API_KEY` | Optional. Lets admins turn on the AI review. See [AI review](#ai-review) |
 | Release, production | `PALOUSE_PRINT_EMAILS` | `true`, so this app needs no mail key. It only sends mail to invite a first admin, and production has open sign-ups instead |
 | Release, closed sign-ups only | `PALOUSE_ORG_NAME`, `PALOUSE_ADMIN_EMAIL` | Used once, to create the organization and invite its first admin |
@@ -86,6 +87,23 @@ node scripts/github-app.ts --url https://test.palouse.ai --org StudioPalouse --f
 ```
 
 You need to be an owner of the GitHub organization. The app can read contents, metadata and organization membership, and only in the repos you choose when you connect it. For production, add `--public` so customers can install it on their own accounts.
+
+## Microsoft Entra
+
+With an app of our own at Microsoft, a customer's admin can connect their tenant and pick which of its apps to add as systems. Without one, Palouse doesn't offer it. Each Palouse, such as test and production, needs its own app.
+
+Make it in the [Microsoft Entra admin center](https://entra.microsoft.com), under **App registrations**:
+
+1. Choose **New registration**. Call it Palouse, and pick accounts in any organizational directory (multitenant).
+2. Add a **Web** redirect URI: `https://<your address>/api/v1/integrations/entra/callback`.
+3. Under **API permissions**, add the Microsoft Graph **application** permission `Application.Read.All`. Remove the delegated `User.Read` that's there to start with.
+4. In the **Manifest**, set `"groupMembershipClaims": "DirectoryRole"`. Without it, Microsoft doesn't say who is an admin, and Palouse refuses every connection.
+5. Under **Certificates & secrets**, make a client secret. Note when it expires.
+6. Set `PALOUSE_ENTRA_CLIENT_ID` (the application id) and `PALOUSE_ENTRA_CLIENT_SECRET`.
+
+The secret can read the list of apps in every tenant that approved Palouse, so treat it like the GitHub key. To change it, make a second one, set it, check that **Look for apps** still works, and delete the first. If it leaks, delete it at Microsoft right away.
+
+A customer who disconnects in Palouse makes us forget their tenant. To take away the permission too, their Microsoft admin deletes Palouse under **Enterprise applications**.
 
 ## Deploying
 

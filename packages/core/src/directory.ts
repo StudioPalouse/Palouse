@@ -16,6 +16,8 @@ import { AppError, isDuplicate, notFound } from "./errors.ts";
 import { shownSystems } from "./system-access.ts";
 
 const { app, appRequest, invitation, person, system, systemOwner, team } = schema;
+export type PersonRow = typeof person.$inferSelect;
+export type TeamRow = typeof team.$inferSelect;
 const EMAIL_TAKEN = "Someone with that email address is already listed";
 const NAME_TAKEN = "There's already a team with that name";
 /** An error can only be turned into an answer once the transaction it broke is over. */
@@ -103,18 +105,20 @@ export function createPerson(ctx: Context, input: CreatePersonInput): Promise<Pe
   if (input.title || input.teamId) requireRole(ctx, "admin");
   return inTenant(ctx, async (tx) => {
     await checkTeam(tx, ctx, input.teamId);
-    const [row] = await tx
-      .insert(person)
-      .values({ ...input, organizationId: ctx.organizationId })
-      .onConflictDoNothing()
-      .returning();
-    if (!row) throw new AppError(409, EMAIL_TAKEN);
-    await audit(tx, ctx, {
-      action: "person.created",
-      entity: { type: "person", id: row.id },
-    });
-    return onePerson(tx, ctx, row.id);
+    return onePerson(tx, ctx, (await addPerson(tx, ctx, input)).id);
   });
+}
+
+/** Only call with a team that's in this organization. */
+export async function addPerson(tx: Tx, ctx: Context, input: CreatePersonInput): Promise<PersonRow> {
+  const [row] = await tx
+    .insert(person)
+    .values({ ...input, organizationId: ctx.organizationId })
+    .onConflictDoNothing()
+    .returning();
+  if (!row) throw new AppError(409, EMAIL_TAKEN);
+  await audit(tx, ctx, { action: "person.created", entity: { type: "person", id: row.id } });
+  return row;
 }
 
 async function lockPerson(tx: Tx, ctx: Context, id: string) {
@@ -137,17 +141,29 @@ export function updatePerson(ctx: Context, id: string, input: UpdatePersonInput)
       throw new AppError(409, "They sign in with this email address, so it can't be changed here");
     }
     await checkTeam(tx, ctx, input.teamId);
-    const [row] = await tx
-      .update(person)
-      .set(input)
-      .where(and(eq(person.organizationId, ctx.organizationId), eq(person.id, id)))
-      .returning();
-    if (!row) throw notFound("Person");
-    const facts = ({ name, email, title, teamId }: typeof row) => ({ name, email, title, teamId });
-    const change = changesTo(facts(current), facts(row), ["name", "email", "title"]);
-    if (change) await audit(tx, ctx, { action: "person.updated", entity: { type: "person", id }, ...change });
+    await changePerson(tx, ctx, current, input);
     return onePerson(tx, ctx, id);
   }).catch(orTaken("person_organization_id_email_unique", EMAIL_TAKEN));
+}
+
+/** Only call with a person who's held, and a team that's in this organization. */
+export async function changePerson(
+  tx: Tx,
+  ctx: Context,
+  current: PersonRow,
+  input: UpdatePersonInput,
+): Promise<PersonRow> {
+  const { id } = current;
+  const [row] = await tx
+    .update(person)
+    .set(input)
+    .where(and(eq(person.organizationId, ctx.organizationId), eq(person.id, id)))
+    .returning();
+  if (!row) throw notFound("Person");
+  const facts = ({ name, email, title, teamId }: PersonRow) => ({ name, email, title, teamId });
+  const change = changesTo(facts(current), facts(row), ["name", "email", "title"]);
+  if (change) await audit(tx, ctx, { action: "person.updated", entity: { type: "person", id }, ...change });
+  return row;
 }
 
 /** The first few names, and how many more there are. */
@@ -249,15 +265,19 @@ export function getTeam(ctx: Context, id: string): Promise<TeamDetail> {
 export function createTeam(ctx: Context, input: CreateTeamInput): Promise<Team> {
   if (input.description) requireRole(ctx, "admin");
   return inTenant(ctx, async (tx) => {
-    const [row] = await tx
-      .insert(team)
-      .values({ ...input, organizationId: ctx.organizationId })
-      .onConflictDoNothing()
-      .returning();
-    if (!row) throw new AppError(409, NAME_TAKEN);
-    await audit(tx, ctx, { action: "team.created", entity: { type: "team", id: row.id, name: row.name } });
-    return oneTeam(tx, ctx, row.id);
+    return oneTeam(tx, ctx, (await addTeam(tx, ctx, input)).id);
   });
+}
+
+export async function addTeam(tx: Tx, ctx: Context, input: CreateTeamInput): Promise<TeamRow> {
+  const [row] = await tx
+    .insert(team)
+    .values({ ...input, organizationId: ctx.organizationId })
+    .onConflictDoNothing()
+    .returning();
+  if (!row) throw new AppError(409, NAME_TAKEN);
+  await audit(tx, ctx, { action: "team.created", entity: { type: "team", id: row.id, name: row.name } });
+  return row;
 }
 
 async function lockTeam(tx: Tx, ctx: Context, id: string) {

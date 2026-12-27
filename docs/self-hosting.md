@@ -37,6 +37,10 @@ docker compose up -d
 
 If the second or third command shows an error, stop there. Don't start Palouse on half a backup.
 
+## Finding systems in Microsoft Entra
+
+Optional. Make an app at Microsoft as described under [Microsoft Entra](operations.md#microsoft-entra), put its id and secret in `.env`, and run `docker compose up -d`. Admins then see it on the Import and export page.
+
 ## Changing a password
 
 `setup.sh` makes these before the first start, so you only need this if one leaked, or if you started Palouse before `setup.sh` existed. Back up first. `openssl rand -hex 32` makes a good value.

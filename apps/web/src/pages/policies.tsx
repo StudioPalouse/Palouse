@@ -41,6 +41,26 @@ export function SecurityPolicy() {
         </li>
         <li>Palouse can only read the GitHub repos you choose. It can't change them.</li>
       </ul>
+      <h2>Microsoft Entra ID</h2>
+      <ul>
+        <li>
+          An admin can connect your company's Microsoft tenant, to find the apps people sign in to. An administrator of
+          that tenant has to approve it and sign in at Microsoft first.
+        </li>
+        <li>
+          Microsoft lets Palouse read the tenant's app registrations and enterprise apps, and change nothing. We ask for
+          each app's name and link, which company it belongs to and whether it's turned on, and only when an admin looks
+          for apps. We don't ask who uses them.
+        </li>
+        <li>
+          We keep the tenant's ID, who connected it and when. We don't keep a Microsoft password or key of yours, or the
+          list itself. The systems an admin picks from it are saved.
+        </li>
+        <li>
+          Disconnecting makes us forget the tenant. To take away the permission as well, remove Palouse from Enterprise
+          applications at Microsoft.
+        </li>
+      </ul>
       <h2>Who can see it</h2>
       <ul>
         <li>
@@ -56,7 +76,8 @@ export function SecurityPolicy() {
           If an admin turns on the Systems module, everyone in the organization can see its systems, people and teams:
           descriptions, support contacts, status updates, logos, job titles and email addresses. That includes each
           vendor's contact person and notes, if the Vendors module is on. Admins can change them, and so can the people
-          named as owners of a system, for that system. Search finds only what you could already open.
+          named as owners of a system, for that system. Search finds only what you could already open. Anyone in the
+          organization can download those lists as files, and only admins can import one.
         </li>
         <li>
           Admins and reviewers need two-step sign-in, and an admin can require it for everyone. People can put it off
@@ -68,10 +89,10 @@ export function SecurityPolicy() {
         </li>
         <li>
           People can make API tokens for their scripts. A token works in one organization, can do no more than the
-          person who made it, and lasts a year at most. One that can read apps can also read systems, vendors and their
-          contacts, people and teams. One that can make changes can add a system or post a status update, if its person
-          can. It can't approve anything, manage people or make more tokens. We keep only a scrambled copy, so we can't
-          show it again. Admins can see and remove everyone's.
+          person who made it, and lasts a year at most. One that can read apps can also read and download systems,
+          vendors and their contacts, people and teams. One that can make changes can add a system or post a status
+          update, if its person can. It can't approve anything, manage people or make more tokens. We keep only a
+          scrambled copy, so we can't show it again. Admins can see and remove everyone's.
         </li>
         <li>Personal email addresses, like Gmail and Outlook, can't sign up or be invited.</li>
         <li>

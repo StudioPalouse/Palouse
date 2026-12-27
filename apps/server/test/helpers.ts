@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { newInvitationToken } from "@palouse/core";
 import { createDb, schema } from "@palouse/db";
-import { createGitHub } from "@palouse/ingest";
+import { createEntra, createGitHub } from "@palouse/ingest";
 import type { SafeGet } from "@palouse/safe-fetch";
 import { needsTwoStep, type Role } from "@palouse/schemas";
 import { eq } from "drizzle-orm";
@@ -9,6 +9,7 @@ import { createServer } from "../src/app.ts";
 import { createAuth } from "../src/auth.ts";
 import { config } from "../src/config.ts";
 import { startFakeGitHub } from "./fake-github.ts";
+import { startFakeMicrosoft } from "./fake-microsoft.ts";
 
 export const db = createDb(config.databaseUrl);
 /** Connects as the database owner. Only for setting up tests and simulating tampering. */
@@ -16,6 +17,8 @@ export const ownerDb = createDb(process.env.TEST_OWNER_URL ?? "", 2);
 export const auth = createAuth(db, config);
 export const github = await startFakeGitHub();
 export const githubClient = createGitHub(github.config);
+export const microsoft = await startFakeMicrosoft();
+export const entraClient = createEntra(microsoft.config);
 /** Nothing runs scans unless a test says what should. All test files share one queue. */
 export const scans: { onScan: () => void } = { onScan: () => {} };
 /** What a website answers when Palouse looks for its icon. Nothing does unless a test says so. */
@@ -25,6 +28,7 @@ export const server = createServer({
   auth,
   config: { ...config, signUp: true, review: { apiKey: "not-real", model: "test-model", baseUrl: undefined } },
   github: githubClient,
+  entra: entraClient,
   onScan: () => scans.onScan(),
   readPublic: (...args) => sites.get(...args),
 });
@@ -51,6 +55,13 @@ export function client(cookie = "", organizationId?: string) {
     return { status: res.status, headers: res.headers, body: (text ? JSON.parse(text) : null) as any };
   };
 }
+
+/** For answers that aren't JSON, such as a CSV file. */
+export const readText = async (who: { cookie: string }, organizationId: string, path: string) => {
+  const headers = { cookie: who.cookie, "palouse-organization": organizationId };
+  const res = await server.request(`/api/v1${path}`, { headers });
+  return { status: res.status, headers: res.headers, bytes: new Uint8Array(await res.arrayBuffer()) };
+};
 
 export async function invite(organizationId: string, email: string, role: Role) {
   const { token, tokenHash, expiresAt } = newInvitationToken();

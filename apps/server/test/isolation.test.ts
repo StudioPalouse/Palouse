@@ -3,7 +3,8 @@ import { addJob, addScheduled } from "@palouse/core";
 import { schema, type Tx, withScope } from "@palouse/db";
 import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { type Client, db, github, join, newOrganization, ownerDb, server, uniqueEmail } from "./helpers.ts";
+import { TENANT } from "./fake-microsoft.ts";
+import { type Client, db, github, join, microsoft, newOrganization, ownerDb, server, uniqueEmail } from "./helpers.ts";
 
 const idea = (name: string) => ({ name, purpose: "p", audience: "x", ownerId: null, systems: [], ticketUrl: null });
 type Side = { id: string; call: Client; raw: Raw };
@@ -443,10 +444,80 @@ const cases: Record<string, () => Promise<void>> = {
   },
   "DELETE /invitations/:id": async () =>
     expect((await a.call("DELETE", `/invitations/${ids.invitation}`)).status).toBe(404),
+  "GET /export/:dataset": async () => {
+    for (const dataset of ["systems", "people", "vendors"]) {
+      expect(await (await b.raw(`/export/${dataset}`)).text()).toContain("Secret B");
+      const ours = await a.raw(`/export/${dataset}`);
+      expect(ours.status).toBe(200);
+      expect(await ours.text()).not.toContain("Secret B");
+    }
+  },
+  "POST /import/:dataset": async () => {
+    const before = await Promise.all(["/systems", "/people", "/vendors"].map((path) => b.call("GET", path)));
+    // The same names as B's, which are new here and never reach B's records.
+    const files = {
+      systems: "Name,Vendor,Category,Owners\nSecret B system,Secret B vendor,Taken,Secret B person",
+      people: "Name,Job title,Team\nSecret B person,Taken,Secret B team",
+      vendors: "Name,Notes\nSecret B vendor,Taken",
+    };
+    for (const [dataset, csv] of Object.entries(files)) {
+      const input = { csv, apply: true };
+      const theirs = await a.call("POST", `/import/${dataset}`, input, { "palouse-organization": b.id });
+      expect(theirs.status).toBe(403);
+      expect((await a.call("POST", `/import/${dataset}`, { csv })).body.rows[0].error).toBeNull();
+      expect((await a.call("POST", `/import/${dataset}`, input)).body.applied).toBe(true);
+    }
+    const after = await Promise.all(["/systems", "/people", "/vendors"].map((path) => b.call("GET", path)));
+    expect(after.map((r) => r.body)).toEqual(before.map((r) => r.body));
+  },
+  "GET /integrations": async () => {
+    await ownerDb
+      .insert(schema.identityConnection)
+      .values({ organizationId: b.id, provider: "entra", tenantId: TENANT });
+    expect((await b.call("GET", "/integrations")).body.entra.connection.tenantId).toBe(TENANT);
+    expect((await a.call("GET", "/integrations")).body.entra.connection).toBeNull();
+  },
+  "POST /integrations/entra/connect": async () => {
+    const { url } = (await a.call("POST", "/integrations/entra/connect")).body;
+    const state = new URL(url).searchParams.get("state") ?? "";
+    expect(JSON.parse(Buffer.from(state.split(".")[0] ?? "", "base64url").toString()).organizationId).toBe(a.id);
+  },
+  "GET /integrations/entra/apps": async () => {
+    expect((await b.call("GET", "/integrations/entra/apps")).body.length).toBeGreaterThan(0);
+    const before = microsoft.requests.length;
+    expect((await a.call("GET", "/integrations/entra/apps")).status).toBe(409);
+    expect(microsoft.requests.length).toBe(before);
+  },
+  "DELETE /integrations/entra": async () => {
+    expect((await a.call("DELETE", "/integrations/entra")).status).toBe(404);
+    expect((await b.call("GET", "/integrations")).body.entra.connection).not.toBeNull();
+    expect((await b.call("DELETE", "/integrations/entra")).status).toBe(204);
+  },
+  "GET /getting-started": async () => {
+    const { id } = await newOrganization("Empty");
+    const { call } = await join(id, "admin");
+    await useSystems(call);
+    expect((await call("GET", "/getting-started")).body).toEqual({
+      show: true,
+      steps: { systems: false, owners: false, team: false },
+      withoutOwner: 0,
+    });
+    expect((await b.call("GET", "/getting-started")).body.steps.systems).toBe(true);
+  },
+  "POST /getting-started/dismiss": async () => {
+    expect((await a.call("POST", "/getting-started/dismiss")).status).toBe(204);
+    const dismissed = async (organizationId: string) => {
+      const { organizationSettings: settings } = schema;
+      const [row] = await ownerDb.select().from(settings).where(eq(settings.organizationId, organizationId));
+      return row?.checklistDismissedAt;
+    };
+    expect([await dismissed(a.id), await dismissed(b.id)]).toEqual([expect.any(Date), null]);
+  },
 };
-/** Routes that aren't inside one organization. sign-in, sign-up and github.test.ts cover them. */
+/** Routes that aren't inside one organization. sign-in, sign-up, github and entra.test.ts cover them. */
 const outside = [
   "GET /connections/github/callback",
+  "GET /integrations/entra/callback",
   "GET /me",
   "POST /me/two-step",
   "POST /me/two-step-skip",
@@ -596,7 +667,8 @@ describe("the database enforces it without the app's help", () => {
     const rows = await withScope(db, { userId: who?.userId ?? "" }, (tx) =>
       tx.select().from(schema.organizationSettings),
     );
-    expect(rows).toEqual([{ organizationId: a.id, modules: ["systems", "services", "vendors"] }]);
+    const theirs = { organizationId: a.id, modules: ["systems", "services", "vendors"] };
+    expect(rows).toEqual([{ ...theirs, checklistDismissedAt: expect.any(Date) }]);
     expect(await db.select().from(schema.organizationSettings)).toEqual([]);
   });
 

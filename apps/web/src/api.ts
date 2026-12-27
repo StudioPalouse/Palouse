@@ -14,13 +14,19 @@ import type {
   CreateTeamInput,
   CreateTokenInput,
   CreateVendorInput,
+  Dataset,
   DecideRequestInput,
   Finding,
   FindingDetail,
   FindingState,
   FixPrompt,
+  FoundApp,
+  GettingStarted,
+  ImportInput,
+  ImportResult,
   Inspection,
   InspectRepoInput,
+  Integrations,
   Invitation,
   Me,
   Member,
@@ -133,6 +139,24 @@ export async function call<T>(method: string, path: string, json?: unknown): Pro
   return data as T;
 }
 
+/** Saves a file with the name the server gave it. A link can't do this, because it can't name the organization. */
+export async function download(path: string) {
+  const org = currentOrg.get();
+  const res = await fetch(`/api${path}`, { headers: org ? { "palouse-organization": org } : {} }).catch(() => {
+    throw new ApiError(0, "Can't reach Palouse. Check your connection and try again.");
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.error ?? "Something went wrong. Try again.");
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await res.blob());
+  link.download = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "palouse.csv";
+  link.click();
+  // After the browser has had time to start saving it.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: { staleTime: 15_000, retry: (n, error) => n < 2 && !(error instanceof ApiError && error.status >= 400) },
@@ -150,6 +174,8 @@ export const queries = {
   teams: get<Team[]>(["teams"], "/v1/teams"),
   person: (id: string) => get<PersonDetail>(["people", id], `/v1/people/${encodeURIComponent(id)}`),
   team: (id: string) => get<TeamDetail>(["teams", id], `/v1/teams/${encodeURIComponent(id)}`),
+  gettingStarted: get<GettingStarted>(["getting-started"], "/v1/getting-started"),
+  integrations: get<Integrations>(["integrations"], "/v1/integrations"),
   overview: get<Overview>(["overview"], "/v1/overview"),
   search: (q: string) => get<SearchHit[]>(["search", q], `/v1/search?q=${encodeURIComponent(q)}`),
   signUp: get<{ open: boolean }>(["sign-up"], "/v1/sign-up"),
@@ -250,6 +276,12 @@ export const api = {
   deleteSystemUpdate: (id: string, updateId: string) => call("DELETE", `/v1/systems/${id}/updates/${updateId}`),
   setSystemLogo: (id: string, dataUrl: string) => call("PUT", `/v1/systems/${id}/logo`, { dataUrl }),
   deleteSystemLogo: (id: string) => call("DELETE", `/v1/systems/${id}/logo`),
+  export: (dataset: Dataset, template = false) => download(`/v1/export/${dataset}${template ? "?template=true" : ""}`),
+  import: (dataset: Dataset, input: ImportInput) => call<ImportResult>("POST", `/v1/import/${dataset}`, input),
+  connectEntra: () => call<{ url: string }>("POST", "/v1/integrations/entra/connect"),
+  findEntraApps: () => call<FoundApp[]>("GET", "/v1/integrations/entra/apps"),
+  disconnectEntra: () => call("DELETE", "/v1/integrations/entra"),
+  dismissGettingStarted: () => call("POST", "/v1/getting-started/dismiss"),
   createVendor: (input: CreateVendorInput) => call<{ id: string }>("POST", "/v1/vendors", input),
   updateVendor: (id: string, input: UpdateVendorInput) => call<{ id: string }>("PATCH", `/v1/vendors/${id}`, input),
   deleteVendor: (id: string) => call("DELETE", `/v1/vendors/${id}`),
