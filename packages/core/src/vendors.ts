@@ -13,10 +13,11 @@ import { and, asc, count, eq, isNotNull } from "drizzle-orm";
 import { audit, changesTo } from "./audit.ts";
 import { type Context, inTenant, requireModule, requireRole } from "./context.ts";
 import { AppError, isDuplicate, notFound } from "./errors.ts";
+import { incidentRefs } from "./incidents.ts";
 import { shownSystems } from "./system-access.ts";
 import { openProblems } from "./system-status.ts";
 
-const { system, vendor } = schema;
+const { incident, system, vendor } = schema;
 export type VendorRow = typeof vendor.$inferSelect;
 type Row = VendorRow;
 const NAME_TAKEN = "There's already a vendor with that name";
@@ -58,7 +59,11 @@ export function getVendor(ctx: Context, id: string): Promise<VendorPage> {
       .where(and(shownSystems(ctx), eq(system.vendorId, id)))
       .orderBy(asc(system.name));
     const problems = await openProblems(tx, ctx);
-    return { ...shown(row), systems: systems.map((s) => ({ ...s, problem: problems.get(s.id) ?? null })) };
+    return {
+      ...shown(row),
+      systems: systems.map((s) => ({ ...s, problem: problems.get(s.id) ?? null })),
+      incidents: moduleOn(ctx.modules, "incidents") ? await incidentRefs(tx, ctx, eq(incident.vendorId, id)) : null,
+    };
   });
 }
 
@@ -127,7 +132,7 @@ export async function changeVendor(tx: Tx, ctx: Context, current: Row, input: Up
   return row;
 }
 
-/** Its systems stay, without a vendor. */
+/** Its systems and incidents stay, without a vendor. */
 export function deleteVendor(ctx: Context, id: string): Promise<void> {
   requireModule(ctx, "vendors");
   requireRole(ctx, "admin");
@@ -142,6 +147,19 @@ export function deleteVendor(ctx: Context, id: string): Promise<void> {
       await audit(tx, ctx, {
         action: "system.updated",
         entity: { type: "system", ...s },
+        before: { vendorId: id },
+        after: { vendorId: null },
+      });
+    }
+    const incidents = await tx
+      .update(incident)
+      .set({ vendorId: null })
+      .where(and(eq(incident.organizationId, ctx.organizationId), eq(incident.vendorId, id)))
+      .returning({ id: incident.id });
+    for (const { id: incidentId } of incidents) {
+      await audit(tx, ctx, {
+        action: "incident.updated",
+        entity: { type: "incident", id: incidentId },
         before: { vendorId: id },
         after: { vendorId: null },
       });

@@ -1,13 +1,21 @@
 import { schema } from "@palouse/db";
-import { moduleOn, SEARCH_MIN, type SearchHit, systemKey } from "@palouse/schemas";
-import { and, asc, eq, ilike, isNull, or } from "drizzle-orm";
+import {
+  ARTIFACT_TYPE_LABEL,
+  INCIDENT_STATUS_LABEL,
+  moduleOn,
+  SEARCH_MIN,
+  type SearchHit,
+  systemKey,
+} from "@palouse/schemas";
+import { and, asc, desc, eq, ilike, isNull, or } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { type Context, inTenant, requireModule } from "./context.ts";
 import { visible as visibleRequests } from "./requests.ts";
 import { mostUrgent, ownerJoin, visibleTo } from "./scans.ts";
+import { seenArtifacts, seenIncidents, seenUseCases } from "./submission-access.ts";
 import { shownSystems } from "./system-access.ts";
 
-const { app, appRequest, finding, person, system, team, vendor } = schema;
+const { app, appRequest, artifact, finding, incident, person, system, team, useCase, vendor } = schema;
 /** Of each kind. */
 const LIMIT = 10;
 const DETAIL_MAX = 140;
@@ -56,6 +64,26 @@ export async function search(ctx: Context, q: string): Promise<SearchHit[]> {
           .orderBy(asc(vendor.name))
           .limit(LIMIT)
       : [];
+    // Each of these finds nothing while its module is off.
+    const useCases = await tx
+      .select({ id: useCase.id, name: useCase.title, detail: useCase.description })
+      .from(useCase)
+      .where(and(seenUseCases(ctx), has(useCase.title, useCase.description, useCase.businessValue)))
+      .orderBy(asc(useCase.title))
+      .limit(LIMIT);
+    const artifacts = await tx
+      .select({ id: artifact.id, name: artifact.name, kind: artifact.type, on: system.name })
+      .from(artifact)
+      .innerJoin(system, and(eq(system.organizationId, artifact.organizationId), eq(system.id, artifact.systemId)))
+      .where(and(seenArtifacts(tx, ctx), has(artifact.name, artifact.description, artifact.externalId)))
+      .orderBy(asc(artifact.name))
+      .limit(LIMIT);
+    const incidents = await tx
+      .select({ id: incident.id, name: incident.title, status: incident.status, references: incident.references })
+      .from(incident)
+      .where(and(seenIncidents(ctx), has(incident.title, incident.description, incident.references)))
+      .orderBy(desc(incident.createdAt))
+      .limit(LIMIT);
     const people = await tx
       .select({ id: person.id, name: person.name, title: person.title, email: person.email })
       .from(person)
@@ -100,6 +128,17 @@ export async function search(ctx: Context, q: string): Promise<SearchHit[]> {
         detail: [by, category].filter(Boolean).join(", "),
       })),
       ...vendors.map((r) => ({ type: "vendor" as const, ...r, detail: r.detail ?? "" })),
+      ...useCases.map((r) => ({ type: "use_case" as const, ...r })),
+      ...artifacts.map(({ kind, on, ...r }) => ({
+        type: "artifact" as const,
+        ...r,
+        detail: `${ARTIFACT_TYPE_LABEL[kind]}, ${on}`,
+      })),
+      ...incidents.map(({ status, references, ...r }) => ({
+        type: "incident" as const,
+        ...r,
+        detail: [INCIDENT_STATUS_LABEL[status], references].filter(Boolean).join(", "),
+      })),
       ...people.map(({ title, email, ...r }) => ({ type: "person" as const, ...r, detail: title ?? email ?? "" })),
       ...teams.map((r) => ({ type: "team" as const, ...r })),
       ...requests.map((r) => ({ type: "request" as const, ...r })),

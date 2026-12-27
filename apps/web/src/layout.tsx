@@ -26,6 +26,9 @@ type Item = {
     | "/systems"
     | "/services"
     | "/vendors"
+    | "/use-cases"
+    | "/artifacts"
+    | "/incidents"
     | "/people"
     | "/teams"
     | "/members"
@@ -58,6 +61,9 @@ const sidebarGroups = (role: Role): { label: string; items: Item[] }[] => [
       SYSTEMS,
       ...(modulesOn("services") ? [{ to: "/services", icon: "services", label: "Services" } as const] : []),
       ...(modulesOn("vendors") ? [{ to: "/vendors", icon: "vendors", label: "Vendors" } as const] : []),
+      ...(modulesOn("use_cases") ? [{ to: "/use-cases", icon: "use-cases", label: "Use cases" } as const] : []),
+      ...(modulesOn("artifacts") ? [{ to: "/artifacts", icon: "artifacts", label: "Artifacts" } as const] : []),
+      ...(modulesOn("incidents") ? [{ to: "/incidents", icon: "incidents", label: "Incidents" } as const] : []),
     ],
   },
   {

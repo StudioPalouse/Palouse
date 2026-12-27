@@ -80,6 +80,12 @@ export function SecurityPolicy() {
           organization can download those lists as files, and only admins can import one.
         </li>
         <li>
+          If the modules for them are on, everyone in the organization can see its use cases, artifacts and security
+          incidents, including what a vendor said and what your people did about it. Anyone can send in a use case or an
+          artifact. Everyone can see it while it waits for the system's owner or an admin. If it's declined, only the
+          person who sent it in can see it in Palouse, with the reason.
+        </li>
+        <li>
           Admins and reviewers need two-step sign-in, and an admin can require it for everyone. People can put it off
           once, for up to {TWO_STEP_SKIP_DAYS} days, and can't change who has access until it's on.
         </li>
@@ -90,9 +96,10 @@ export function SecurityPolicy() {
         <li>
           People can make API tokens for their scripts. A token works in one organization, can do no more than the
           person who made it, and lasts a year at most. One that can read apps can also read and download systems,
-          vendors and their contacts, people and teams. One that can make changes can add a system or post a status
-          update, if its person can. It can't approve anything, manage people or make more tokens. We keep only a
-          scrambled copy, so we can't show it again. Admins can see and remove everyone's.
+          vendors and their contacts, people and teams, and read use cases, artifacts and security incidents. One that
+          can make changes can add a system or post a status update, if its person can, and send in a use case or an
+          artifact, which always waits for review. It can't approve anything, manage people or make more tokens. We keep
+          only a scrambled copy, so we can't show it again. Admins can see and remove everyone's.
         </li>
         <li>Personal email addresses, like Gmail and Outlook, can't sign up or be invited.</li>
         <li>
@@ -112,14 +119,18 @@ export function SecurityPolicy() {
         <li>
           Changes are recorded in an activity log that nobody can edit from Palouse. New entries hold an ID for each
           person and not their name, which we look up when someone reads the log. When someone changes a description, a
-          contact or a job title, or posts a status update, the log says so and leaves out what they wrote. Older
-          entries hold names.
+          contact or a job title, or posts a status update, the log says so and leaves out what they wrote. It does the
+          same for use cases, artifacts and incidents, and looks up their titles when someone reads it. Older entries
+          hold names.
         </li>
       </ul>
       <h2>Where it is</h2>
       <ul>
         <li>In California, on Fly.io. It's encrypted on disk and on its way to and from your browser.</li>
-        <li>Resend delivers our emails. They contain names and links, never findings or code.</li>
+        <li>
+          Resend delivers our emails. They contain names and links, never findings or code. One about a use case or an
+          artifact doesn't say its title or what anyone wrote.
+        </li>
         <li>
           If AI review is on, Anthropic gets the code of each app you scan, with known secrets taken out, and its
           findings.

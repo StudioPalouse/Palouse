@@ -35,7 +35,7 @@ Update this in every pull request that ports something: put the pull request's n
 | Turning features on and off | Port, as modules. Off to start with, where Patch's start on | 2 | #126 for Systems. Each of the others is offered when its phase ships |
 | Overview: counts, what needs attention | Port | 2 | #126 for what exists so far. Each phase adds its own part |
 | Overview: open problems | Port | 3a | #129 |
-| Overview: open incidents, waiting for your review | Port | 4 | |
+| Overview: open incidents, waiting for your review | Port | 4 | #147 |
 | Search across records, with the keyboard | Port, and add apps, findings and requests | 2 | #126. Each phase adds its records |
 | First-run setup: choose, add systems, invite people | Port, joined to Palouse's setup | 2 (modules), 3b | #146 |
 | Getting-started checklist, and dismissing it | Port. Patch's step for choosing features is left out, because the checklist only exists once that's done | 3b | #146 |
@@ -53,8 +53,8 @@ Update this in every pull request that ports something: put the pull request's n
 | Someone who joins gets what their email address already owns | Have it, and the owners list builds on it | 2 | #126 |
 | People: job title, team, access (member, invited, none), what they own | Port | 2, 3a | #129 |
 | Inviting someone from their person page | Port, with Palouse's invitations | 2 | #126 |
-| Teams: description, people, use cases | Port | 2, 4 | |
-| Vendors: details, contact, status page, security page, their systems and incidents | Port. The incidents come in phase 4 | 3a, 4 | #129 for what's in 3a |
+| Teams: description, people, use cases | Port | 2, 4 | #126, #147 |
+| Vendors: details, contact, status page, security page, their systems and incidents | Port. The incidents come in phase 4 | 3a, 4 | #129, #147 |
 | Matching vendor names, and "did you mean" for typos | Port | 3a | #129 |
 | Only admins add vendors, except through an approved AI tool request | Port | 3a, 5 | #129 for what's in 3a |
 | Renaming a vendor updates its systems, deleting one keeps them | Port | 3a | #129 |
@@ -73,13 +73,13 @@ Update this in every pull request that ports something: put the pull request's n
 
 | Feature | Decision | Phase | Done |
 |---|---|---|---|
-| Use cases with status, team, systems and artifacts | Port | 4 | |
-| Artifacts with type, environment, link, outside id, owner | Port, except the type `app`, which is a Palouse app | 4 | |
-| Submissions wait for the system's owner, or an admin if there's none | Port | 4 | |
-| Approve, decline with a reason, change and send again | Port. Patch hides a declined one from lists only. Palouse hides it everywhere from everyone but its author | 4 | |
-| Security incidents, references, vendor | Port | 4 | |
-| An incident for a vendor adds that vendor's systems | Port | 4 | |
-| Impact on each system and the vendor's response, by its owners | Port | 4 | |
+| Use cases with status, team, systems and artifacts | Port | 4 | #147 |
+| Artifacts with type, environment, link, outside id, owner | Port, except the type `app`, which is a Palouse app | 4 | #147 |
+| Submissions wait for the system's owner, or an admin if there's none | Port | 4 | #147 |
+| Approve, decline with a reason, change and send again | Port. Patch hides a declined one from lists only. Palouse hides it everywhere from everyone but its author | 4 | #147 |
+| Security incidents, references, vendor | Port | 4 | #147 |
+| An incident for a vendor adds that vendor's systems | Port | 4 | #147 |
+| Impact on each system and the vendor's response, by its owners | Port | 4 | #147 |
 
 ### AI governance
 
@@ -101,7 +101,7 @@ Update this in every pull request that ports something: put the pull request's n
 |---|---|---|---|
 | Invitation, password reset | Have it | | |
 | Verify your address (admin center) | Drop. The admin portal has its own sign-in | | |
-| A use case or artifact waits for you, or yours was decided | Port, with a notification. No titles or notes in the email | 4 | |
+| A use case or artifact waits for you, or yours was decided | Port, with a notification. No titles or notes in the email | 4 | #147 |
 | An AI tool request waits for you, was commented on, or was decided | Port, with a notification. No titles, comments or conditions in the email | 5 | |
 
 ### Agents
@@ -133,11 +133,11 @@ Update this in every pull request that ports something: put the pull request's n
 | `system_logos` | Port | `system_logo` | 3a | #129 |
 | `site_icons` | Port | `site_icon`, one set for each organization | 3a | #129 |
 | `identity_connections` | Port | `identity_connection` | 3b | #146 |
-| `use_cases` | Port | `use_case` | 4 | |
-| `use_case_systems`, `use_case_artifacts` | Port | `use_case_system`, `use_case_artifact`, with `organization_id` | 4 | |
-| `artifacts` | Port | `artifact` | 4 | |
-| `security_incidents` | Port | `incident` | 4 | |
-| `incident_impacts` | Port | `incident_impact` | 4 | |
+| `use_cases` | Port | `use_case` | 4 | #147 |
+| `use_case_systems`, `use_case_artifacts` | Port | `use_case_system`, `use_case_artifact`, with `organization_id` | 4 | #147 |
+| `artifacts` | Port | `artifact` | 4 | #147 |
+| `security_incidents` | Port | `incident` | 4 | #147 |
+| `incident_impacts` | Port | `incident_impact` | 4 | #147 |
 | `ai_review_stages`, `ai_review_stage_members` | Port | `ai_council_stage`, `ai_council_member` | 5 | |
 | `ai_requests`, `ai_request_steps`, `ai_request_events` | Port | `ai_request`, `ai_request_step`, `ai_request_event` | 5 | |
 | `ai_profiles` | Port | `ai_profile` | 5 | |
@@ -177,11 +177,11 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `GET /integrations`, `POST /integrations/entra/connect`, `GET /integrations/:provider/apps`, `DELETE /integrations/:provider` | Port | Same, for `entra` | 3b | #146 |
 | `GET /api/integrations/entra/callback` | Port | `GET /integrations/entra/callback` | 3b | #146 |
 | `GET /getting-started`, `POST /getting-started/dismiss` | Port | Same | 3b | #146 |
-| `GET /review` | Port | `GET /submissions` | 4 | |
-| `GET /use-cases`, `POST /use-cases`, `GET /use-cases/:id`, `PUT /use-cases/:id`, `DELETE /use-cases/:id`, `POST /use-cases/:id/review` | Port | Same | 4 | |
-| `GET /artifacts`, `POST /artifacts`, `GET /artifacts/:id`, `PUT /artifacts/:id`, `DELETE /artifacts/:id`, `POST /artifacts/:id/review` | Port | Same | 4 | |
-| `GET /incidents`, `POST /incidents`, `GET /incidents/:id`, `PUT /incidents/:id`, `DELETE /incidents/:id` | Port | Same | 4 | |
-| `PUT /incidents/:id/impacts/:systemId`, `DELETE /incidents/:id/impacts/:systemId` | Port | Same | 4 | |
+| `GET /review` | Port | `GET /submissions` | 4 | #147 |
+| `GET /use-cases`, `POST /use-cases`, `GET /use-cases/:id`, `PUT /use-cases/:id`, `DELETE /use-cases/:id`, `POST /use-cases/:id/review` | Port | Same, with `PATCH` in place of `PUT` | 4 | #147 |
+| `GET /artifacts`, `POST /artifacts`, `GET /artifacts/:id`, `PUT /artifacts/:id`, `DELETE /artifacts/:id`, `POST /artifacts/:id/review` | Port | Same, with `PATCH` in place of `PUT` | 4 | #147 |
+| `GET /incidents`, `POST /incidents`, `GET /incidents/:id`, `PUT /incidents/:id`, `DELETE /incidents/:id` | Port | Same, with `PATCH` in place of `PUT` | 4 | #147 |
+| `PUT /incidents/:id/impacts/:systemId`, `DELETE /incidents/:id/impacts/:systemId` | Port | Same | 4 | #147 |
 | `GET /ai/council`, `POST /ai/council/stages`, `PUT /ai/council/order`, `PUT /ai/council/stages/:id`, `DELETE /ai/council/stages/:id` | Port | Same | 5 | |
 | `GET /ai/requests`, `POST /ai/requests`, `GET /ai/requests/:id`, `PUT /ai/requests/:id` | Port | Same | 5 | |
 | `POST /ai/requests/:id/decision`, `POST /ai/requests/:id/comments`, `POST /ai/requests/:id/withdraw` | Port | Same | 5 | |
@@ -212,9 +212,9 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `/catalog` | Port | Part of adding systems | 3a | #129 |
 | `/setup` | Port | `/welcome` | 3b | #146 |
 | `/import-export` | Port | `/import`. Patch's old address isn't kept | 3b | #146 |
-| `/use-cases`, `/use-cases/new`, `/use-cases/$id`, `/use-cases/$id/edit` | Port | Same | 4 | |
-| `/artifacts`, `/artifacts/new`, `/artifacts/$id`, `/artifacts/$id/edit` | Port | Same | 4 | |
-| `/incidents`, `/incidents/new`, `/incidents/$id`, `/incidents/$id/edit` | Port | Same | 4 | |
+| `/use-cases`, `/use-cases/new`, `/use-cases/$id`, `/use-cases/$id/edit` | Port | Same | 4 | #147 |
+| `/artifacts`, `/artifacts/new`, `/artifacts/$id`, `/artifacts/$id/edit` | Port | Same | 4 | #147 |
+| `/incidents`, `/incidents/new`, `/incidents/$id`, `/incidents/$id/edit` | Port | Same | 4 | #147 |
 | `/ai` | Port | `/ai-tools` | 5 | |
 | `/ai/requests`, `/ai/requests/new`, `/ai/requests/$id`, `/ai/requests/$id/edit` | Port | `/requests`, shared with requests for apps | 5 | |
 | `/oauth/organization`, `/oauth/consent` | Port | Same | 6 | |
@@ -253,12 +253,12 @@ Rewritten for Palouse's helpers in the phase that ports what they cover.
 
 | Patch test | Decision | Phase | Done |
 |---|---|---|---|
-| `core.test.ts` | Port. Tenant isolation goes in `isolation.test.ts` | 2, 3a, 4 | #126 for search, people and combining, #129 for what's in 3a |
+| `core.test.ts` | Port. Tenant isolation goes in `isolation.test.ts` | 2, 3a, 4 | #126 for search, people and combining, #129 for systems, #147 for the rest |
 | `features.test.ts` | Port | 2 on | #126 for Systems, in `modules.test.ts` |
 | `people.test.ts` | Port | 2 | #126 |
-| `roles.test.ts` | Port | 2, 4 | #126 for owners and admins |
+| `roles.test.ts` | Port | 2, 4 | #126 for owners and admins, #147 for reviews |
 | `catalog.test.ts` | Port | 3a, 3b | #129, #146 |
-| `services.test.ts` | Port | 3a, 4 | #129 for what's in 3a |
+| `services.test.ts` | Port | 3a, 4 | #129, #147 |
 | `support.test.ts` | Port | 3a | #129 |
 | `site-icons.test.ts` | Port | 3a | #129 |
 | `csv.test.ts` | Port | 3b, 5 | #146 for what's in 3b |

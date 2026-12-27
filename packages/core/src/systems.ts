@@ -14,16 +14,20 @@ import {
   systemKey,
   type UpdateSystemInput,
 } from "@palouse/schemas";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { audit, changesTo } from "./audit.ts";
 import { type Context, inTenant, requireModule, requireRole } from "./context.ts";
 import { checkTeam, listed } from "./directory.ts";
 import { AppError, notFound } from "./errors.ts";
+import { incidentsOn } from "./incidents.ts";
+import { artifactsOn, seenArtifacts, useCasesOn } from "./submission-access.ts";
 import { ownedSystemIds, shownSystems, systemToEdit } from "./system-access.ts";
 import { openProblems, updatesOf } from "./system-status.ts";
 import { vendorNamed } from "./vendors.ts";
 
-const { app, appSystem, person, system, systemLogo, systemOwner, systemUpdate, team, vendor } = schema;
+const { app, appSystem, artifact, incident, incidentImpact, person, system, systemLogo, systemOwner, systemUpdate } =
+  schema;
+const { team, useCase, useCaseSystem, vendor } = schema;
 export type SystemRow = typeof system.$inferSelect;
 type Row = SystemRow;
 
@@ -141,6 +145,9 @@ export function getSystem(ctx: Context, id: string): Promise<SystemPage> {
             contactPhone: theirs.contactPhone,
           }
         : null,
+      useCases: moduleOn(ctx.modules, "use_cases") ? await useCasesOn(tx, ctx, id) : null,
+      artifacts: moduleOn(ctx.modules, "artifacts") ? await artifactsOn(tx, ctx, id) : null,
+      incidents: moduleOn(ctx.modules, "incidents") ? await incidentsOn(tx, ctx, id) : null,
       canDelete: ctx.role === "admin",
     };
   });
@@ -210,7 +217,28 @@ export async function createSystems(ctx: Context, inputs: CreateSystemInput[]): 
   });
 }
 
-/** Refused while an app names it, even a retired one, because the app would lose what it says about its data. */
+/** Artifacts that stop a system from going, or null. Ones that were declined aren't part of the list, so they don't. */
+async function builtOn(tx: Tx, ctx: Context, id: string) {
+  const here = and(
+    eq(artifact.organizationId, ctx.organizationId),
+    eq(artifact.systemId, id),
+    ne(artifact.reviewStatus, "declined"),
+  );
+  const artifacts = await tx.select({ id: artifact.id }).from(artifact).where(here);
+  if (!artifacts.length) return null;
+  const named = await tx
+    .select({ name: artifact.name })
+    .from(artifact)
+    .where(and(here, seenArtifacts(tx, ctx)))
+    .orderBy(asc(artifact.name));
+  if (!named.length) return "Artifacts are built on it. Turn on the Artifacts module, then move or delete them first.";
+  return `${listed(named.map((a) => a.name))} ${named.length === 1 ? "is" : "are"} built on it. Move or delete ${named.length === 1 ? "it" : "them"} first.`;
+}
+
+/**
+ * Refused while an app names it, even a retired one, because the app would lose what it says about its data. The same
+ * goes for artifacts. Use cases and incidents stay, without it.
+ */
 export function deleteSystem(ctx: Context, id: string): Promise<void> {
   requireModule(ctx, "systems");
   requireRole(ctx, "admin");
@@ -227,7 +255,16 @@ export function deleteSystem(ctx: Context, id: string): Promise<void> {
       const names = listed(apps.map((a) => a.name));
       throw new AppError(409, `${names} ${apps.length === 1 ? "uses" : "use"} it. Take it off there first.`);
     }
-    for (const table of [systemOwner, systemUpdate, systemLogo]) {
+    const artifacts = await builtOn(tx, ctx, id);
+    if (artifacts) throw new AppError(409, artifacts);
+    const declined = await tx
+      .delete(artifact)
+      .where(and(eq(artifact.organizationId, ctx.organizationId), eq(artifact.systemId, id)))
+      .returning({ id: artifact.id });
+    for (const { id: artifactId } of declined) {
+      await audit(tx, ctx, { action: "artifact.deleted", entity: { type: "artifact", id: artifactId } });
+    }
+    for (const table of [systemOwner, systemUpdate, systemLogo, useCaseSystem, incidentImpact]) {
       await tx.delete(table).where(and(eq(table.organizationId, ctx.organizationId), eq(table.systemId, id)));
     }
     await tx.delete(system).where(and(eq(system.organizationId, ctx.organizationId), eq(system.id, id)));
@@ -346,8 +383,31 @@ async function moveDetails(tx: Tx, ctx: Context, from: Row, to: Row) {
       supportTeamId: to.supportTeamId ?? from.supportTeamId,
     })
     .where(and(eq(system.organizationId, ctx.organizationId), eq(system.id, to.id)));
+  await tx
+    .update(artifact)
+    .set({ systemId: to.id })
+    .where(and(eq(artifact.organizationId, ctx.organizationId), eq(artifact.systemId, from.id)));
+  await moveImpacts(tx, ctx, from, to);
+  // Held first, as whoever deletes one does, so the two can't wait for each other.
+  await tx
+    .select({ id: useCase.id })
+    .from(useCase)
+    .where(
+      and(
+        eq(useCase.organizationId, ctx.organizationId),
+        inArray(
+          useCase.id,
+          tx
+            .select({ id: useCaseSystem.useCaseId })
+            .from(useCaseSystem)
+            .where(and(eq(useCaseSystem.organizationId, ctx.organizationId), eq(useCaseSystem.systemId, from.id))),
+        ),
+      ),
+    )
+    .orderBy(asc(useCase.id))
+    .for("key share");
   // Each keeps its id and date. An owner or a logo that the other system has too isn't added twice.
-  for (const table of [systemOwner, systemUpdate, systemLogo]) {
+  for (const table of [systemOwner, systemUpdate, systemLogo, useCaseSystem]) {
     const moved = await tx
       .delete(table)
       .where(and(eq(table.organizationId, ctx.organizationId), eq(table.systemId, from.id)))
@@ -357,6 +417,47 @@ async function moveDetails(tx: Tx, ctx: Context, from: Row, to: Row) {
       .insert(table)
       .values(moved.map((row) => ({ ...row, systemId: to.id })) as never)
       .onConflictDoNothing();
+  }
+}
+
+/** Where an incident names both, what's recorded for the one that stays is kept, and its blanks are filled in. */
+async function moveImpacts(tx: Tx, ctx: Context, from: Row, to: Row) {
+  const mine = eq(incidentImpact.organizationId, ctx.organizationId);
+  const on = (systemId: string) => and(mine, eq(incidentImpact.systemId, systemId));
+  const incidents = await tx
+    .select({ id: incidentImpact.incidentId })
+    .from(incidentImpact)
+    .where(on(from.id))
+    .orderBy(asc(incidentImpact.incidentId));
+  if (!incidents.length) return;
+  await tx
+    .select({ id: incident.id })
+    .from(incident)
+    .where(
+      and(
+        eq(incident.organizationId, ctx.organizationId),
+        inArray(
+          incident.id,
+          incidents.map((i) => i.id),
+        ),
+      ),
+    )
+    .orderBy(asc(incident.id))
+    .for("key share");
+  const kept = await tx.select().from(incidentImpact).where(on(to.id));
+  for (const row of await tx.delete(incidentImpact).where(on(from.id)).returning()) {
+    const twin = kept.find((k) => k.incidentId === row.incidentId);
+    if (!twin) await tx.insert(incidentImpact).values({ ...row, systemId: to.id });
+    else {
+      await tx
+        .update(incidentImpact)
+        .set({
+          impact: twin.impact === "unknown" ? row.impact : twin.impact,
+          vendorResponse: twin.vendorResponse || row.vendorResponse,
+          notes: twin.notes || row.notes,
+        })
+        .where(and(mine, eq(incidentImpact.id, twin.id)));
+    }
   }
 }
 

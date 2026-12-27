@@ -1,21 +1,23 @@
 import { schema, type Tx } from "@palouse/db";
-import type {
-  CreatePersonInput,
-  CreateTeamInput,
-  Person,
-  PersonDetail,
-  Team,
-  TeamDetail,
-  UpdatePersonInput,
-  UpdateTeamInput,
+import {
+  type CreatePersonInput,
+  type CreateTeamInput,
+  moduleOn,
+  type Person,
+  type PersonDetail,
+  type Team,
+  type TeamDetail,
+  type UpdatePersonInput,
+  type UpdateTeamInput,
 } from "@palouse/schemas";
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, type SQL } from "drizzle-orm";
 import { audit, changesTo } from "./audit.ts";
 import { type Context, inTenant, requireModule, requireRole } from "./context.ts";
 import { AppError, isDuplicate, notFound } from "./errors.ts";
+import { useCaseRefs } from "./submission-access.ts";
 import { shownSystems } from "./system-access.ts";
 
-const { app, appRequest, invitation, person, system, systemOwner, team } = schema;
+const { app, appRequest, artifact, invitation, person, system, systemOwner, team, useCase } = schema;
 export type PersonRow = typeof person.$inferSelect;
 export type TeamRow = typeof team.$inferSelect;
 const EMAIL_TAKEN = "Someone with that email address is already listed";
@@ -219,6 +221,19 @@ export function deletePerson(ctx: Context, id: string): Promise<void> {
         before: { ownerId: id, kind },
       });
     }
+    const artifacts = await tx
+      .update(artifact)
+      .set({ ownerId: null, updatedAt: new Date() })
+      .where(and(eq(artifact.organizationId, ctx.organizationId), eq(artifact.ownerId, id)))
+      .returning({ id: artifact.id });
+    for (const { id: artifactId } of artifacts) {
+      await audit(tx, ctx, {
+        action: "artifact.updated",
+        entity: { type: "artifact", id: artifactId },
+        before: { ownerId: id },
+        after: { ownerId: null },
+      });
+    }
     await tx.delete(person).where(and(eq(person.organizationId, ctx.organizationId), eq(person.id, id)));
     await audit(tx, ctx, { action: "person.deleted", entity: { type: "person", id } });
   });
@@ -258,6 +273,7 @@ export function getTeam(ctx: Context, id: string): Promise<TeamDetail> {
     ...(await oneTeam(tx, ctx, id)),
     people: await loadPeople(tx, ctx, eq(person.teamId, id)),
     apps: await appsInUse(tx, ctx, eq(app.teamId, id)),
+    useCases: moduleOn(ctx.modules, "use_cases") ? await useCaseRefs(tx, ctx, eq(useCase.teamId, id)) : null,
   }));
 }
 
@@ -309,7 +325,7 @@ export function updateTeam(ctx: Context, id: string, input: UpdateTeamInput): Pr
   }).catch(orTaken("team_organization_id_name_unique", NAME_TAKEN));
 }
 
-/** Its people, apps and systems stay, without a team. */
+/** Its people, apps, systems and use cases stay, without a team. */
 export function deleteTeam(ctx: Context, id: string): Promise<void> {
   requireModule(ctx, "systems");
   requireRole(ctx, "admin");
@@ -336,6 +352,19 @@ export function deleteTeam(ctx: Context, id: string): Promise<void> {
       .update(system)
       .set({ supportTeamId: null })
       .where(and(eq(system.organizationId, ctx.organizationId), eq(system.supportTeamId, id)));
+    const useCases = await tx
+      .update(useCase)
+      .set({ teamId: null, updatedAt: new Date() })
+      .where(and(eq(useCase.organizationId, ctx.organizationId), eq(useCase.teamId, id)))
+      .returning({ id: useCase.id });
+    for (const { id: useCaseId } of useCases) {
+      await audit(tx, ctx, {
+        action: "use_case.updated",
+        entity: { type: "use_case", id: useCaseId },
+        before: { teamId: id },
+        after: { teamId: null },
+      });
+    }
     await tx.delete(team).where(and(eq(team.organizationId, ctx.organizationId), eq(team.id, id)));
     await audit(tx, ctx, { action: "team.deleted", entity: { type: "team", id, name: current.name } });
   });

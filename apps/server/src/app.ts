@@ -8,6 +8,8 @@ import {
   auditQuery,
   type Connections,
   createAppInput,
+  createArtifactInput,
+  createIncidentInput,
   createInvitationInput,
   createPersonInput,
   createRequestInput,
@@ -15,6 +17,7 @@ import {
   createSystemsInput,
   createTeamInput,
   createTokenInput,
+  createUseCaseInput,
   createVendorInput,
   DATASETS,
   decideRequestInput,
@@ -23,6 +26,7 @@ import {
   findingsQuery,
   fixPromptQuery,
   importInput,
+  incidentImpactInput,
   inspectRepoInput,
   invitationTokenInput,
   type Me,
@@ -32,6 +36,7 @@ import {
   type Organization,
   onboardingInput,
   readNotificationsInput,
+  reviewInput,
   searchQuery,
   standardInput,
   systemLogoInput,
@@ -39,12 +44,15 @@ import {
   systemUpdateInput,
   systemUpdatesQuery,
   updateAppInput,
+  updateArtifactInput,
+  updateIncidentInput,
   updateMemberInput,
   updateOrganizationInput,
   updatePersonInput,
   updateRequestInput,
   updateSystemInput,
   updateTeamInput,
+  updateUseCaseInput,
   updateVendorInput,
 } from "@palouse/schemas";
 import { Hono, type Context as HonoContext } from "hono";
@@ -93,6 +101,8 @@ export function createServer(deps: {
   readPublic?: SafeGet;
   /** Called when a scan is waiting. Missing when no scanner is set up. */
   onScan?: () => void;
+  /** Called when there may be a job that shouldn't wait for the next minute, such as an email. */
+  onJob?: () => void;
 }) {
   const { db, auth, config, github, entra } = deps;
   const clientIp = clientIpFrom(config);
@@ -457,6 +467,87 @@ export function createServer(deps: {
   );
   api.delete("/vendors/:id", async (c) => {
     await core.deleteVendor(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+
+  // Sending something in emails its reviewers, so there's a limit to how often.
+  const mayTell = ({ user }: core.Context) =>
+    core.limit(db, `submit:${user.id}`, {
+      max: 100,
+      minutes: 60,
+      message: "You've added or changed a lot of these in the last hour. Wait a while, then try again.",
+    });
+  api.get("/use-cases", async (c) => c.json(await core.listUseCases(c.get("ctx"))));
+  api.post("/use-cases", async (c) => {
+    const input = await body(c, createUseCaseInput);
+    await mayTell(c.get("ctx"));
+    const made = await core.createUseCase(c.get("ctx"), input);
+    deps.onJob?.();
+    return c.json(made, 201);
+  });
+  api.get("/use-cases/:id", async (c) => c.json(await core.getUseCase(c.get("ctx"), idParam(c))));
+  api.patch("/use-cases/:id", async (c) => {
+    const input = await body(c, updateUseCaseInput);
+    await mayTell(c.get("ctx"));
+    const saved = await core.updateUseCase(c.get("ctx"), idParam(c), input);
+    deps.onJob?.();
+    return c.json(saved);
+  });
+  api.delete("/use-cases/:id", async (c) => {
+    await core.deleteUseCase(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+  api.post("/use-cases/:id/review", async (c) => {
+    await core.reviewUseCase(c.get("ctx"), idParam(c), await body(c, reviewInput));
+    deps.onJob?.();
+    return c.body(null, 204);
+  });
+
+  api.get("/artifacts", async (c) => c.json(await core.listArtifacts(c.get("ctx"))));
+  api.post("/artifacts", async (c) => {
+    const input = await body(c, createArtifactInput);
+    await mayTell(c.get("ctx"));
+    const made = await core.createArtifact(c.get("ctx"), input);
+    deps.onJob?.();
+    return c.json(made, 201);
+  });
+  api.get("/artifacts/:id", async (c) => c.json(await core.getArtifact(c.get("ctx"), idParam(c))));
+  api.patch("/artifacts/:id", async (c) => {
+    const input = await body(c, updateArtifactInput);
+    await mayTell(c.get("ctx"));
+    const saved = await core.updateArtifact(c.get("ctx"), idParam(c), input);
+    deps.onJob?.();
+    return c.json(saved);
+  });
+  api.delete("/artifacts/:id", async (c) => {
+    await core.deleteArtifact(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+  api.post("/artifacts/:id/review", async (c) => {
+    await core.reviewArtifact(c.get("ctx"), idParam(c), await body(c, reviewInput));
+    deps.onJob?.();
+    return c.body(null, 204);
+  });
+  api.get("/submissions", async (c) => c.json(await core.listSubmissions(c.get("ctx"))));
+
+  api.get("/incidents", async (c) => c.json(await core.listIncidents(c.get("ctx"))));
+  api.post("/incidents", async (c) =>
+    c.json(await core.createIncident(c.get("ctx"), await body(c, createIncidentInput)), 201),
+  );
+  api.get("/incidents/:id", async (c) => c.json(await core.getIncident(c.get("ctx"), idParam(c))));
+  api.patch("/incidents/:id", async (c) =>
+    c.json(await core.updateIncident(c.get("ctx"), idParam(c), await body(c, updateIncidentInput))),
+  );
+  api.delete("/incidents/:id", async (c) => {
+    await core.deleteIncident(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+  api.put("/incidents/:id/impacts/:systemId", async (c) => {
+    const input = await body(c, incidentImpactInput);
+    return c.json(await core.setIncidentImpact(c.get("ctx"), idParam(c), idParam(c, "systemId"), input));
+  });
+  api.delete("/incidents/:id/impacts/:systemId", async (c) => {
+    await core.removeIncidentImpact(c.get("ctx"), idParam(c), idParam(c, "systemId"));
     return c.body(null, 204);
   });
 

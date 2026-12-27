@@ -278,7 +278,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 
 ### Tables for the modules
 
-Phase 2 has added its tables. The rest don't exist yet. The number is the phase that adds each one, from [docs/milestones.md](docs/milestones.md). All have `id` (UUID), `organization_id` and `created_at` unless it says otherwise. All get forced row-level security with the `tenant` policy, and grants to `palouse_app` only.
+Phases 2 to 4 have added their tables. The rest don't exist yet. The number is the phase that adds each one, from [docs/milestones.md](docs/milestones.md). All have `id` (UUID), `organization_id` and `created_at` unless it says otherwise. All get forced row-level security with the `tenant` policy, and grants to `palouse_app` only.
 
 | Table | Phase | Key fields |
 |---|---|---|
@@ -291,7 +291,7 @@ Phase 2 has added its tables. The rest don't exist yet. The number is the phase 
 | `system_logo` | 3a | One per system: image type, image, updated at |
 | `site_icon` | 3a | One per organization and domain: image type, image, where it came from, fetched at. A row with no image is a failed try. Never shared between organizations |
 | `identity_connection` | 3b | provider (entra), tenant id, who connected it, last checked. One per provider. Holds no secret |
-| `use_case` | 4 | title, description, business value, status (idea, active, retired), team, review status (pending, approved, declined), submitted by, review note |
+| `use_case` | 4 | title, description, business value, status (idea, active, retired), team, review status (pending, approved, declined), submitted by, review note, version |
 | `use_case_system`, `use_case_artifact` | 4 | The links. No `id` |
 | `artifact` | 4 | system, name, type (flow, form, workflow, bot, agent, report, integration, other), description, link, outside id, environment label, status (draft, active, deprecated, retired), owner, app once registered, and the same review fields as a use case |
 | `incident` | 4 | title, description, severity, status (investigating, monitoring, resolved), date, vendor, source link, references, resolved at |
@@ -310,7 +310,7 @@ Phase 2 has added its tables. The rest don't exist yet. The number is the phase 
 
 `notification` also gains `use_case_id`, `artifact_id` and `ai_request_id`, and types for submissions (4) and AI tool requests (5).
 
-- **Foreign keys** between these tables include `organization_id`. Where deleting one record only clears a link, the database clears that one column and leaves `organization_id` alone.
+- **Foreign keys** between these tables include `organization_id`. Where deleting one record only clears a link, core clears that one column in the same transaction and logs it.
 - **Deleting an organization** erases all of this with it. A test fills every table and checks that nothing is left.
 - **The audit log** holds ids, dates, numbers and values from fixed lists for these records, such as a lifecycle or a severity. For anything a person typed (titles, notes, messages, comments, conditions, contacts, links) it says only that the field changed. Titles and vendor names are looked up when someone reads the log. System and team names are kept in it, as they are today.
 - **Fetched site icons** aren't governed data and write no audit event. An uploaded logo does.
@@ -620,7 +620,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | AI council | 5 | `GET /ai/council`, `POST /ai/council/stages`, `PATCH, DELETE /ai/council/stages/:id`, `PUT /ai/council/order` | |
 | Connected agents | 6 | `GET /connected-agents`, `DELETE /connected-agents/:id` | |
 
-- **Read tokens reach more than they do today** once a module is on, including vendor contacts and incidents. The Security page and the token form will say so.
+- **Read tokens reach more than they do today** once a module is on, including vendor contacts and incidents. The Security page and the token form say so.
 - **Images and downloads** are plain links, which can't send the header that names the organization. Those `GET` routes also take it as a query parameter, checked against the person's memberships in the same way. A system with no image gets an empty answer (204), and the page shows its first letter.
 - **`GET /audit`** takes `about`, a record's id, for the recent activity on that record's page.
 - **Body limits:** 256 KB everywhere, except CSV imports (a file of up to 2 MB and 2,000 rows) and logos (256 KB before encoding).

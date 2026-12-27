@@ -22,6 +22,7 @@ const scanner =
   config.scan && ("folder" in config.scan ? folderScanner(config.scan.folder) : flyScanner(config.scan.fly));
 const reviewer = config.review && { model: config.review.model, ask: claude(config.review) };
 const worker = scanner ? createWorker({ db, github, scanner, reviewer }) : null;
+const jobs = createJobs({ db, handlers: handlers(db, config), schedules: SCHEDULES });
 const app = createServer({
   db,
   auth: createAuth(db, config),
@@ -29,10 +30,10 @@ const app = createServer({
   github,
   entra: createEntra(config.entra),
   ...(worker ? { onScan: worker.wake } : {}),
+  onJob: jobs.wake,
   ...(existsSync(webRoot) ? { webRoot } : {}),
   ...(config.siteIcons ? { readPublic: safeGet } : {}),
 });
-const jobs = createJobs({ db, handlers: handlers(db), schedules: SCHEDULES });
 worker?.start();
 jobs.start();
 run(app, {

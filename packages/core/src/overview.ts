@@ -1,13 +1,16 @@
 import { schema } from "@palouse/db";
 import { moduleOn, type Overview } from "@palouse/schemas";
-import { and, asc, count, desc, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, ne, or, type SQL } from "drizzle-orm";
 import { listAudit } from "./audit.ts";
 import { type Context, inTenant, requireModule } from "./context.ts";
+import { incidentRefs } from "./incidents.ts";
 import { ownerJoin, visibleTo } from "./scans.ts";
+import { seenArtifacts, seenUseCases } from "./submission-access.ts";
+import { awaitingReview } from "./submissions.ts";
 import { shownSystems, withoutOwner } from "./system-access.ts";
 import { openProblems } from "./system-status.ts";
 
-const { app, appRequest, finding, person, system, team, vendor } = schema;
+const { app, appRequest, artifact, finding, incident, person, system, team, useCase, vendor } = schema;
 const FIRST = 5;
 
 /** What needs someone, and how much there is. Counts only what this person may open. */
@@ -53,6 +56,22 @@ export async function getOverview(ctx: Context): Promise<Overview> {
         systems: await systems(eq(system.kind, "system")),
         services: moduleOn(ctx.modules, "services") ? await systems(eq(system.kind, "service")) : null,
         vendors: moduleOn(ctx.modules, "vendors") ? one(await total(vendor)) : null,
+        useCases: moduleOn(ctx.modules, "use_cases")
+          ? one(
+              await tx
+                .select({ n: count() })
+                .from(useCase)
+                .where(and(seenUseCases(ctx), eq(useCase.reviewStatus, "approved"))),
+            )
+          : null,
+        artifacts: moduleOn(ctx.modules, "artifacts")
+          ? one(
+              await tx
+                .select({ n: count() })
+                .from(artifact)
+                .where(and(seenArtifacts(tx, ctx), eq(artifact.reviewStatus, "approved"))),
+            )
+          : null,
         people: one(await total(person)),
         teams: one(await total(team)),
       },
@@ -77,6 +96,10 @@ export async function getOverview(ctx: Context): Promise<Overview> {
         )
         .orderBy(desc(appRequest.updatedAt), desc(appRequest.id))
         .limit(50),
+      submissions: await awaitingReview(tx, ctx),
+      incidents: moduleOn(ctx.modules, "incidents")
+        ? await incidentRefs(tx, ctx, ne(incident.status, "resolved"))
+        : null,
       appsWithoutOwner: {
         total: one(await tx.select({ n: count() }).from(app).where(noOwner)),
         first: await tx

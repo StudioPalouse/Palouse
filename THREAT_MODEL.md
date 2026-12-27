@@ -37,6 +37,14 @@ Build [context](packages/core/src/context.ts) from checked membership. Enforce a
 - Judge an image by its first bytes and never by what a browser or server calls it. Serve it with its own type, `nosniff` and a policy that lets it load, run and reach nothing. Uploads can't be SVG.
 - Image addresses name the organization in the query, because a page can't send a header with one. Only image routes read it, and membership is checked as it is for the header.
 
+### Submissions and incidents
+
+- Anyone can send in a use case or an artifact, so treat what they hold as untrusted text that everyone reads. An owner of the system or an admin decides, and that's checked in the transaction that saves the decision. The decision names the version that was read, so nobody approves something that changed since.
+- A declined one is only for its author. [One place](packages/core/src/submission-access.ts) says who sees what, and lists, counts, links, search, notifications, emails and the activity log all go through it. An admin gets the same answer as for one that doesn't exist.
+- A token never approves, and what an owner or an admin sends in with one waits for review. Nor can it register an artifact as an app.
+- Each person can have 50 waiting, and there's an hourly limit on adding and changing them, because each one emails its reviewers. The email is checked again as it goes out, so nobody hears about something they can't open anymore.
+- Only admins add, change or delete incidents. A system's owner can record what one means for that system and no other.
+
 ### Files in and out
 
 - [Imports](packages/core/src/import.ts) are for admins and closed to API tokens. They go through the same steps as the forms, so the same checks and activity log apply. A file is applied in one transaction or not at all. Bound its size, its rows and how many are read at once.

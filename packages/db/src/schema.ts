@@ -1,12 +1,17 @@
 import {
   type AppSystemInput,
+  ARTIFACT_STATUSES,
+  ARTIFACT_TYPES,
   CRITICALITIES,
   type Detected,
   type FindingReview,
+  INCIDENT_IMPACTS,
+  INCIDENT_STATUSES,
   LIFECYCLES,
   type Module,
   OWNER_KINDS,
   type Package,
+  REVIEW_STATUSES,
   SCAN_STEPS,
   type ScanCounts,
   type ScanReview,
@@ -14,6 +19,7 @@ import {
   SYSTEM_KINDS,
   SYSTEM_STATUSES,
   TOKEN_SCOPES,
+  USE_CASE_STATUSES,
 } from "@palouse/schemas";
 import { sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -462,6 +468,148 @@ export const appSystem = pgTable(
   ],
 );
 
+const reviewColumns = () => ({
+  /** A declined one is only there for whoever sent it in. */
+  reviewStatus: text("review_status", { enum: REVIEW_STATUSES }).notNull(),
+  submittedBy: text("submitted_by").notNull(),
+  /** Why it was declined. */
+  reviewNote: text("review_note"),
+  /** Goes up with every change, so nobody approves something they haven't read. */
+  version: integer("version").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** What the business uses its systems for. */
+export const useCase = pgTable(
+  "use_case",
+  {
+    id: id(),
+    organizationId: org(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    businessValue: text("business_value").notNull().default(""),
+    status: text("status", { enum: USE_CASE_STATUSES }).notNull().default("active"),
+    teamId: uuid("team_id"),
+    ...reviewColumns(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    index().on(t.organizationId, t.reviewStatus),
+    foreignKey({ columns: [t.organizationId, t.teamId], foreignColumns: [team.organizationId, team.id] }),
+  ],
+);
+
+export const useCaseSystem = pgTable(
+  "use_case_system",
+  { organizationId: org(), useCaseId: uuid("use_case_id").notNull(), systemId: uuid("system_id").notNull() },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.useCaseId, t.systemId] }),
+    index().on(t.organizationId, t.systemId),
+    foreignKey({
+      columns: [t.organizationId, t.useCaseId],
+      foreignColumns: [useCase.organizationId, useCase.id],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
+/** A flow, form, bot or report that someone built on a system. */
+export const artifact = pgTable(
+  "artifact",
+  {
+    id: id(),
+    organizationId: org(),
+    systemId: uuid("system_id").notNull(),
+    name: text("name").notNull(),
+    type: text("type", { enum: ARTIFACT_TYPES }).notNull().default("other"),
+    description: text("description").notNull().default(""),
+    url: text("url"),
+    externalId: text("external_id"),
+    environment: text("environment"),
+    status: text("status", { enum: ARTIFACT_STATUSES }).notNull().default("active"),
+    ownerId: uuid("owner_id"),
+    /** The app it was registered as. */
+    appId: uuid("app_id"),
+    ...reviewColumns(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    unique().on(t.organizationId, t.appId),
+    index().on(t.organizationId, t.systemId),
+    index().on(t.organizationId, t.reviewStatus),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+    foreignKey({ columns: [t.organizationId, t.ownerId], foreignColumns: [person.organizationId, person.id] }),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }),
+  ],
+);
+
+export const useCaseArtifact = pgTable(
+  "use_case_artifact",
+  { organizationId: org(), useCaseId: uuid("use_case_id").notNull(), artifactId: uuid("artifact_id").notNull() },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.useCaseId, t.artifactId] }),
+    index().on(t.organizationId, t.artifactId),
+    foreignKey({
+      columns: [t.organizationId, t.useCaseId],
+      foreignColumns: [useCase.organizationId, useCase.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.artifactId],
+      foreignColumns: [artifact.organizationId, artifact.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** A security problem at a vendor. */
+export const incident = pgTable(
+  "incident",
+  {
+    id: id(),
+    organizationId: org(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    severity: text("severity", { enum: CRITICALITIES }).notNull().default("medium"),
+    status: text("status", { enum: INCIDENT_STATUSES }).notNull().default("investigating"),
+    occurredOn: date("occurred_on"),
+    vendorId: uuid("vendor_id"),
+    sourceUrl: text("source_url"),
+    references: text("references"),
+    resolvedAt: at("resolved_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    index().on(t.organizationId, t.vendorId),
+    foreignKey({ columns: [t.organizationId, t.vendorId], foreignColumns: [vendor.organizationId, vendor.id] }),
+  ],
+);
+
+/** What an incident means for one system. */
+export const incidentImpact = pgTable(
+  "incident_impact",
+  {
+    id: id(),
+    organizationId: org(),
+    incidentId: uuid("incident_id").notNull(),
+    systemId: uuid("system_id").notNull(),
+    impact: text("impact", { enum: INCIDENT_IMPACTS }).notNull().default("unknown"),
+    vendorResponse: text("vendor_response").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.incidentId, t.systemId),
+    index().on(t.organizationId, t.systemId),
+    foreignKey({
+      columns: [t.organizationId, t.incidentId],
+      foreignColumns: [incident.organizationId, incident.id],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
 /** A GitHub account that Palouse is installed on. Tokens are made when needed and never stored. */
 export const sourceConnection = pgTable(
   "source_connection",
@@ -739,11 +887,16 @@ export const notification = pgTable(
         "request_asked",
         "request_accepted",
         "request_declined",
+        "submission_received",
+        "submission_approved",
+        "submission_declined",
       ],
     }).notNull(),
     appId: uuid("app_id"),
     scanId: uuid("scan_id"),
     requestId: uuid("request_id"),
+    useCaseId: uuid("use_case_id"),
+    artifactId: uuid("artifact_id"),
     /** Who joined or asked to, or the new role. */
     detail: text("detail"),
     readAt: at("read_at"),
@@ -760,6 +913,14 @@ export const notification = pgTable(
     foreignKey({
       columns: [t.organizationId, t.requestId],
       foreignColumns: [appRequest.organizationId, appRequest.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.useCaseId],
+      foreignColumns: [useCase.organizationId, useCase.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.artifactId],
+      foreignColumns: [artifact.organizationId, artifact.id],
     }).onDelete("cascade"),
   ],
 );
