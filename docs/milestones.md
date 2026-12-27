@@ -6,12 +6,27 @@ Every milestone ends with a demo that runs from a clean checkout and passing tes
 |---|---|---|
 | 0 | **Spec and design** | SPEC.md, design tokens and screen mocks are approved. No product code before this |
 | 1 | **Registry, Git ingest, scanner pipeline** | `docker compose up`, point at a repo to register an app with its details filled in, and see normalized findings. All three fixture apps produce exactly their expected findings, and the scanner escape tests pass |
-| 2 | **AI-app rules and URL checks** | The rule pack catches every planted flaw in the fixtures and stays quiet on the fixed copy of each. A URL-only app can be registered and checked. SSRF tests pass. The systems list can come from Patch |
+| 2 | **AI-app rules and URL checks** | The rule pack catches every planted flaw in the fixtures and stays quiet on the fixed copy of each. A URL-only app can be registered and checked. SSRF tests pass |
 | 3 | **Policy, approvals, collaboration** | A pull request that adds a leaked key gets a failing check. A reviewer comments on and approves a business-critical release from a phone. The audit chain verifies |
 | 4 | **Design systems and building standards** | Set up a design system from tokens, npm or Storybook, publish a standard, see violations of both in a fixture, and export working agent instruction files |
-| 5 | **MCP, events, webhooks** | Two different coding agents connect to the same Palouse, build a screen that passes conformance, register the app and fetch its results. A signed webhook arrives for each event type |
+| 5 | **MCP, events, webhooks** | Builds on the MCP server from the modules work. Two different coding agents connect to the same Palouse, build a screen that passes conformance, register the app and fetch its results. A signed webhook arrives for each event type |
 | 6 | **Hosted, GitLab, `/ee`** | Hosted version is live, open to anyone with a work email, with manual backups that have been test-restored. GitLab reaches parity with GitHub, and core builds without `/ee` |
 | 7 | **IT tool integrations** | A critical finding opens a Zendesk ticket, and the ticket updates when the finding resolves. ServiceNow passes the same tests. ServiceNow can also be the source of the systems list |
+
+## Modules
+
+Palouse is taking in everything from Patch, Studio Palouse's systems catalog, as modules: one app, one sign-in, one database. Section 2 of [SPEC.md](../SPEC.md) describes the result, and the [checklist](port-checklist.md) tracks every part. Each phase is one pull request, except phase 3, which is two.
+
+| Phase | What | Done when |
+|---|---|---|
+| 1 | **Spec** | The design, tables, permissions and navigation are approved. No code before this |
+| 2 | **Foundation** | An admin can turn modules on and off. With all of them off, Palouse looks and works as it did before. Navigation, the More page, the Overview and search work on desktop and phone, and a system's owner can edit only that system |
+| 3a | **Systems** | An admin adds systems from the starter catalog, names an owner, and the owner posts an outage that everyone sees. Combining two systems loses nothing |
+| 3b | **Import, export and setup** | An exported file imports again with no changes. Entra apps can be added as systems. A new organization gets from sign-up to a filled list |
+| 4 | **Use cases, artifacts and incidents** | A member's submission waits for the owner, is declined, and is visible only to its author until it's sent again and approved |
+| 5 | **AI governance** | A high-risk request goes through every stage on a phone and ends up in the list of AI tools with its conditions |
+| 6 | **MCP** | Two assistants connect by signing in, answer who owns a system, and stop working the moment they're disconnected. Covers part of milestone 5 |
+| 7 | **Parity check** | Every line of the checklist is done or explained, and the real container has been walked through as an admin, a system owner and a member |
 
 ## Milestone 1 fixtures
 

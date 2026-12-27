@@ -1,6 +1,6 @@
 # Palouse v1 specification
 
-Palouse is an open-core control plane for the apps a company builds with AI app builders, coding agents and low-code tools. IT and security teams use it to inventory, scan and govern those apps. The people who build them, and their coding agents, use it to get the company's design system, building standards and rules before they start, so apps come out consistent and get approved faster.
+Palouse is an open-core control plane for the software a company runs on: the apps it builds with AI app builders, coding agents and low-code tools, and the systems it buys. IT and security teams use it to inventory, scan and govern those apps, and to keep one list of systems with their owners, vendors and support routes. The people who build apps, and their coding agents, use it to get the company's design system, building standards and rules before they start, so apps come out consistent and get approved faster. Everyone else uses it to look up a system, get help with it and ask for new tools.
 
 Palouse does not generate or host apps.
 
@@ -13,27 +13,141 @@ Status: approved. The build order is in [docs/milestones.md](docs/milestones.md)
 | IT admin (primary) | Know what exists, who owns it, what data it touches and whether it is safe to run |
 | Security reviewer (primary) | Triage findings, decide on releases, and prove what was decided and why |
 | Builder | Know the rules before building, see what blocks a release and how to fix it |
-| Coding agent | One place to ask how we build here: design system, standards and policy. Register an app, fetch scan results |
+| System owner | Keep their system's page right, say when it's down, and review what people submit for it |
+| AI council member | Decide which AI tools the company may use, with the risks in front of them |
+| Everyone else | Find out what a system is for, who owns it and whether it's down, get help, and ask for an app or an AI tool |
+| Coding agent or assistant | One place to ask how we build here: design system, standards and policy. Register an app, fetch scan results, look up systems and owners |
 
-## 2. Palouse and Patch
+IT and security run Palouse. Everyone else in the company can use it.
 
-| | Palouse | Patch |
+## 2. One product, with modules
+
+Palouse has one sign-in, one database and one list of systems. Apps, findings, policies and requests for new apps are always there. The rest are modules that an admin turns on for the organization.
+
+### Modules
+
+| Module | What it adds | Needs |
 |---|---|---|
-| Audience | IT and security | The whole business |
-| Scope | Internally developed apps, in depth | Everything the business runs, bought or built, in breadth |
-| Owns | Source links, scans, findings, policy, release approval, design conformance | Systems, vendors, owners, use cases, AI tool requests |
+| **Systems** | Details for each system: description, category, lifecycle, criticality, owners, support route, status updates and logo. People and Teams pages, the starter catalog, and import and export | Nothing |
+| **Services** | Outside providers such as payroll or banking, listed apart from systems | Systems |
+| **Vendors** | A record for each vendor with a contact, status page and security page. Without it, systems still show the vendor's name | Systems |
+| **Use cases** | What the business uses each system for | Systems |
+| **Artifacts** | Flows, forms, bots and reports built on the company's platforms | Systems |
+| **Security incidents** | Incidents, with the impact on each system and what the vendor said | Systems |
+| **AI governance** | AI tool requests, the AI council, and the list of AI tools with what each may be used for | Systems |
 
-An app has one governance record, in Palouse. Patch shows that app as an artifact with a link back. Every app appears there by itself, as a draft until it's approved in Palouse.
+- Organizations that exist today start with every module off, and Palouse works for them as it does now. New ones choose during setup.
+- With Systems off, the Systems page still lists the names of systems and the apps that use them, because apps link to systems either way.
+- When a module is off, its API routes answer 404, and it's gone from navigation, search and MCP. Its data stays, and comes back when the module does. Turning Systems off hides every other module too, and their own settings are kept.
+- Modules are part of core. Only an admin can turn one on or off, with a recent sign-in, and the activity log records it.
 
-**The list of systems has one home, and the customer picks it.** Many IT teams already keep one, in Patch, ServiceNow or a similar tool, and shouldn't have to keep a second. Palouse reads systems from that source, or keeps a simple list of names if there isn't one. Vendor, contract, owner and support details are never copied into Palouse. What Palouse adds is the link between an app and a system: which apps use it, how sensitive the data is, and whether that was found in the code or entered by a person. It gives those links back, so a system's page in Patch can show the internal apps that depend on it.
+### Where the systems list lives
 
-The Patch connection is part of core, like the other connectors.
+An organization has one list of systems, and picks where it's kept:
 
-The two may merge later, so Palouse keeps that door open:
+- **In Palouse,** with vendor, owner and support details, when the Systems module is on.
+- **In an outside tool** such as ServiceNow. Palouse then keeps only names, the tool's ids and links to apps. Vendor, owner and support details stay in that tool, and names are changed there. The Systems module can't be on at the same time.
 
-- The same stack and auth library as Patch, and the same organization, team and person concepts.
-- `external_refs` on apps, systems, teams and people, so records can be matched across products.
-- No shared database and no shared code package yet. Integration goes through public APIs and events.
+An organization that uses neither keeps the simple list of names it has today.
+
+Either way, Palouse adds the link between an app and a system: which apps use it, how sensitive the data is, and whether that was found in the code or entered by a person. A system's page lists the apps that depend on it.
+
+### How the parts connect
+
+- **Systems named by a scan or an app form** arrive with only a name. They start as a system, active, with medium criticality and no owner, so they show under "Needs attention" on the Overview.
+- **Combining two systems** moves everything that belongs to the one that goes: app links, owners, status updates, logo, use cases, artifacts, incident impacts, AI records and requests. Where both have a value, the one that stays keeps its own, and blanks are filled from the other. For how sensitive the data is, AI risk level and AI capability rulings, the stricter one wins. For usage on the same day, the one that stays wins.
+- **Deleting a system** is refused while an app or an artifact depends on it, including a retired app. The message names them.
+- **An artifact is a light record.** It has a "Register as an app" action that opens the app form with its details filled in. Once the app is saved, the artifact links to it. Apps themselves are never artifacts, so "app" isn't one of the artifact types.
+- **An artifact's environment is a label** that someone typed in. It has nothing to do with the environments in section 8, which come from pipelines.
+
+### Who can do what
+
+Three roles are set on the Members page: member, reviewer and admin. Two more kinds of access come from a list and aren't roles:
+
+- **System owner:** someone named in a system's owners list who has a sign-in here. Being named as any of the four kinds of owner (business, technical, admin, champion) gives the same access, to that system only. It ends when they're taken off the list or leave the organization.
+- **Council member:** someone named in a stage of the AI council.
+
+Everyone can do what a member can. An empty cell means no.
+
+| | Member | System owner, on their system | Council member | Reviewer | Admin |
+|---|---|---|---|---|---|
+| **Systems and services** | | | | | |
+| See systems, services, vendors, people, teams and incidents, and export them | Yes | Yes | Yes | Yes | Yes |
+| Rename or combine systems | | Rename | | Yes | Yes |
+| Edit details, support route and logo | | Yes | | | Yes |
+| Name and remove owners | | Yes | | | Yes |
+| Post and remove status updates | | Yes | | | Yes |
+| Add systems, from the form or the starter catalog | | | | | Yes |
+| Delete systems | | | | | Yes |
+| **Vendors, people and teams** | | | | | |
+| Add a person or a team by name while filling in a form | Yes | Yes | Yes | Yes | Yes |
+| Edit or delete people and teams | | | | | Yes |
+| Add, edit or delete vendors | | | | | Yes |
+| **Use cases and artifacts** | | | | | |
+| Submit one | Waits for review | Added at once | Waits for review | Waits for review | Added at once |
+| Change or delete one | Their own, until it's approved | Yes | Their own, until it's approved | Their own, until it's approved | Yes |
+| Approve or decline one | | Yes | | | Yes |
+| **Security incidents** | | | | | |
+| Add, edit or delete an incident | | | | | Yes |
+| Record the impact on a system | | Yes | | | Yes |
+| **AI governance** | | | | | |
+| See AI tools and what each may be used for | Yes | Yes | Yes | Yes | Yes |
+| Ask for an AI tool | Yes | Yes | Yes | Yes | Yes |
+| See AI tool requests | Their own | Their own | All | All | All |
+| Decide on a stage | | | Stages they're in | | When the stage has nobody else |
+| Edit a tool's AI details, capabilities, usage and rollout | | Yes | Yes | | Yes |
+| Change the council | | | | | Yes |
+| **Organization** | | | | | |
+| See the activity log | | | | Yes | Yes |
+| Import, connect Microsoft Entra, change modules | | | | | Yes |
+
+- Access is checked in `packages/core` on every call, never only in the interface.
+- **Two-step sign-in** is required for council members, as it already is for admins and reviewers, because they decide who gets company data.
+- **Submissions** wait for an owner of the artifact's system, or of any system a use case is linked to. If nobody with a sign-in owns one, they wait for an admin. Everyone can see that one is waiting. A declined one is visible only to its author, on every page and in search, and the author can change it and send it again.
+- **A token never approves.** What an owner or an admin submits with a token waits for review like anyone else's.
+- **AI tool requests:** people don't decide on their own request, unless they're the only admin and nobody else can. A stage with nobody left to review falls back to the admins. Being an admin or a reviewer doesn't give someone a place in a stage.
+- **People and teams:** a person who is a member, or who owns an app or is named on a request for one, can't be deleted until that's changed. Deleting a team leaves its people and apps without one.
+
+### Navigation
+
+With every module off, navigation stays as it is today, and Apps is the home page. With any module on, the home page is the Overview and Apps moves to `/apps`. Older links keep working.
+
+**Desktop sidebar,** with any module on. Each item shows only when its module does.
+
+| Group | Items |
+|---|---|
+| (no heading) | Overview, Requests |
+| Development | Apps, Findings, Policies |
+| Catalog | Systems, Services, Vendors, Use cases, Artifacts, Incidents, AI tools |
+| Organization | People, Teams, Members, Activity (admins and reviewers) |
+| At the bottom | Account, organization settings, switch organization |
+
+**Phone bar,** which has room for six:
+
+| Modules on | Bar |
+|---|---|
+| None | Apps, Findings, Systems, Members, Activity (admins and reviewers), Account. As today |
+| Any, without AI governance | Overview, Apps, Findings, Systems, More |
+| AI governance | Overview, Apps, Findings, Systems, Requests, More |
+
+**More** is a page that lists everything else under the same headings as the sidebar.
+
+- **Search** opens from the page header, beside notifications, on every size. It covers apps, findings, requests, systems, services, vendors, people, teams, use cases, artifacts and incidents, and only what the person may open.
+- **Requests** lists requests for apps and for AI tools together, with a filter for each kind and for what's waiting on you. Without AI governance, requests for apps stay on the Apps page.
+- **Organization settings** gains Modules, AI council, and Import and export. **Account** gains Connected agents.
+- **The Overview** shows systems with an open problem, open incidents, what waits for your review, what has no owner, counts for each part, and, for admins, the getting-started checklist. Recent activity shows only to people who may read the activity log.
+
+**Addresses.** New pages live at `/requests`, `/services`, `/vendors`, `/use-cases`, `/artifacts`, `/incidents`, `/ai-tools`, `/people`, `/teams`, `/search`, `/import`, `/council` and `/more`, after the organization's name. Those words can't be an organization's address, so one that already uses one gets a new address when this ships, and we tell its admins first.
+
+### Names in the interface
+
+| Say | For | Not |
+|---|---|---|
+| AI review | The optional step that sends code to an AI model | Anything the council does |
+| AI council, stage, decision | People deciding on AI tools | "AI review" |
+| Risk tier | Apps: personal, team, business-critical | AI tools |
+| Risk level | AI tools: low, medium, high | Apps |
+| Connected agents | Assistants and coding agents signed in over MCP | "Connected apps", since apps are what a company builds |
 
 ## 3. Architecture
 
@@ -41,12 +155,12 @@ TypeScript end to end, with Postgres as the only stateful service. The one excep
 
 | Layer | Choice | Why |
 |---|---|---|
-| Runtime | Node, pnpm workspaces | Same as Patch |
+| Runtime | Node, pnpm workspaces | One language from the database to the page |
 | HTTP | Hono with Zod-validated routes, OpenAPI generated from the schemas | One schema for API, CLI, MCP and docs |
-| Database | Postgres, Drizzle, SQL migrations | Same as Patch |
+| Database | Postgres, Drizzle, SQL migrations | Row-level security, and migrations people can read |
 | Jobs | Our own tables in Postgres | No Redis, and the queue follows the same row-level security as everything else. pg-boss makes and owns its tables, which doesn't fit that |
-| Auth | Better Auth: email and password, API tokens, OAuth for MCP clients | Same as Patch. SSO/SCIM added in `/ee` |
-| Web | React, Vite, TanStack Router and Query, Tailwind | Same as Patch |
+| Auth | Better Auth: email and password, API tokens, OAuth for MCP clients | Sign-in only. Organizations and roles are ours, so they follow the same rules as other data. SSO/SCIM added in `/ee` |
+| Web | React, Vite, TanStack Router and Query, Tailwind | Typed routes, and a build with no server of its own |
 | Scanners | Opengrep, Gitleaks, Trivy, OSV-Scanner | Orchestrated, never reimplemented |
 | AI review | Claude, through Anthropic's API | Optional and off by default. Reasons about what the app does, which fixed rules can't |
 
@@ -60,8 +174,9 @@ apps/
 packages/
   core/       domain services; the only code that touches tenant data
   db/         schema, migrations, tenant-scoped client
-  schemas/    Zod schemas and event types, shared everywhere
-  ingest/     reads repositories and works out what an app is (reads files, never runs them)
+  schemas/    Zod schemas, event types, module names and the starter catalog, shared everywhere
+  ingest/     reads repositories and works out what an app is (reads files, never runs them), and reads the app list from Microsoft Entra
+  safe-fetch/ the guarded client: the only way to call an address that a person typed
   policy/     policy parsing and evaluation (pure functions)
   sarif/      SARIF parsing and normalization
   rules/      Palouse rule pack for AI-built apps
@@ -83,10 +198,12 @@ Core never imports from `/ee`. The server loads `/ee` through a registration int
  GitHub / GitLab ─┐
  CLI / zip upload ┼─► server ──► Postgres ◄── worker ──► scanner (no network)
  Manual URL ──────┘     ▲          (jobs)       │
- Coding agents ─► /mcp ─┘                       ├──► URL checker (egress guarded)
+ Agents ────────► /mcp ─┘                       ├──► URL checker (egress guarded)
                                                 ├──► status checks
-                                                └──► webhooks
+                                                └──► webhooks and email
 ```
+
+The server also makes two kinds of request for the Systems module: site icons, through the guarded client, and Microsoft's own addresses for the Entra import.
 
 ## 4. Scanner isolation
 
@@ -123,8 +240,8 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | Entity | Key fields |
 |---|---|
 | `organization`, `member`, `invitation` | Managed by `packages/core`, so every change is checked and audited in the same transaction. Better Auth handles sign-in only, with two-step sign-in required for admins and reviewers, and for everyone when an admin says so. People can put it off once for 7 days. Deleting an organization closes it to everyone at once, and it is erased six months later. Its slug is the first part of its web address, as in `/ridgeline/findings`, and follows its name. Roles: admin, reviewer, member |
-| `team` | name, external_refs |
-| `person` | name, email, linked user (optional). Owners need not have a login |
+| `team` | name, description, external_refs |
+| `person` | name, email, job title, team, linked user (optional), external_refs. Owners need not have a login. When someone joins with that email address, they're linked and get the access that owning a system gives |
 | `app` | name, slug, owner, team, builder_tool, source_kind, deployed_url, deployed_at, risk_tier, status, last_scan_id, external_refs |
 | `app_request` | name, purpose, who will use it, owner, systems and how sensitive their data is, ticket link, status (`waiting`, `asked`, `accepted`, `declined`), risk tier once accepted, app once added, version |
 | `app_request_event` | request, person, what happened, note, whether they decided on their own request. Insert-only. The audit log leaves the note out, because it can't be erased from there |
@@ -132,7 +249,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `release` | app, commit, scan, rules result |
 | `release_decision` | release, environment, answer, reasons, valid until, and any override: who, why, whether it was their own deployment |
 | `deployment` | release, environment, decision (none if nobody asked), started by, link to the run, start, end, result, how we know |
-| `system` | name, external_refs. One record however the name is typed, and duplicates can be combined |
+| `system` | name, external_refs. One record however the name is typed, and duplicates can be combined. The Systems module adds the fields listed below |
 | `app_system` | app, system, classification of the data (public, internal, confidential, regulated), evidence from the code. No evidence means a person added it |
 | `source_connection` | provider (github, gitlab), installation id, account. GitHub tokens are made when needed and never stored |
 | `repo_inspection` | What reading a repository found, kept for a day until someone confirms it. Only the person who asked can use it |
@@ -151,12 +268,53 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `standard`, `standard_version` | topic, title, guidance, approved and avoided choices, applies-to, checks, owner. Published versions are immutable |
 | `job` | type, organization (none for Palouse's own work), ids of what it's about, run-at, tries, lease, last error. Scans keep their own queue |
 | `comment` | app, finding or approval, author, body, mentions, resolved_at |
-| `notification`, `push_subscription` | person, event, channel, read_at. A notification keeps ids and a type, and its words are put together when shown |
+| `notification`, `push_subscription` | person, event, channel, read_at, and the id of what it's about. A notification keeps ids and a type, and its words are put together when shown |
 | `ticket_link` | finding, app or approval, provider, external id, URL, external status, synced_at |
 | `staff.action` | What staff changed from the admin portal, for whom and why. Insert-only. The `staff` schema also holds staff accounts, in copies of the sign-in tables |
 | `audit_event` | actor, action, entity, before and after, previous hash, hash. People are kept as ids, never names or email addresses |
 | `webhook_endpoint`, `event`, `webhook_delivery` | outbox and delivery log |
 | `api_token` | member, name, scope, hash, expiry, last used. Acts as the person who made it, in one organization, with the role they have at that moment. It goes when they leave |
+
+### Tables for the modules
+
+None of these exist yet. The number is the phase that adds each one, from [docs/milestones.md](docs/milestones.md). All have `id` (UUID), `organization_id` and `created_at` unless it says otherwise. All get forced row-level security with the `tenant` policy, and grants to `palouse_app` only.
+
+| Table | Phase | Key fields |
+|---|---|---|
+| `organization_settings` | 2 | One row per organization: modules that are on, when the checklist was dismissed. It's a table of its own because the admin portal's login can read all of `organization`. People can read the row of an organization they belong to before it's chosen, because the menu depends on it |
+| `system`, more fields | 2 | kind (system, service), description, category, vendor name, link, status page, lifecycle (evaluating, pilot, active, sunsetting, retired), criticality (low, medium, high, critical), whether people build on it, support kind (email, form), support contact, support team. `vendor_id` comes in 3a |
+| `person`, `team`, more fields | 2 | Person: job title, team. Team: description |
+| `system_owner` | 2 | system, person, kind (business, technical, admin, champion). Unique on all three |
+| `vendor` | 3a | name, name_key, website, status page, security page, contact name, email and phone, notes. Unique on name_key |
+| `system_update` | 3a | system, status (operational, degraded, outage, maintenance), message, author. The newest one is the system's status, unless it says operational |
+| `system_logo` | 3a | One per system: image type, image, updated at |
+| `site_icon` | 3a | One per organization and domain: image type, image, where it came from, fetched at. A row with no image is a failed try. Never shared between organizations |
+| `identity_connection` | 3b | provider (entra), tenant id, who connected it, last checked. One per provider. Holds no secret |
+| `use_case` | 4 | title, description, business value, status (idea, active, retired), team, review status (pending, approved, declined), submitted by, review note |
+| `use_case_system`, `use_case_artifact` | 4 | The links. No `id` |
+| `artifact` | 4 | system, name, type (flow, form, workflow, bot, agent, report, integration, other), description, link, outside id, environment label, status (draft, active, deprecated, retired), owner, app once registered, and the same review fields as a use case |
+| `incident` | 4 | title, description, severity, status (investigating, monitoring, resolved), date, vendor, source link, references, resolved at |
+| `incident_impact` | 4 | incident, system, impact (unknown, not affected, affected, mitigated), vendor's response, notes. Unique on incident and system. A new incident for a vendor starts with each of its systems that isn't retired |
+| `ai_council_stage` | 5 | name, description, position, rule (any one, everyone), lowest risk level it applies to |
+| `ai_council_member` | 5 | stage, member. Goes when the person leaves the organization. People can read their own rows before an organization is chosen, because it decides whether they need two-step sign-in |
+| `ai_request` | 5 | title, vendor, link, kind (new tool, feature, agent), system, team, requested by, capability, business case, data, expected users, cost, the answers to seven risk questions, risk level, status (in review, changes requested, approved, rejected, withdrawn), conditions, resulting system, decided at, version |
+| `ai_request_step` | 5 | request, stage, position, name, rule, status (waiting, active, approved, rejected), started, finished. Copied from the council when the request is sent, so later changes to the council don't alter it |
+| `ai_request_event` | 5 | request, step, person, what happened, comment, conditions. Insert-only |
+| `ai_profile` | 5 | One per system: risk level, approved at, review due, expected users, conditions, notes. Having one is what makes a system an AI tool |
+| `ai_capability` | 5 | system, name, ruling (approved, restricted, prohibited), notes, request |
+| `ai_usage` | 5 | system, day, active users, licensed seats. Unique on system and day |
+| `ai_rollout` | 5 | system, team, status (not started, piloting, adopted, paused), adopted at |
+| `agent_connection` | 6 | member, client, name, access (read, write), connected at, last used. Ties a signed-in agent to one person in one organization. Goes when the person leaves |
+| `jwks`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion` | 6 | Better Auth's own tables for OAuth. Like the other sign-in tables they have no organization. The final list depends on the design in phase 6 |
+
+`notification` also gains `use_case_id`, `artifact_id` and `ai_request_id`, and types for submissions (4) and AI tool requests (5).
+
+- **Foreign keys** between these tables include `organization_id`. Where deleting one record only clears a link, the database clears that one column and leaves `organization_id` alone.
+- **Deleting an organization** erases all of this with it. A test fills every table and checks that nothing is left.
+- **The audit log** holds ids, dates, numbers and values from fixed lists for these records, such as a lifecycle or a severity. For anything a person typed (titles, notes, messages, comments, conditions, contacts, links) it says only that the field changed. Titles and vendor names are looked up when someone reads the log. System and team names are kept in it, as they are today.
+- **Fetched site icons** aren't governed data and write no audit event. An uploaded logo does.
+
+### How records behave
 
 **App status** is derived, never edited by hand: `not_scanned`, `scanning`, `blocked`, `needs_review`, `approved`, `scan_failed`, `retired`. A failed scan never counts as a pass.
 
@@ -231,6 +389,7 @@ Each review records what it read, what it left out, what it ruled out and why, a
 - It never submits forms, guesses paths, uses credentials it finds or queries a discovered Supabase or Firebase project.
 - Requests to private, loopback, link-local and cloud metadata addresses are refused. The resolved address is pinned for the request and rechecked on every redirect.
 - The person registering a URL confirms they are authorized to have it checked.
+- The guarded client that enforces this is `packages/safe-fetch`. Everything that calls an address a person typed uses it, starting with site icons. It also refuses Azure's `168.63.129.16`, which looks public.
 
 ## 8. Policy
 
@@ -275,6 +434,18 @@ settings:
 ### Asking for a new app
 
 Anyone can ask for an app before it's built. A reviewer or an admin accepts it with a risk tier, asks a question or declines it, and can change that until the app is added. They can decide on their own request, and the record says so. Members see only their own requests. Accepting one never approves a release. A link to a ticket is optional, and Palouse never opens it.
+
+### Asking for an AI tool
+
+Part of the AI governance module. These requests are kept apart from requests for apps in the database, and both show on the Requests page.
+
+1. The person says what the tool is, what it's for and what data it would use, and answers seven questions: personal data, confidential data, whether it can change data, whether it acts on its own, whether customers see it, whether it helps decide about people, and whether the vendor trains on the data.
+2. Palouse works out the **risk level** from the answers. High: decisions about people, or acting on its own with the right to change data, or sensitive data where training on it isn't ruled out. Medium: any other yes. Low: the rest.
+3. The request goes through the council's stages in order, skipping the ones meant for a higher risk level. A stage needs one approval or everyone's. With no stage that applies, it needs one admin.
+4. A council member approves, with conditions if needed, asks for changes, or rejects it. After changes, stages already passed stay passed, and the rest are planned again for the new risk level.
+5. The last approval adds the tool to the list of systems, or uses the one that's there, as a pilot in the AI category. It records what was approved, marks it restricted if there are conditions, and sets a review date a year out.
+
+The people whose turn it is, and the person who asked, get a notification and an email. Emails say that something is waiting and link to it. They leave out titles, comments and conditions.
 
 ### Environments and deployments
 
@@ -353,7 +524,7 @@ An agent makes one connection and asks one question: what should I know before b
 Reviewers and builders work together in Palouse, often from a phone.
 
 - Every review task works on a phone from 360px wide: see what needs you, read a finding, comment, approve or decline, and check an app or standard. Tables become lists, and nothing scrolls sideways except code.
-- On a phone the sidebar becomes a dark bar at the bottom. Touch targets are at least 44px and text inputs are 16px.
+- On a phone the sidebar becomes a dark bar at the bottom, with up to six items and a More page for the rest (see section 2). Touch targets are at least 44px and text inputs are 16px.
 - Policy, standards and design system editing is built for larger screens. Phones can read them and approve changes.
 - Comments on findings, apps and approvals, with mentions. Builders can ask a question or say a fix is ready without leaving the page.
 - Notifications inside Palouse first, then by email, then web push. They're kept for 90 days. Palouse is an installable web app, and there is no native app in v1. Messages say what needs attention and link in, but leave out secrets and code.
@@ -370,7 +541,15 @@ IT teams already run their work in Zendesk, ServiceNow and similar tools, so Pal
 - One finding has at most one open ticket per provider, and retries don't create duplicates.
 - Tickets carry the title, severity, app, owner and a link. They never contain secrets or code.
 
-**Systems come from here too.** Patch first, then ServiceNow, can be the source of the systems list described in section 2. Patch stays editable only in Patch, and Palouse stores its ids in `external_refs`.
+**Systems can come from here too.** ServiceNow can be the source of the systems list, as described in section 2. The list is then edited only in ServiceNow, and Palouse stores its ids in `external_refs`.
+
+### Microsoft Entra
+
+Part of the Systems module. An admin can connect the company's Microsoft tenant to list the apps people sign in to, and pick which ones to add as systems.
+
+- A Microsoft admin approves Palouse for the tenant, then signs in, so Palouse can check that they administer it. The tenant id that comes back is not trusted until then.
+- Palouse stores the tenant id and no secret from the customer. It reads the list only when an admin asks.
+- It's hidden unless `PALOUSE_ENTRA_CLIENT_ID` and `PALOUSE_ENTRA_CLIENT_SECRET` are set.
 
 All ticket providers use one interface: create, update, read status, receive webhook. Zendesk comes first, then ServiceNow, then Jira Service Management. These connectors are part of core, so a new customer can connect the tools they already use on the first day. Webhooks cover everything else.
 
@@ -395,13 +574,54 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Standards | `GET, POST /standards`, `POST /standards/:id/publish`, `GET /build-context` |
 | Comments | `GET, POST /comments`, `PATCH /comments/:id` |
 | Tickets | `GET, POST /tickets`, `POST /hooks/tickets/:provider` |
-| Systems | `GET /systems`, `PATCH /systems/:id` (rename, or combine two) |
+| Systems | `GET /systems`, `PATCH /systems/:id` (rename, or combine two). The Systems module adds the routes below |
 | Repositories | `POST /repo-inspections`. Pass its id to `POST /apps` or `PATCH /apps/:id` to link the repository |
 | Connections | `GET /connections`, `POST /connections/github`, `GET /connections/:id/repositories`, `DELETE /connections/:id`, `POST /hooks/github`, `POST /hooks/gitlab` |
 | Events | `GET /events`, `GET, POST, DELETE /webhooks`, `POST /webhooks/:id/test` |
-| Organization | `PATCH, DELETE /organization`. Turning the AI review on or off needs an admin |
+| Organization | `PATCH, DELETE /organization`. Turning the AI review or a module on or off needs an admin |
 | Tokens | `GET, POST /tokens`, `DELETE /tokens/:id` |
 | Audit | `GET /audit`, `GET /audit/verify` |
+
+### Routes for the modules
+
+"Token" is the scope that opens a route to API tokens. Everything not marked is closed to them, which covers editing, deleting, reviewing, deciding, naming owners, imports, people, modules and the council.
+
+| Area | Phase | Routes | Token |
+|---|---|---|---|
+| Search | 2 | `GET /search` | read |
+| Overview | 2 | `GET /overview` | |
+| People and teams | 2 | `GET /people/:id`, `GET /teams/:id` | read |
+| | 2 | `PATCH, DELETE /people/:id`, `PATCH, DELETE /teams/:id` | |
+| Systems and services | 3a | `GET /systems/:id`, `GET /systems/:id/updates`, `GET /systems/:id/logo`, `GET /starter-catalog` | read |
+| | 3a | `POST /systems`, `POST /systems/:id/updates` | write |
+| | 3a | `POST /systems/bulk`, `DELETE /systems/:id`, `POST /systems/:id/owners`, `DELETE /systems/:id/owners/:ownerId`, `DELETE /systems/:id/updates/:updateId`, `PUT, DELETE /systems/:id/logo`, `GET /icons`. Details and the support route go through `PATCH /systems/:id` | |
+| Vendors | 3a | `GET /vendors`, `GET /vendors/:id` | read |
+| | 3a | `POST /vendors`, `PATCH, DELETE /vendors/:id` | |
+| Import and export | 3b | `GET /export/:dataset` (and a blank template) | read |
+| | 3b | `POST /import/:dataset`, with a preview that saves nothing | |
+| Microsoft Entra | 3b | `GET /integrations`, `POST /integrations/entra/connect`, `GET /integrations/entra/callback`, `GET /integrations/entra/apps`, `DELETE /integrations/entra` | |
+| Getting started | 3b | `GET /getting-started`, `POST /getting-started/dismiss` | |
+| Use cases | 4 | `GET /use-cases`, `GET /use-cases/:id` | read |
+| | 4 | `POST /use-cases`, which always waits for review when a token sends it | write |
+| | 4 | `PATCH, DELETE /use-cases/:id`, `POST /use-cases/:id/review` | |
+| Artifacts | 4 | As use cases, under `/artifacts` | As use cases |
+| Submissions | 4 | `GET /submissions`: what waits for your review | |
+| Incidents | 4 | `GET /incidents`, `GET /incidents/:id` | read |
+| | 4 | `POST /incidents`, `PATCH, DELETE /incidents/:id`, `PUT, DELETE /incidents/:id/impacts/:systemId` | |
+| AI tools | 5 | `GET /ai/tools`, `GET /systems/:id/ai` | read |
+| | 5 | `POST /systems/:id/ai/usage` | write |
+| | 5 | `PUT, DELETE /systems/:id/ai`, `POST /systems/:id/ai/capabilities`, `PATCH, DELETE /systems/:id/ai/capabilities/:capabilityId`, `DELETE /systems/:id/ai/usage/:usageId`, `PUT /systems/:id/ai/rollouts/:teamId` | |
+| AI tool requests | 5 | `GET /ai/requests`, `GET /ai/requests/:id` | read |
+| | 5 | `POST /ai/requests` | write |
+| | 5 | `PATCH /ai/requests/:id`, `POST /ai/requests/:id/decision`, `/comments` and `/withdraw` | |
+| AI council | 5 | `GET /ai/council`, `POST /ai/council/stages`, `PATCH, DELETE /ai/council/stages/:id`, `PUT /ai/council/order` | |
+| Connected agents | 6 | `GET /connected-agents`, `DELETE /connected-agents/:id` | |
+
+- **Read tokens reach more than they do today** once a module is on, including vendor contacts and incidents. The Security page and the token form will say so.
+- **Images and downloads** are plain links, which can't send the header that names the organization. Those `GET` routes also take it as a query parameter, checked against the person's memberships in the same way.
+- **Body limits:** 256 KB everywhere, except CSV imports (a file of up to 2 MB and 2,000 rows) and logos (256 KB before encoding).
+- **An import is all or nothing.** Blank cells never erase, owners are only added, and cells that a spreadsheet would run as a formula are exported as text.
+- **Changing the council or modules** needs a recent code, like other changes to who can do what.
 
 ### Admin portal
 
@@ -409,7 +629,7 @@ The people at Studio Palouse who run the hosted version look after customers at 
 
 - It's the same image started as a different server, with a database login of its own. The server that customers reach has no way to see across organizations.
 - Staff accounts are separate from customer accounts. Two-step sign-in is always required, and every change needs a recent sign-in or code.
-- It shows organizations, people, how many apps they have, and whether scans worked. The database refuses it findings, code, and app and repo names.
+- It shows organizations, people, how many apps they have, and whether scans worked. The database refuses it findings, code, app and repo names, and everything the modules hold.
 - Staff can suspend an organization and open it again, restore a deleted one, release an email domain, reset someone's two-step sign-in, and sign someone out. Each needs a reason, which is kept in the staff log. The customer's activity log says that Palouse Support did it.
 
 ### Events
@@ -422,20 +642,36 @@ Events are written in the same transaction as the change they describe, then del
 
 At `/mcp`, streamable HTTP, calling the same core services as REST.
 
-| Tool | Scope |
-|---|---|
-| `register_app`, `request_scan` | write |
-| `get_app`, `list_apps`, `get_scan_results`, `get_finding` | read |
-| `get_policy` (rules for a tier, in plain language) | read |
-| `get_build_context` (start here: design system, standards and policy that apply) | read |
-| `list_components`, `get_component`, `get_tokens` | read |
-| `list_standards`, `get_standard` | read |
-| `add_comment` | write |
-| `suggest_standard_change` (waits for an admin) | suggest, off by default |
+| Tool | Scope | Module | Status |
+|---|---|---|---|
+| `search` | read | Any | Phase 6 |
+| `list_systems`, `get_system`, `find_owner` | read | Systems | Phase 6 |
+| `get_vendor` | read | Vendors | Phase 6 |
+| `list_incidents` | read | Security incidents | Phase 6 |
+| `list_use_cases` | read | Use cases | Phase 6 |
+| `find_artifacts` | read | Artifacts | Phase 6 |
+| `list_ai_tools` | read | AI governance | Phase 6 |
+| `request_ai_tool` | write | AI governance | Phase 6 |
+| `register_app`, `request_scan` | write | | Milestone 5 |
+| `get_app`, `list_apps`, `get_scan_results`, `get_finding` | read | | Milestone 5 |
+| `get_policy` (rules for a tier, in plain language) | read | | Milestone 5 |
+| `get_build_context` (start here: design system, standards and policy that apply) | read | | Milestone 5 |
+| `list_components`, `get_component`, `get_tokens` | read | | Milestone 5 |
+| `list_standards`, `get_standard` | read | | Milestone 5 |
+| `add_comment` | write | | Milestone 5 |
+| `suggest_standard_change` (waits for an admin) | suggest, off by default | | Milestone 5 |
+
+A tool whose module is off isn't offered.
+
+**Signing in.** People connect an agent by signing in to Palouse. They pick the organization if they have more than one, and see the agent's name and what it can do. It gets read access unless they choose more. API tokens work too, for scripts and for agents that can't sign in. Signing in needs `https`, or localhost.
+
+**One connection, one person, one organization.** The connection is a row of our own (`agent_connection`), looked up on every call the way an API token is. Membership, role, two-step sign-in and the organization's state are checked again each time. So a connection stops as soon as the person leaves, someone disconnects it, or the organization is suspended or deleted. Phase 6 settles the details before any code.
+
+**Read-only is enforced in core.** Calls from a read-only connection run in a read-only database transaction, so a write fails even if a tool tries one.
 
 Builders can connect with a **build context** scope that reads only design systems, standards and policy, not findings or the app list.
 
-There are deliberately no tools to approve, waive, publish, or change policy, standards or design systems, so an agent cannot approve its own work or rewrite its own rules. It can suggest a change to a standard, which does nothing until an admin publishes it. Text from scanned code is returned as marked, untrusted data, because it may contain prompt injection.
+There are deliberately no tools to approve, decide, waive, publish, or change settings, policy, standards or design systems, so an agent cannot approve its own work or rewrite its own rules. It can suggest a change to a standard, which does nothing until an admin publishes it. Text from scanned code is returned as marked, untrusted data, because it may contain prompt injection. So is text that people typed into systems, use cases, artifacts and incidents.
 
 ## 14. Threat model
 
@@ -447,6 +683,14 @@ There are deliberately no tools to approve, waive, publish, or change policy, st
 | One tenant reads another's data | Scoped core services, composite foreign keys, row-level security, a cross-tenant test for every route |
 | URL check used to reach internal services (SSRF) | Address blocking, DNS pinning, redirect rechecks. The checker runs without database credentials |
 | Webhook URL used for SSRF | Same guarded client |
+| A link on a system used to reach internal services through its icon | Same guarded client, `https` only. It fetches only for sites in the starter catalog or already used by the organization, and `PALOUSE_SITE_ICONS=false` turns it off |
+| An uploaded or fetched image carries a script | PNG, JPEG, WebP and GIF only for uploads, checked from the bytes, up to 256 KB. Served with its own strict content policy |
+| Someone connects a Microsoft tenant that isn't theirs | Signed state tied to the person who started, then a sign-in that proves they administer that tenant |
+| A CSV file hides a formula or breaks the list | Formulas are written as text, imports are previewed and all or nothing, and only admins can import |
+| A member names themselves an owner to gain access | Only admins and that system's owners change its owners, never with a token, and it's in the activity log |
+| Someone approves their own AI tool request | The person who asked is left out of every stage, unless they're the only admin. The timeline shows who decided |
+| A help address is swapped to trick people | Only admins and the system's owners can change it, never with a token, and it's in the activity log |
+| A stolen or forgotten agent connection | Read-only unless chosen, tied to one organization, checked on every call, and removed from the account page |
 | The admin portal is used to reach every customer | A separate server, accounts and database login. Two-step sign-in, no access to findings or code, and every change is in the customer's own log |
 | Someone connects a GitHub account that isn't theirs | Signed state tied to the person who started, and an ownership check with GitHub |
 | A repository written to mislead or slow the reader | Size and count limits, hidden characters removed, results are suggestions a person confirms |
@@ -472,7 +716,7 @@ There are deliberately no tools to approve, waive, publish, or change policy, st
 The same image runs in both places, and only configuration differs.
 
 - **Self-hosted:** `scripts/setup.sh` makes the passwords, then `docker compose up` starts `db`, `server`, `scanner` and `scanner-db`. See [docs/self-hosting.md](docs/self-hosting.md).
-- **Hosted:** Fly.io organization `palouse`, region `sjc`, following Patch. One app machine that stops when idle, one small self-managed Postgres machine, manual backups for now to keep costs down, and scan machines that exist only while scanning. Test at `test.palouse.ai` and production at `app.palouse.ai`, open to anyone with a work email. The first person from a company creates its organization, and later ones ask to join. Self-hosted installs stay by invitation unless `PALOUSE_SIGN_UP=open`. See [docs/operations.md](docs/operations.md).
+- **Hosted:** Fly.io organization `palouse`, region `sjc`. One app machine that stops when idle, one small self-managed Postgres machine, manual backups for now to keep costs down, and scan machines that exist only while scanning. Test at `test.palouse.ai` and production at `app.palouse.ai`, open to anyone with a work email. The first person from a company creates its organization, and later ones ask to join. Self-hosted installs stay by invitation unless `PALOUSE_SIGN_UP=open`. See [docs/operations.md](docs/operations.md).
 
 Scans and background jobs run inside the app machine at first, to save cost. The machine doesn't stop while one is running or due within five minutes.
 
@@ -481,17 +725,17 @@ Scans and background jobs run inside the app machine at first, to save cost. The
 ## 16. Licensing
 
 - Everything outside `/ee` is AGPL-3.0. `/ee` is source-available under a commercial license, drafted in [ee/LICENSE](ee/LICENSE) and not in force until counsel approves it. Copyright Studio Palouse.
-- Outside contributors sign a contributor license agreement, as in Patch.
+- Outside contributors sign a contributor license agreement.
 - `/ee` in v1: SSO/SCIM, fine-grained RBAC, compliance report export.
 - License tiers are checked offline with a signed license file. An expired license turns `/ee` features off and never blocks core or hides data.
-- Core is useful alone: registry, scans, policy, approvals, audit log, design systems, building standards, comments, IT tool and Patch connectors, MCP and webhooks.
+- Core is useful alone: registry, scans, policy, approvals, audit log, design systems, building standards, comments, every module in section 2, IT tool connectors, MCP and webhooks.
 
 ## 17. Assumptions
 
 Change any of these by commenting on this file.
 
 1. English-only UI in v1. Light and dark themes.
-2. Core has three fixed roles. Custom roles are `/ee`.
+2. Core has three fixed roles. Owning a system and sitting on the AI council give extra access without being roles. Custom roles are `/ee`.
 3. Source is never stored after a scan. Findings keep at most a few redacted lines.
 4. Scans run on push to the default branch, on pull requests, on demand and nightly for dependency data. Automatic scans leave out the AI review unless an admin turns it on for pushes to the default branch.
 5. Default policy is the YAML in section 8.
@@ -510,4 +754,5 @@ Change any of these by commenting on this file.
 | Does the lifecycle match how companies work, and what can each app builder tell us? The design is approved, and three to five conversations with IT people are still to come. [#104](https://github.com/StudioPalouse/Palouse/issues/104) | Before the timeline is built |
 | Can Azure DevOps sign in without a stored key, and how does Palouse hear about a deployment that went ahead while it was down? [#112](https://github.com/StudioPalouse/Palouse/issues/112) | Before pipelines can connect |
 | What happens to the names in audit events from before people were kept as ids? They stay for now. [#87](https://github.com/StudioPalouse/Palouse/issues/87) | Before one person's data can be erased |
-| Shared sign-in between Palouse and Patch | After v1 |
+| Should members see each other's AI tool requests? The plan is no, as with requests for apps. They can see every approved tool | Phase 5 |
+| How is a connected agent tied to one organization, now that sign-in and organizations are separate? Outlined in section 13. [#35](https://github.com/StudioPalouse/Palouse/issues/35) | Phase 6 |

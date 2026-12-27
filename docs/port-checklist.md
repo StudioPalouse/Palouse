@@ -1,0 +1,270 @@
+# Port checklist
+
+Everything in Patch, Studio Palouse's systems catalog, and what happens to it in Palouse. Written from Patch's code at commit `ad0c2d6`. [SPEC.md](../SPEC.md) section 2 describes the result, and [milestones](milestones.md) lists the phases.
+
+Update this in every pull request that ports something: put the pull request's number under Done. If something changes on the way, say so on its line.
+
+- **Port:** comes over, in the phase shown.
+- **Have it:** Palouse has its own version, and that's the one we use.
+- **Drop:** doesn't come over, with the reason.
+
+## Features
+
+### Organization, sign-in and frame
+
+| Feature | Decision | Phase | Done |
+|---|---|---|---|
+| Sign-in, sign-up, password change and reset | Have it | | |
+| Work email only, with extra blocked domains from a setting | Have it. The extra setting is dropped: Palouse always requires a work email when sign-up is open | | |
+| An admin sends someone a password reset | Drop. "Forgot your password?" does the same without an admin | | |
+| Organizations, members, invitations, roles | Have it. Patch's owner and admin become admin | | |
+| Leaving an organization yourself | Drop. An admin removes members in Palouse | | |
+| Organization in the web address, reserved words, switcher | Have it. New page names are reserved in phase 2 | | |
+| Organization address fixed after creation | Have it. In Palouse the address follows the name | | |
+| API tokens, read or write | Have it. New routes are added to the scopes | | |
+| Activity log | Have it. New records follow Palouse's rules on what it may hold | | |
+| Activity feed on the Overview and on each record | Port, for admins and reviewers only, like the log itself | 2 on | |
+| Rate limits, same-origin check, content security policy | Have it | | |
+| Email sending | Have it | | |
+| Admin center: organizations, suspend, delete, members, admins, log | Have it, as the admin portal | | |
+| Admin center: read an organization's catalog | Drop. Palouse staff can't see customers' records | | |
+| Dark mode | Have it. It follows the device. The switch to override it is dropped with Patch's page frame | | |
+| Sidebar that shrinks to icons, groups that fold | Drop. Part of Patch's page frame | | |
+| Groups in the navigation, phone menu | Port, as the grouped sidebar and the More page | 2 | |
+| Count of requests waiting for you, in the navigation | Port | 5 | |
+| Turning features on and off | Port, as modules. Off to start with, where Patch's start on | 2 | |
+| Overview: counts, what needs attention | Port | 2 | |
+| Overview: open problems | Port | 3a | |
+| Overview: open incidents, waiting for your review | Port | 4 | |
+| Search across records, with the keyboard | Port, and add apps, findings and requests | 2 | |
+| First-run setup: choose, add systems, invite people | Port, joined to Palouse's setup | 2 (modules), 3b | |
+| Getting-started checklist, and dismissing it | Port | 3b | |
+
+### Systems
+
+| Feature | Decision | Phase | Done |
+|---|---|---|---|
+| Systems: list, filter, detail, add, edit, delete | Port onto Palouse's `system`. The fields and permissions come in phase 2, the screens in 3a | 2, 3a | |
+| Kind, category, description, link, lifecycle, criticality, platform flag | Port | 2, 3a | |
+| Services, listed apart | Port | 3a | |
+| Owners: business, technical, admin, champion | Port | 2, 3a | |
+| Naming an owner who has no login | Port. Palouse already lets anyone add a person by name while filling in a form | 3a | |
+| An owner's access comes from the owners list | Port | 2 | |
+| Someone who joins gets what their email address already owns | Have it, and the owners list builds on it | 2 | |
+| People: job title, team, access (member, invited, none), what they own | Port | 2, 3a | |
+| Inviting someone from their person page | Port, with Palouse's invitations | 2 | |
+| Teams: description, people, use cases | Port | 2, 4 | |
+| Vendors: details, contact, status page, security page, their systems and incidents | Port. The incidents come in phase 4 | 3a, 4 | |
+| Matching vendor names, and "did you mean" for typos | Port | 3a | |
+| Only admins add vendors, except through an approved AI tool request | Port | 3a, 5 | |
+| Renaming a vendor updates its systems, deleting one keeps them | Port | 3a | |
+| Starter catalog, filling in details from it, adding many at once | Port | 3a | |
+| Support route, "Get help", naming the help desk from its link | Port | 3a | |
+| Status updates, current status, status page falling back to the vendor's | Port | 3a | |
+| Uploaded logos | Port | 3a | |
+| Site icons, fetched and kept for 30 days, failures for one | Port, with a copy for each organization | 3a | |
+| Guarded client for outside addresses | Port as `packages/safe-fetch`, and add Azure's metadata address | 3a | |
+| Export to CSV, blank templates | Port | 3b | |
+| Import with preview, all or nothing, for systems, people and vendors | Port | 3b | |
+| Import and export of the AI inventory | Port | 5 | |
+| Microsoft Entra: connect, check for apps, add as systems, disconnect | Port | 3b | |
+
+### Use cases, artifacts and incidents
+
+| Feature | Decision | Phase | Done |
+|---|---|---|---|
+| Use cases with status, team, systems and artifacts | Port | 4 | |
+| Artifacts with type, environment, link, outside id, owner | Port, except the type `app`, which is a Palouse app | 4 | |
+| Submissions wait for the system's owner, or an admin if there's none | Port | 4 | |
+| Approve, decline with a reason, change and send again | Port. Patch hides a declined one from lists only. Palouse hides it everywhere from everyone but its author | 4 | |
+| Security incidents, references, vendor | Port | 4 | |
+| An incident for a vendor adds that vendor's systems | Port | 4 | |
+| Impact on each system and the vendor's response, by its owners | Port | 4 | |
+
+### AI governance
+
+| Feature | Decision | Phase | Done |
+|---|---|---|---|
+| Council stages: order, any or all, lowest risk, members | Port | 5 | |
+| Risk questions and computed tier | Port. Shown as risk level, because apps have risk tiers | 5 | |
+| Requests: send, change, withdraw, comment, timeline | Port. Members see their own, where Patch shows everyone all of them | 5 | |
+| Decisions: approve with conditions, ask for changes, reject | Port | 5 | |
+| Nobody reviews their own, and stages with nobody fall back to admins | Port | 5 | |
+| Stages already passed stay passed | Port | 5 | |
+| Approval adds the tool, its profile and the capability | Port | 5 | |
+| AI inventory: profile, review date, conditions | Port | 5 | |
+| Capability rulings, usage snapshots, team rollout | Port. Patch doesn't log it when usage is deleted. Palouse will | 5 | |
+
+### Email
+
+| Email | Decision | Phase | Done |
+|---|---|---|---|
+| Invitation, password reset | Have it | | |
+| Verify your address (admin center) | Drop. The admin portal has its own sign-in | | |
+| A use case or artifact waits for you, or yours was decided | Port, with a notification. No titles or notes in the email | 4 | |
+| An AI tool request waits for you, was commented on, or was decided | Port, with a notification. No titles, comments or conditions in the email | 5 | |
+
+### Agents
+
+| Feature | Decision | Phase | Done |
+|---|---|---|---|
+| MCP server at `/mcp`, without sessions | Port | 6 | |
+| OAuth sign-in, client metadata documents, dynamic registration | Port | 6 | |
+| Choosing the organization, consent with write access as a choice | Port, with a new design for how it's tied to an organization | 6 | |
+| Connected apps, and disconnecting one | Port, called Connected agents | 6 | |
+| API tokens work at `/mcp` | Port | 6 | |
+| Read-only callers can't write in core | Port, as a read-only database transaction | 6 | |
+
+## Tables
+
+| Patch | Decision | In Palouse | Phase | Done |
+|---|---|---|---|---|
+| `user`, `session`, `account`, `verification` | Have it | Same names | | |
+| `organization`, `member`, `invitation` | Have it | Same names | | |
+| `audit_events` | Have it | `audit_event` | | |
+| `api_tokens` | Have it | `api_token` | | |
+| `platform_admins`, `platform_audit`, `organization_suspensions` | Have it | The `staff` schema, `organization.suspended_at` | | |
+| `systems` | Port | `system`, more fields | 2 | |
+| `people`, `teams` | Port | `person`, `team`, more fields | 2 | |
+| `org_settings` | Port | `organization_settings` | 2 | |
+| `system_owners` | Port | `system_owner` | 2 | |
+| `vendors` | Port | `vendor` | 3a | |
+| `system_updates` | Port | `system_update` | 3a | |
+| `system_logos` | Port | `system_logo` | 3a | |
+| `site_icons` | Port | `site_icon`, one set for each organization | 3a | |
+| `identity_connections` | Port | `identity_connection` | 3b | |
+| `use_cases` | Port | `use_case` | 4 | |
+| `use_case_systems`, `use_case_artifacts` | Port | `use_case_system`, `use_case_artifact`, with `organization_id` | 4 | |
+| `artifacts` | Port | `artifact` | 4 | |
+| `security_incidents` | Port | `incident` | 4 | |
+| `incident_impacts` | Port | `incident_impact` | 4 | |
+| `ai_review_stages`, `ai_review_stage_members` | Port | `ai_council_stage`, `ai_council_member` | 5 | |
+| `ai_requests`, `ai_request_steps`, `ai_request_events` | Port | `ai_request`, `ai_request_step`, `ai_request_event` | 5 | |
+| `ai_profiles` | Port | `ai_profile` | 5 | |
+| `ai_capabilities` | Port | `ai_capability` | 5 | |
+| `ai_usage_snapshots` | Port | `ai_usage` | 5 | |
+| `ai_team_rollouts` | Port | `ai_rollout` | 5 | |
+| `jwks`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion` | Port | Same names, plus `agent_connection` | 6 | |
+
+## API routes
+
+Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses `PATCH` where Patch uses `PUT`.
+
+| Patch | Decision | In Palouse | Phase | Done |
+|---|---|---|---|---|
+| `GET /me` | Have it | Gains modules, and whether you're on the council | 2, 5 | |
+| `GET /activity` | Have it | `GET /audit` | | |
+| `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id` | Have it | Same | | |
+| `POST /members/:userId/password-reset` | Drop | See Features | | |
+| `GET /settings/features`, `PUT /settings/features` | Port | `GET /me`, `PATCH /organization` | 2 | |
+| `GET /search` | Port | Same | 2 | |
+| `GET /people`, `POST /people` | Have it | Same, with the new fields | 2 | |
+| `GET /people/:id`, `PUT /people/:id`, `DELETE /people/:id` | Port | Same | 2 | |
+| `GET /teams`, `POST /teams` | Have it | Same, with the new fields | 2 | |
+| `GET /teams/:id`, `PUT /teams/:id`, `DELETE /teams/:id` | Port | Same | 2 | |
+| `GET /systems` | Have it | Same, with the new fields and filters | 2, 3a | |
+| `POST /systems`, `POST /systems/bulk` | Port | Same | 3a | |
+| `GET /systems/:id`, `DELETE /systems/:id` | Port | Same | 3a | |
+| `PUT /systems/:id`, `PUT /systems/:id/support` | Port | `PATCH /systems/:id`, which also renames and combines | 2, 3a | |
+| `POST /systems/:id/owners`, `DELETE /systems/:id/owners/:ownershipId` | Port | Same | 3a | |
+| `GET /systems/:id/updates`, `POST /systems/:id/updates`, `DELETE /systems/:id/updates/:updateId` | Port | Same | 3a | |
+| `GET /systems/:id/logo`, `PUT /systems/:id/logo`, `DELETE /systems/:id/logo` | Port | Same | 3a | |
+| `GET /icons` | Port | Same | 3a | |
+| `GET /catalog` | Port | `GET /starter-catalog` | 3a | |
+| `GET /vendors`, `POST /vendors`, `GET /vendors/:id`, `PUT /vendors/:id`, `DELETE /vendors/:id` | Port | Same | 3a | |
+| `GET /export/:file` | Port | `GET /export/:dataset` | 3b, 5 | |
+| `POST /import/:dataset` | Port | Same | 3b, 5 | |
+| `GET /integrations`, `POST /integrations/entra/connect`, `GET /integrations/:provider/apps`, `DELETE /integrations/:provider` | Port | Same, for `entra` | 3b | |
+| `GET /api/integrations/entra/callback` | Port | `GET /integrations/entra/callback` | 3b | |
+| `GET /getting-started`, `POST /getting-started/dismiss` | Port | Same | 3b | |
+| `GET /review` | Port | `GET /submissions` | 4 | |
+| `GET /use-cases`, `POST /use-cases`, `GET /use-cases/:id`, `PUT /use-cases/:id`, `DELETE /use-cases/:id`, `POST /use-cases/:id/review` | Port | Same | 4 | |
+| `GET /artifacts`, `POST /artifacts`, `GET /artifacts/:id`, `PUT /artifacts/:id`, `DELETE /artifacts/:id`, `POST /artifacts/:id/review` | Port | Same | 4 | |
+| `GET /incidents`, `POST /incidents`, `GET /incidents/:id`, `PUT /incidents/:id`, `DELETE /incidents/:id` | Port | Same | 4 | |
+| `PUT /incidents/:id/impacts/:systemId`, `DELETE /incidents/:id/impacts/:systemId` | Port | Same | 4 | |
+| `GET /ai/council`, `POST /ai/council/stages`, `PUT /ai/council/order`, `PUT /ai/council/stages/:id`, `DELETE /ai/council/stages/:id` | Port | Same | 5 | |
+| `GET /ai/requests`, `POST /ai/requests`, `GET /ai/requests/:id`, `PUT /ai/requests/:id` | Port | Same | 5 | |
+| `POST /ai/requests/:id/decision`, `POST /ai/requests/:id/comments`, `POST /ai/requests/:id/withdraw` | Port | Same | 5 | |
+| `GET /ai/inventory` | Port | `GET /ai/tools` | 5 | |
+| `GET /systems/:id/ai`, `PUT /systems/:id/ai`, `DELETE /systems/:id/ai` | Port | Same | 5 | |
+| `POST /systems/:id/ai/capabilities`, `PUT /systems/:id/ai/capabilities/:capabilityId`, `DELETE /systems/:id/ai/capabilities/:capabilityId` | Port | Same | 5 | |
+| `POST /systems/:id/ai/usage`, `DELETE /systems/:id/ai/usage/:snapshotId` | Port | Same | 5 | |
+| `PUT /systems/:id/ai/rollouts/:teamId` | Port | Same | 5 | |
+| `GET /connected-apps`, `DELETE /connected-apps/:id` | Port | `/connected-agents` | 6 | |
+| `/mcp`, `/.well-known/*` for OAuth | Port | Same | 6 | |
+| `/healthz`, `/api/config`, `/api/auth/*` | Have it | Palouse's own | | |
+| `/api/admin/*` (16 routes) | Have it | The admin portal's own routes | | |
+
+## Pages
+
+| Patch | Decision | In Palouse | Phase | Done |
+|---|---|---|---|---|
+| `/sign-in`, `/sign-up`, `/onboarding`, `/forgot-password`, `/reset-password`, `/accept-invitation/$id` | Have it | Palouse's own | | |
+| `/admin` and the pages under it | Have it | The admin portal | | |
+| `/activity` | Have it | Same | | |
+| `/settings`, `/settings/$section` | Have it | Account, Organization settings and Members, with new sections | 2 on | |
+| `/` | Port | The Overview | 2 | |
+| `/people`, `/people/new`, `/people/$id`, `/people/$id/edit` | Port | Same | 2 | |
+| `/teams`, `/teams/new`, `/teams/$id`, `/teams/$id/edit` | Port | Same | 2 | |
+| `/systems`, `/systems/new`, `/systems/$id`, `/systems/$id/edit` | Port | Same | 3a | |
+| `/services`, `/services/new`, `/services/$id`, `/services/$id/edit` | Port | Same | 3a | |
+| `/vendors`, `/vendors/new`, `/vendors/$id`, `/vendors/$id/edit` | Port | Same | 3a | |
+| `/catalog` | Port | Part of adding systems | 3a | |
+| `/setup` | Port | `/welcome` | 3b | |
+| `/import-export` | Port | `/import`. Patch's old address isn't kept | 3b | |
+| `/use-cases`, `/use-cases/new`, `/use-cases/$id`, `/use-cases/$id/edit` | Port | Same | 4 | |
+| `/artifacts`, `/artifacts/new`, `/artifacts/$id`, `/artifacts/$id/edit` | Port | Same | 4 | |
+| `/incidents`, `/incidents/new`, `/incidents/$id`, `/incidents/$id/edit` | Port | Same | 4 | |
+| `/ai` | Port | `/ai-tools` | 5 | |
+| `/ai/requests`, `/ai/requests/new`, `/ai/requests/$id`, `/ai/requests/$id/edit` | Port | `/requests`, shared with requests for apps | 5 | |
+| `/oauth/organization`, `/oauth/consent` | Port | Same | 6 | |
+
+## MCP tools
+
+| Tool | Decision | Phase | Done |
+|---|---|---|---|
+| `search` | Port | 6 | |
+| `list_systems` | Port | 6 | |
+| `get_system` | Port | 6 | |
+| `find_owner` | Port | 6 | |
+| `get_vendor` | Port | 6 | |
+| `list_incidents` | Port | 6 | |
+| `list_use_cases` | Port | 6 | |
+| `find_artifacts` | Port | 6 | |
+| `list_ai_tools` | Port | 6 | |
+| `request_ai_tool` (needs write access) | Port | 6 | |
+
+## Settings for whoever runs it
+
+| Patch | Decision | In Palouse | Phase | Done |
+|---|---|---|---|---|
+| `DATABASE_URL`, `DATABASE_POOL_SIZE`, `PORT`, `NODE_ENV`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `MAIL_FROM` | Have it | Palouse's own settings | | |
+| `PATCH_BASE_URL`, `PATCH_CLIENT_IP_HEADER` | Have it | `PALOUSE_BASE_URL`, `PALOUSE_CLIENT_IP_HEADER` | | |
+| `PATCH_ALLOW_SIGNUP`, `PATCH_REQUIRE_WORK_EMAIL` | Have it | `PALOUSE_SIGN_UP` | | |
+| `PATCH_BLOCKED_EMAIL_DOMAINS` | Drop | See Features | | |
+| `PATCH_AUTO_MIGRATE` | Drop | Palouse updates the database with a separate login, never from the server | | |
+| `PATCH_PLATFORM_ADMINS`, `PATCH_ADMIN_HOST` | Have it | The admin portal's own settings | | |
+| `PATCH_SITE_ICONS` | Port | `PALOUSE_SITE_ICONS` | 3a | |
+| `PATCH_ENTRA_CLIENT_ID`, `PATCH_ENTRA_CLIENT_SECRET` | Port | `PALOUSE_ENTRA_CLIENT_ID`, `PALOUSE_ENTRA_CLIENT_SECRET` | 3b | |
+
+## Tests
+
+Rewritten for Palouse's helpers in the phase that ports what they cover.
+
+| Patch test | Decision | Phase | Done |
+|---|---|---|---|
+| `core.test.ts` | Port. Tenant isolation goes in `isolation.test.ts` | 2, 3a, 4 | |
+| `features.test.ts` | Port | 2 on | |
+| `people.test.ts` | Port | 2 | |
+| `roles.test.ts` | Port | 2, 4 | |
+| `catalog.test.ts` | Port | 3a, 3b | |
+| `services.test.ts` | Port | 3a, 4 | |
+| `support.test.ts` | Port | 3a | |
+| `site-icons.test.ts` | Port | 3a | |
+| `csv.test.ts` | Port | 3b, 5 | |
+| `identity.test.ts` | Port | 3b | |
+| `security.test.ts` | Port the Entra part. Palouse tests the rest | 3b | |
+| `ai.test.ts` | Port | 5 | |
+| `mcp.test.ts`, `mcp-oauth.test.ts` | Port | 6 | |
+| `token-scopes.test.ts` | Port the read-only part. Palouse tests the rest | 6 | |
+| `api.test.ts`, `mail.test.ts`, `members.test.ts`, `org-urls.test.ts`, `platform.test.ts`, `rate-limit.test.ts`, `work-email.test.ts` | Have it | | |

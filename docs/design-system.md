@@ -1,6 +1,6 @@
 # Palouse design system
 
-The shared look of Palouse, Patch and palouse.ai. Reviewers use these screens to decide what's safe to run, so the design is plain, dense and quiet. Tokens live in [design/tokens.json](../design/tokens.json) in W3C format, the same format Palouse imports from customers.
+The shared look of Palouse and palouse.ai. Reviewers use these screens to decide what's safe to run, so the design is plain, dense and quiet. Tokens live in [design/tokens.json](../design/tokens.json) in W3C format, the same format Palouse imports from customers.
 
 ## The frame
 
@@ -30,12 +30,12 @@ IBM Plex Sans for everything, IBM Plex Mono only for code, paths, commits and ru
 
 ## Logo
 
-The Palouse mark is a round view of rolling fields. Use `apps/web/public/icon.svg` as it is: its green gradient belongs to the mark and appears nowhere else. The lines between the fields are see-through, so it works on night and on light surfaces. The name beside it is the `Wordmark` component, which is the logo's own lettering. Patch has its own mark, a square patchwork of plots.
+The Palouse mark is a round view of rolling fields. Use `apps/web/public/icon.svg` as it is: its green gradient belongs to the mark and appears nowhere else. The lines between the fields are see-through, so it works on night and on light surfaces. The name beside it is the `Wordmark` component, which is the logo's own lettering.
 
 ## Phones
 
 - Design the phone layout along with the desktop one, from 360px up.
-- Navigation is a night bar along the bottom edge.
+- Navigation is a night bar along the bottom edge, with six items at most. Anything else goes on the More page.
 - Tables become lists with the name, state and one line of context.
 - Touch targets are 44px or larger and text inputs are 16px, so iOS doesn't zoom.
 - Only code scrolls sideways.
