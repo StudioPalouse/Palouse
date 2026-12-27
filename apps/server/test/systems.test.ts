@@ -457,6 +457,14 @@ describe("icons from websites", () => {
     ]);
   });
 
+  it("reads a page that's made to be slow without holding up the server", () => {
+    const digits = `<link rel="icon" sizes="${"0".repeat(900)}" href="/a.png">`.repeat(500);
+    const open = "<link rel=icon ".repeat(30_000);
+    const started = Date.now();
+    for (const html of [digits, open, `<link${" ".repeat(400_000)}`]) iconsIn(html, "https://site.example/");
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
   it("are fetched once and kept, and a failed try waits a day", async () => {
     const id = await add({ name: "Dock tool", url: "https://dock.example/login?x=1" });
     sites.get = answer({

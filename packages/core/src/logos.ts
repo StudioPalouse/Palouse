@@ -50,7 +50,7 @@ export function iconsIn(html: string, base: string): string[] {
     if (!attribute("href") || !url || !rel.some((r) => /^(icon|apple-touch-icon(-precomposed)?)$/.test(r))) continue;
     const sizes = attribute("sizes").toLowerCase();
     const drawn = attribute("type").includes("svg") || sizes === "any" || url.pathname.endsWith(".svg");
-    const widest = Math.max(0, ...[...sizes.matchAll(/(\d+)x\d+/g)].map((m) => Number(m[1])));
+    const widest = Math.max(0, ...sizes.split(/\s/).map((size) => Number(/^(\d{1,5})x\d{1,5}$/.exec(size)?.[1] ?? 0)));
     const size = drawn ? 256 : widest || (rel.includes("icon") ? 32 : 180);
     // Past 256 pixels it's often a splash screen.
     found.push({ url: url.href, size: size > 256 ? 0 : size });
