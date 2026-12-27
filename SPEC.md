@@ -282,7 +282,7 @@ Phase 2 has added its tables. The rest don't exist yet. The number is the phase 
 
 | Table | Phase | Key fields |
 |---|---|---|
-| `organization_settings` | 2 | One row per organization: modules that are on. Phase 3b adds when the checklist was dismissed. No row means nothing was chosen. It's a table of its own because the admin portal's login can read all of `organization`. People can read the row of an organization they belong to before it's chosen, because the menu depends on it |
+| `organization_settings` | 2 | One row per organization: modules that are on, and when the checklist was dismissed. No row means nothing was chosen. It's a table of its own because the admin portal's login can read all of `organization`. People can read the row of an organization they belong to before it's chosen, because the menu depends on it |
 | `system`, more fields | 2 | kind (system, service), description, category, vendor name, link, status page, lifecycle (evaluating, pilot, active, sunsetting, retired), criticality (low, medium, high, critical), whether people build on it, support kind (email, form), support contact, support team. Phase 3a adds `vendor_id`, and the vendor name becomes a copy of that vendor's |
 | `person`, `team`, more fields | 2 | Person: job title, team. Team: description |
 | `system_owner` | 2 | system, person, kind (business, technical, admin, champion). Unique on all three |
@@ -550,6 +550,8 @@ Part of the Systems module. An admin can connect the company's Microsoft tenant 
 
 - A Microsoft admin approves Palouse for the tenant, then signs in, so Palouse can check that they administer it. The tenant id that comes back is not trusted until then.
 - Palouse stores the tenant id and no secret from the customer. It reads the list only when an admin asks.
+- Microsoft's own apps and ones that are switched off are left out. The rest are matched to the starter catalog by name.
+- Disconnecting forgets the tenant and keeps the systems. The Microsoft admin removes Palouse's access on their side.
 - It's hidden unless `PALOUSE_ENTRA_CLIENT_ID` and `PALOUSE_ENTRA_CLIENT_SECRET` are set.
 
 All ticket providers use one interface: create, update, read status, receive webhook. Zendesk comes first, then ServiceNow, then Jira Service Management. These connectors are part of core, so a new customer can connect the tools they already use on the first day. Webhooks cover everything else.
@@ -622,7 +624,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 - **Images and downloads** are plain links, which can't send the header that names the organization. Those `GET` routes also take it as a query parameter, checked against the person's memberships in the same way. A system with no image gets an empty answer (204), and the page shows its first letter.
 - **`GET /audit`** takes `about`, a record's id, for the recent activity on that record's page.
 - **Body limits:** 256 KB everywhere, except CSV imports (a file of up to 2 MB and 2,000 rows) and logos (256 KB before encoding).
-- **An import is all or nothing.** Blank cells never erase, owners are only added, and cells that a spreadsheet would run as a formula are exported as text.
+- **An import is all or nothing.** A preview does the same work and undoes it, so it says exactly what applying would do. Rows match on a system's or vendor's name, and on a person's email address or else their name. A name that fits several people is a problem to fix. Blank cells never erase, owners are only added, and cells that a spreadsheet would run as a formula are exported as text.
 - **Changing the council or modules** needs a recent code, like other changes to who can do what.
 
 ### Admin portal

@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { IMPORT_MAX_CHARS } from "./csv.ts";
 import { vendorKey } from "./vendor-match.ts";
 
+export * from "./csv.ts";
 export { STARTER_STANDARDS } from "./starters.ts";
 export { matchVendor, vendorKey } from "./vendor-match.ts";
 export { compareVersions, packageAdvice, updateFor } from "./versions.ts";
@@ -48,6 +50,8 @@ const builderTool = z.enum(Object.keys(BUILDER_TOOLS) as [BuilderTool, ...Builde
 
 /** Control characters and marks that reorder text, which could make one name look like another. */
 const HIDDEN = /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/u;
+/** For names that come from another tool, where there's nobody to ask to fix them. */
+export const withoutHidden = (text: string) => [...text].filter((ch) => !HIDDEN.test(ch)).join("");
 const name = z
   .string()
   .trim()
@@ -109,6 +113,32 @@ export type SystemStatus = (typeof SYSTEM_STATUSES)[number];
 /** Each gives the same access, to that system only. */
 export const OWNER_KINDS = ["business", "technical", "admin", "champion"] as const;
 export type OwnerKind = (typeof OWNER_KINDS)[number];
+/** The words for these, on pages and in exported files. Imports read them too. */
+export const OWNER_LABEL: Record<OwnerKind, string> = {
+  business: "Business owner",
+  technical: "Technical owner",
+  admin: "System admin",
+  champion: "Champion",
+};
+export const LIFECYCLE_LABEL: Record<(typeof LIFECYCLES)[number], string> = {
+  evaluating: "Evaluating",
+  pilot: "Pilot",
+  active: "Active",
+  sunsetting: "Being phased out",
+  retired: "Retired",
+};
+export const CRITICALITY_LABEL: Record<(typeof CRITICALITIES)[number], string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  critical: "Critical",
+};
+export const SYSTEM_STATUS_LABEL: Record<SystemStatus, string> = {
+  operational: "Working",
+  degraded: "Having problems",
+  outage: "Down",
+  maintenance: "Maintenance",
+};
 
 export const inspectRepoInput = z.strictObject({
   repo: z.string().trim().min(1, "Paste a link to the repo").max(500),
@@ -319,6 +349,16 @@ export const auditQuery = z.strictObject({
   before: z.coerce.number().int().positive().optional(),
   about: z.uuid().optional(),
 });
+/** Previews unless it's told to apply, so leaving that out can't change anything. */
+export const importInput = z.strictObject({
+  csv: z
+    .string()
+    .min(1, "The file is empty")
+    .max(IMPORT_MAX_CHARS, "That file is too large. Split it into files under 2 MB."),
+  apply: z.boolean().default(false),
+});
+export type ImportInput = z.input<typeof importInput>;
+export const exportQuery = z.strictObject({ template: z.enum(["true", "false"]).default("false") });
 export const searchQuery = z.strictObject({ q: z.string().trim().max(100, "Use 100 characters or fewer").default("") });
 
 export const createInvitationInput = z.strictObject({ email, role: z.enum(ROLES) });
@@ -728,6 +768,34 @@ export type StarterCatalog = {
   systems: { name: string; vendor: string; category: string; url: string; listed: boolean }[];
   /** Yours first, then well-known ones. */
   vendors: { name: string; yours: boolean; systems: number }[];
+};
+/** Microsoft Entra ID, to find the apps that people sign in to. */
+export type Integrations = {
+  entra: {
+    /** Whether whoever runs this Palouse has set it up. */
+    available: boolean;
+    connection: { tenantId: string; connectedAt: string; lastCheckedAt: string | null } | null;
+  };
+};
+export type FoundApp = {
+  id: string;
+  /** What it's called in Entra. */
+  appName: string;
+  /** What it would be added as. The rest comes from the starter catalog when it's in there. */
+  name: string;
+  vendorName: string | null;
+  category: string | null;
+  url: string | null;
+  known: boolean;
+  /** Already one of the organization's systems. */
+  listed: boolean;
+};
+/** What a new organization still has to do. Worked out from what's there, so it's right however it got done. */
+export type GettingStarted = {
+  /** False once it's all done, or an admin dismissed it. */
+  show: boolean;
+  steps: { systems: boolean; owners: boolean; team: boolean };
+  withoutOwner: number;
 };
 export type Connection = { id: string; account: string; settingsUrl: string; createdAt: string };
 export type Connections = { available: boolean; connections: Connection[] };

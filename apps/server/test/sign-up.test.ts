@@ -7,7 +7,19 @@ import { describe, expect, it } from "vitest";
 import { createServer } from "../src/app.ts";
 import { config } from "../src/config.ts";
 import { seal } from "../src/sealed.ts";
-import { auth, client, db, githubClient, join, newOrganization, ownerDb, PASSWORD, server, signIn } from "./helpers.ts";
+import {
+  auth,
+  client,
+  db,
+  entraClient,
+  githubClient,
+  join,
+  newOrganization,
+  ownerDb,
+  PASSWORD,
+  server,
+  signIn,
+} from "./helpers.ts";
 
 const newDomain = () => `co${randomBytes(5).toString("hex")}.com`;
 const linkFor = (email: string, from = Date.now()) => seal("sign-up", { email }, config.authSecret, from + 60_000);
@@ -108,7 +120,14 @@ describe("signing up with a work email", () => {
   });
 
   it("is off unless it's asked for", async () => {
-    const closed = createServer({ db, auth, config: { ...config, signUp: false }, github: githubClient, onScan() {} });
+    const closed = createServer({
+      db,
+      auth,
+      config: { ...config, signUp: false },
+      github: githubClient,
+      entra: entraClient,
+      onScan() {},
+    });
     const post = (path: string, json: object) =>
       closed.request(`/api/v1${path}`, {
         method: "POST",

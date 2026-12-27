@@ -198,6 +198,7 @@ describe("the database", () => {
       "select 1 from app_source",
       "select 1 from repo_inspection",
       "select 1 from source_connection",
+      "select 1 from identity_connection",
       "select 1 from standard",
       "select 1 from organization_settings",
       "select 1 from system",

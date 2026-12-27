@@ -17,7 +17,8 @@ import { shownSystems } from "./system-access.ts";
 import { openProblems } from "./system-status.ts";
 
 const { system, vendor } = schema;
-type Row = typeof vendor.$inferSelect;
+export type VendorRow = typeof vendor.$inferSelect;
+type Row = VendorRow;
 const NAME_TAKEN = "There's already a vendor with that name";
 const STARTERS = STARTER_VENDORS.map((name) => ({ name }));
 
@@ -71,7 +72,7 @@ export async function createVendor(ctx: Context, input: CreateVendorInput): Prom
   });
 }
 
-async function addVendor(tx: Tx, ctx: Context, input: CreateVendorInput) {
+export async function addVendor(tx: Tx, ctx: Context, input: CreateVendorInput) {
   const [row] = await tx
     .insert(vendor)
     .values({ ...input, nameKey: vendorKey(input.name), organizationId: ctx.organizationId })
@@ -98,26 +99,32 @@ export function updateVendor(ctx: Context, id: string, input: UpdateVendorInput)
   requireModule(ctx, "vendors");
   requireRole(ctx, "admin");
   return inTenant(ctx, async (tx) => {
-    const current = await lockVendor(tx, ctx, id);
-    const [row] = await tx
-      .update(vendor)
-      .set({ ...input, ...(input.name === undefined ? {} : { nameKey: vendorKey(input.name) }) })
-      .where(one(ctx, id))
-      .returning();
-    if (!row) throw notFound("Vendor");
-    if (row.name !== current.name) {
-      await tx
-        .update(system)
-        .set({ vendorName: row.name })
-        .where(and(eq(system.organizationId, ctx.organizationId), eq(system.vendorId, id)));
-    }
-    // Someone typed all of it, and most of it is about a person who works there.
-    const change = changesTo(shown(current), shown(row), Object.keys(shown(row)));
-    if (change) await audit(tx, ctx, { action: "vendor.updated", entity: { type: "vendor", id }, ...change });
+    await changeVendor(tx, ctx, await lockVendor(tx, ctx, id), input);
     return { id };
   }).catch((error) => {
     throw isDuplicate(error, "vendor_organization_id_name_key_unique") ? new AppError(409, NAME_TAKEN) : error;
   });
+}
+
+/** Only call with a vendor that's held, and its systems too. */
+export async function changeVendor(tx: Tx, ctx: Context, current: Row, input: UpdateVendorInput): Promise<Row> {
+  const { id } = current;
+  const [row] = await tx
+    .update(vendor)
+    .set({ ...input, ...(input.name === undefined ? {} : { nameKey: vendorKey(input.name) }) })
+    .where(one(ctx, id))
+    .returning();
+  if (!row) throw notFound("Vendor");
+  if (row.name !== current.name) {
+    await tx
+      .update(system)
+      .set({ vendorName: row.name })
+      .where(and(eq(system.organizationId, ctx.organizationId), eq(system.vendorId, id)));
+  }
+  // Someone typed all of it, and most of it is about a person who works there.
+  const change = changesTo(shown(current), shown(row), Object.keys(shown(row)));
+  if (change) await audit(tx, ctx, { action: "vendor.updated", entity: { type: "vendor", id }, ...change });
+  return row;
 }
 
 /** Its systems stay, without a vendor. */

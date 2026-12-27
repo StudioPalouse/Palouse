@@ -2,9 +2,24 @@ export { createToken, deleteToken, listTokens, openToken } from "./api-tokens.ts
 export * from "./apps.ts";
 export { listAudit, verifyAudit } from "./audit.ts";
 export type { Context } from "./context.ts";
-export * from "./directory.ts";
+export {
+  createPerson,
+  createTeam,
+  deletePerson,
+  deleteTeam,
+  getPerson,
+  getTeam,
+  listPeople,
+  listTeams,
+  updatePerson,
+  updateTeam,
+} from "./directory.ts";
 export { AppError } from "./errors.ts";
+export { exportCsv, templateCsv } from "./export.ts";
 export { getFixPrompt } from "./fix-prompt.ts";
+export { dismissGettingStarted, getGettingStarted } from "./getting-started.ts";
+export { connectEntra, disconnectEntra, findEntraApps, getIntegrations, matchApp } from "./identity.ts";
+export { importCsv } from "./import.ts";
 export { addJob, addScheduled, claimJob, failJob, finishJob, type Job, nextJobAt, releaseJob } from "./jobs.ts";
 export { deleteSystemLogo, getIcon, getSystemLogo, type Image, iconsIn, imageType, setSystemLogo } from "./logos.ts";
 export * from "./members.ts";

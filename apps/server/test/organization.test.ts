@@ -60,6 +60,8 @@ describe("deleting an organization", () => {
       accountLogin: "gone",
       accountType: "Organization",
     });
+    const tenant = { organizationId: gone.id, provider: "entra", tenantId: "t" } as const;
+    await ownerDb.insert(schema.identityConnection).values(tenant);
     const waiting = await invite(gone.id, uniqueEmail(), "admin");
 
     expect((await admin.call("DELETE", "/organization", { name: "gone" })).status).toBe(400);
@@ -72,11 +74,9 @@ describe("deleting an organization", () => {
     expect((await client()("POST", "/invitations/preview", { token: waiting })).status).toBe(404);
     const [scan] = await ownerDb.select().from(schema.scan).where(eq(schema.scan.organizationId, gone.id));
     expect(scan?.status).toBe("failed");
-    const connections = await ownerDb
-      .select()
-      .from(schema.sourceConnection)
-      .where(eq(schema.sourceConnection.organizationId, gone.id));
-    expect(connections).toEqual([]);
+    for (const table of [schema.sourceConnection, schema.identityConnection]) {
+      expect(await ownerDb.select().from(table).where(eq(table.organizationId, gone.id))).toEqual([]);
+    }
     const log = await ownerDb.select().from(schema.auditEvent).where(eq(schema.auditEvent.organizationId, gone.id));
     expect(log.map((e) => e.action)).toContain("organization.deleted");
   });
@@ -106,7 +106,12 @@ describe("deleting an organization", () => {
       .insert(schema.systemLogo)
       .values({ organizationId: gone.id, systemId: system, contentType: "image/png", image: Buffer.from("x") });
     await ownerDb.insert(schema.siteIcon).values({ organizationId: gone.id, domain: "netsuite.com" });
-    for (const table of [schema.vendor, schema.systemOwner, schema.systemUpdate, schema.systemLogo, schema.siteIcon]) {
+    await admin.call("POST", "/getting-started/dismiss");
+    await ownerDb
+      .insert(schema.identityConnection)
+      .values({ organizationId: gone.id, provider: "entra", tenantId: "t" });
+    const filled = [schema.vendor, schema.systemOwner, schema.systemUpdate, schema.systemLogo, schema.siteIcon];
+    for (const table of [...filled, schema.identityConnection, schema.organizationSettings]) {
       expect(await ownerDb.select().from(table).where(eq(table.organizationId, gone.id))).toHaveLength(1);
     }
     const base = { organizationId: gone.id, appId: app };

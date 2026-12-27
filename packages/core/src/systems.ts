@@ -24,7 +24,8 @@ import { openProblems, updatesOf } from "./system-status.ts";
 import { vendorNamed } from "./vendors.ts";
 
 const { app, appSystem, person, system, systemLogo, systemOwner, systemUpdate, team, vendor } = schema;
-type Row = typeof system.$inferSelect;
+export type SystemRow = typeof system.$inferSelect;
+type Row = SystemRow;
 
 const moreSensitive = (a: Classification, b: Classification) =>
   CLASSIFICATIONS.indexOf(a) >= CLASSIFICATIONS.indexOf(b) ? a : b;
@@ -163,7 +164,7 @@ function checkMayAdd(ctx: Context, inputs: CreateSystemInput[]) {
 }
 
 /** Returns null if there's already a system with that name. */
-async function addSystem(tx: Tx, ctx: Context, input: CreateSystemInput) {
+export async function addSystem(tx: Tx, ctx: Context, input: CreateSystemInput) {
   const { name, ...details } = input;
   const [row] = await tx
     .insert(system)
@@ -174,8 +175,8 @@ async function addSystem(tx: Tx, ctx: Context, input: CreateSystemInput) {
       organizationId: ctx.organizationId,
     })
     .onConflictDoNothing()
-    .returning({ id: system.id, name: system.name });
-  if (row) await audit(tx, ctx, { action: "system.created", entity: { type: "system", ...row } });
+    .returning();
+  if (row) await audit(tx, ctx, { action: "system.created", entity: { type: "system", id: row.id, name: row.name } });
   return row ?? null;
 }
 
@@ -184,7 +185,7 @@ export async function createSystem(ctx: Context, input: CreateSystemInput): Prom
   return inTenant(ctx, async (tx) => {
     const added = await addSystem(tx, ctx, input);
     if (!added) throw new AppError(409, `There's already a system called ${input.name}`);
-    return added;
+    return { id: added.id, name: added.name };
   });
 }
 
@@ -201,7 +202,7 @@ export async function createSystems(ctx: Context, inputs: CreateSystemInput[]): 
     for (const input of inputs) {
       // Checked first, so skipping one doesn't add its vendor.
       const added = taken.has(systemKey(input.name)) ? null : await addSystem(tx, ctx, input);
-      if (added) result.created.push(added);
+      if (added) result.created.push({ id: added.id, name: added.name });
       else result.skipped.push(input.name);
       taken.add(systemKey(input.name));
     }
@@ -243,19 +244,24 @@ export function addSystemOwner(ctx: Context, id: string, input: SystemOwnerInput
       .where(and(eq(person.organizationId, ctx.organizationId), eq(person.id, input.personId)))
       .for("key share");
     if (!who) throw new AppError(400, "Choose a person from the list");
-    const [row] = await tx
-      .insert(systemOwner)
-      .values({ ...input, systemId: id, organizationId: ctx.organizationId })
-      .onConflictDoNothing()
-      .returning({ id: systemOwner.id });
-    if (!row) throw new AppError(409, "They're already listed as that kind of owner");
-    await audit(tx, ctx, {
-      action: "system.owner_added",
-      entity: { type: "system", id, name },
-      after: { ownerId: input.personId, kind: input.kind },
-    });
-    return row;
+    return addOwner(tx, ctx, { id, name }, input);
   });
+}
+
+/** Only call with a system that's held, and a person who's in this organization. */
+export async function addOwner(tx: Tx, ctx: Context, { id, name }: PersonRef, input: SystemOwnerInput) {
+  const [row] = await tx
+    .insert(systemOwner)
+    .values({ ...input, systemId: id, organizationId: ctx.organizationId })
+    .onConflictDoNothing()
+    .returning({ id: systemOwner.id });
+  if (!row) throw new AppError(409, "They're already listed as that kind of owner");
+  await audit(tx, ctx, {
+    action: "system.owner_added",
+    entity: { type: "system", id, name },
+    after: { ownerId: input.personId, kind: input.kind },
+  });
+  return row;
 }
 
 export function removeSystemOwner(ctx: Context, id: string, ownerId: string): Promise<void> {
@@ -296,9 +302,9 @@ async function checkMayChange(tx: Tx, ctx: Context, id: string, input: UpdateSys
   if (combine) throw new AppError(403, "Only admins and reviewers can combine systems");
 }
 
-async function updateDetails(tx: Tx, ctx: Context, current: Row, input: UpdateSystemInput) {
+export async function updateDetails(tx: Tx, ctx: Context, current: Row, input: UpdateSystemInput): Promise<Row> {
   const { name, combine, ...details } = input;
-  if (!Object.keys(details).length) return;
+  if (!Object.keys(details).length) return current;
   const [updated] = await tx
     .update(system)
     .set(await columnsFrom(tx, ctx, details))
@@ -313,6 +319,7 @@ async function updateDetails(tx: Tx, ctx: Context, current: Row, input: UpdateSy
       ...change,
     });
   }
+  return updated;
 }
 
 /**
@@ -353,6 +360,10 @@ async function moveDetails(tx: Tx, ctx: Context, from: Row, to: Row) {
   }
 }
 
+/** All of them, always in one order, so two people changing the same ones can't block each other. */
+export const holdSystems = (tx: Tx, ctx: Context): Promise<Row[]> =>
+  tx.select().from(system).where(eq(system.organizationId, ctx.organizationId)).orderBy(asc(system.id)).for("update");
+
 /** Change a system. If a new name belongs to another one, the two can be combined. */
 export function updateSystem(ctx: Context, id: string, input: UpdateSystemInput): Promise<{ id: string }> {
   const { name, combine, ...details } = input;
@@ -361,8 +372,7 @@ export function updateSystem(ctx: Context, id: string, input: UpdateSystemInput)
   if (!moduleOn(ctx.modules, "systems")) requireRole(ctx, "admin", "reviewer");
   const mine = eq(system.organizationId, ctx.organizationId);
   return inTenant(ctx, async (tx) => {
-    // Lock in one order, so two people combining the same pair can't block each other.
-    const all = await tx.select().from(system).where(mine).orderBy(asc(system.id)).for("update");
+    const all = await holdSystems(tx, ctx);
     const current = all.find((s) => s.id === id);
     if (!current) throw notFound("System");
     // Services are out of sight while their module is off.

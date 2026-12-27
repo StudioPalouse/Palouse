@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { assertRestrictedRole, createDb } from "@palouse/db";
-import { createGitHub } from "@palouse/ingest";
+import { createEntra, createGitHub } from "@palouse/ingest";
 import { claude } from "@palouse/review";
 import { safeGet } from "@palouse/safe-fetch";
 import { createServer } from "./app.ts";
@@ -27,6 +27,7 @@ const app = createServer({
   auth: createAuth(db, config),
   config,
   github,
+  entra: createEntra(config.entra),
   ...(worker ? { onScan: worker.wake } : {}),
   ...(existsSync(webRoot) ? { webRoot } : {}),
   ...(config.siteIcons ? { readPublic: safeGet } : {}),

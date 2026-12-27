@@ -1,6 +1,6 @@
 import { schema, type Tx } from "@palouse/db";
 import { moduleOn } from "@palouse/schemas";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne, notExists } from "drizzle-orm";
 import { type Context, requireModule } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 
@@ -11,6 +11,18 @@ export const shownSystems = (ctx: Context) =>
   and(
     eq(system.organizationId, ctx.organizationId),
     moduleOn(ctx.modules, "systems") && !moduleOn(ctx.modules, "services") ? eq(system.kind, "system") : undefined,
+  );
+
+/** In use, and nobody's named as an owner. */
+export const withoutOwner = (tx: Tx) =>
+  and(
+    ne(system.lifecycle, "retired"),
+    notExists(
+      tx
+        .select({ id: systemOwner.id })
+        .from(systemOwner)
+        .where(and(eq(systemOwner.organizationId, system.organizationId), eq(systemOwner.systemId, system.id))),
+    ),
   );
 
 /**

@@ -1,6 +1,6 @@
 import * as core from "@palouse/core";
 import type { Db } from "@palouse/db";
-import { detect, type GitHub, GitHubError, mainAuthor, parseRepo } from "@palouse/ingest";
+import { detect, type Entra, EntraError, type GitHub, GitHubError, mainAuthor, parseRepo } from "@palouse/ingest";
 import type { SafeGet } from "@palouse/safe-fetch";
 import {
   acceptInvitationInput,
@@ -16,13 +16,17 @@ import {
   createTeamInput,
   createTokenInput,
   createVendorInput,
+  DATASETS,
   decideRequestInput,
   deleteOrganizationInput,
+  exportQuery,
   findingsQuery,
   fixPromptQuery,
+  importInput,
   inspectRepoInput,
   invitationTokenInput,
   type Me,
+  moduleOn,
   mustSetUpTwoStep,
   needsTwoStep,
   type Organization,
@@ -50,6 +54,7 @@ import { z } from "zod";
 import { type Auth, createAccount, startTwoStep } from "./auth.ts";
 import { CONFIRM, handleAuth } from "./auth-routes.ts";
 import type { config as Config } from "./config.ts";
+import { newNonce, openConsent, openSignIn, sealConsent, sealSignIn } from "./entra-state.ts";
 import { openState, sealState } from "./github-state.ts";
 import {
   answerErrors,
@@ -82,13 +87,14 @@ export function createServer(deps: {
   auth: Auth;
   config: typeof Config;
   github: GitHub;
+  entra: Entra;
   webRoot?: string;
   /** Reads public websites, for the icons of systems. Missing when that's turned off. */
   readPublic?: SafeGet;
   /** Called when a scan is waiting. Missing when no scanner is set up. */
   onScan?: () => void;
 }) {
-  const { db, auth, config, github } = deps;
+  const { db, auth, config, github, entra } = deps;
   const clientIp = clientIpFrom(config);
   const app = baseServer<Env>(db, config);
   const worthSaving = worthRecording();
@@ -103,6 +109,8 @@ export function createServer(deps: {
   const withinLimit = (c: HonoContext, who: string) => (isImage(c) ? allowedImages : allowed)(who);
   // Reading a large repo takes a good part of a small server's memory, so only one is read at a time.
   const reading = oneAtATime(5);
+  // A large file holds a connection to the database for some seconds.
+  const importing = oneAtATime(5);
 
   const ours = fromOurPages(config);
   const badTokens = atMost(60);
@@ -270,6 +278,39 @@ export function createServer(deps: {
     return back("connected");
   });
 
+  // Microsoft sends the admin back here twice: when they've approved Palouse, and when they've signed in.
+  const entraCallback = `${config.baseUrl}/api/v1/integrations/entra/callback`;
+  api.get("/integrations/entra/callback", async (c) => {
+    const user = c.get("user");
+    let place = "";
+    const back = (result: string) => c.redirect(`${place}/import?entra=${result}`);
+    const signIn = openSignIn(c.req.query("state"), config.authSecret);
+    const state = signIn ?? openConsent(c.req.query("state"), config.authSecret);
+    if (!state || state.userId !== user.id) return back("expired");
+    const org = (await core.listOrganizations(db, user.id)).find((o) => o.id === state.organizationId);
+    if (org) place = `/${org.slug}`;
+    if (org?.role !== "admin" || !moduleOn(org.modules, "systems")) return back("not-allowed");
+    if (!signIn) {
+      const tenantId = c.req.query("tenant");
+      if (c.req.query("admin_consent")?.toLowerCase() !== "true" || !entra.isTenant(tenantId)) return back("canceled");
+      const nonce = newNonce();
+      const next = sealSignIn({ organizationId: org.id, userId: user.id, tenantId, nonce }, config.authSecret);
+      return c.redirect(entra.signInUrl(tenantId, entraCallback, next, nonce));
+    }
+    const code = c.req.query("code");
+    if (!code) return back("canceled");
+    const { tenantId, nonce } = signIn;
+    try {
+      await entra.verifyAdmin({ tenantId, code, redirectUri: entraCallback, nonce });
+    } catch (error) {
+      if (!(error instanceof EntraError)) throw error;
+      if (error.reason === "unavailable") logError("entra", error);
+      return back(error.reason === "unavailable" ? "failed" : "not-admin");
+    }
+    await core.connectEntra({ db, organizationId: org.id, user, role: org.role, modules: org.modules }, tenantId);
+    return back("connected");
+  });
+
   // Everything below belongs to one organization. The header only picks among the person's own memberships, and so
   // does the address of an image, because a page can't send a header with one.
   api.use(async (c, next) => {
@@ -284,6 +325,11 @@ export function createServer(deps: {
     await next();
   });
 
+  api.get("/getting-started", async (c) => c.json(await core.getGettingStarted(c.get("ctx"))));
+  api.post("/getting-started/dismiss", async (c) => {
+    await core.dismissGettingStarted(c.get("ctx"));
+    return c.body(null, 204);
+  });
   api.get("/overview", async (c) => c.json(await core.getOverview(c.get("ctx"))));
   api.get("/search", async (c) => c.json(await core.search(c.get("ctx"), searchQuery.parse(c.req.query()).q)));
 
@@ -411,6 +457,64 @@ export function createServer(deps: {
   );
   api.delete("/vendors/:id", async (c) => {
     await core.deleteVendor(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+
+  const dataset = (c: HonoContext) => {
+    const found = DATASETS.find((d) => d === c.req.param("dataset"));
+    if (!found) throw fail(404, "Not found");
+    return found;
+  };
+  api.get("/export/:dataset", async (c) => {
+    const name = dataset(c);
+    const template = exportQuery.parse(c.req.query()).template === "true";
+    const csv = template ? core.templateCsv(c.get("ctx"), name) : await core.exportCsv(c.get("ctx"), name);
+    const file = `palouse-${name}-${template ? "template" : new Date().toISOString().slice(0, 10)}.csv`;
+    // The mark at the start is how Excel knows to read accents right.
+    return c.body(`\ufeff${csv}`, 200, {
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": `attachment; filename="${file}"`,
+    });
+  });
+  api.post("/import/:dataset", async (c) => {
+    const ctx = c.get("ctx");
+    const name = dataset(c);
+    // Before reading the file, so nobody else can keep the server busy with one.
+    if (ctx.role !== "admin") throw new core.AppError(403, "Only admins can import");
+    await core.limit(db, `import:${ctx.organizationId}`, {
+      max: 60,
+      minutes: 60,
+      message: "Your organization has checked a lot of files in the last hour. Wait a while, then try again.",
+    });
+    const input = await body(c, importInput);
+    const result = await importing(() => core.importCsv(ctx, name, input));
+    if (!result) throw new core.AppError(429, "Palouse is busy with other files. Try again in a minute.");
+    return c.json(result);
+  });
+
+  api.get("/integrations", async (c) => c.json(await core.getIntegrations(c.get("ctx"), entra)));
+  // Doesn't ask for a code. Microsoft asks who they are, and an admin there decides what Palouse can read.
+  api.post("/integrations/entra/connect", async (c) => {
+    const { organizationId, user, role, modules } = c.get("ctx");
+    if (!moduleOn(modules, "systems") || !entra.configured) throw fail(404, "Not found");
+    if (role !== "admin") throw new core.AppError(403, "Only admins can do this");
+    const state = sealConsent({ organizationId, userId: user.id }, config.authSecret);
+    return c.json({ url: entra.consentUrl(entraCallback, state) });
+  });
+  api.get("/integrations/entra/apps", async (c) => {
+    const ctx = c.get("ctx");
+    // Only an admin's count, so nobody else can use up the limit.
+    if (ctx.role === "admin") {
+      await core.limit(db, `entra:${ctx.organizationId}`, {
+        max: 30,
+        minutes: 60,
+        message: "Your organization has checked for apps many times in the last hour. Wait a while, then try again.",
+      });
+    }
+    return c.json(await core.findEntraApps(ctx, entra));
+  });
+  api.delete("/integrations/entra", confirmed, async (c) => {
+    await core.disconnectEntra(c.get("ctx"));
     return c.body(null, 204);
   });
 
@@ -608,6 +712,9 @@ export function createServer(deps: {
     clientIp,
     worthSaving,
     known: (error, c) => {
+      if (error instanceof EntraError) {
+        return c.json({ error: error.message }, error.reason === "unavailable" ? 503 : 409);
+      }
       if (!(error instanceof GitHubError)) return undefined;
       return error.reason === "not_found"
         ? c.json({ error: error.message, field: "repo" }, 400)

@@ -83,9 +83,14 @@ function SystemList({ kind }: { kind: SystemKind }) {
         {org.role === "admin" && (
           <>
             {kind === "system" && (
-              <Link to="/systems/well-known" className="btn">
-                Pick from a list
-              </Link>
+              <>
+                <Link to="/import" className="btn">
+                  Import
+                </Link>
+                <Link to="/systems/well-known" className="btn">
+                  Pick from a list
+                </Link>
+              </>
             )}
             <Link to={words.addTo} className="btn btn-primary">
               <Icon name="plus" />

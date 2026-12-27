@@ -7,7 +7,7 @@ This model describes the protections changes must preserve. Check the implementa
 ## What needs protection
 
 - **Customer data** includes private source, excerpts, findings, app and system inventories, people, requests and even the existence of records in search results.
-- **Authority** comes from sessions, invitations, API tokens, GitHub installations, staff access and deployment credentials. A customer admin controls one organization. Staff use a separate support portal.
+- **Authority** comes from sessions, invitations, API tokens, GitHub installations, connected Microsoft tenants, staff access and deployment credentials. A customer admin controls one organization. Staff use a separate support portal.
 - **Decisions and evidence** depend on the right repository revision, accurate scan coverage, current permissions and a verifiable activity history.
 - **Availability** depends on bounded downloads, parsing, background work, scanner resources and paid model calls.
 
@@ -37,6 +37,18 @@ Build [context](packages/core/src/context.ts) from checked membership. Enforce a
 - Judge an image by its first bytes and never by what a browser or server calls it. Serve it with its own type, `nosniff` and a policy that lets it load, run and reach nothing. Uploads can't be SVG.
 - Image addresses name the organization in the query, because a page can't send a header with one. Only image routes read it, and membership is checked as it is for the header.
 
+### Files in and out
+
+- [Imports](packages/core/src/import.ts) are for admins and closed to API tokens. They go through the same steps as the forms, so the same checks and activity log apply. A file is applied in one transaction or not at all. Bound its size, its rows and how many are read at once.
+- [Exports](packages/core/src/export.ts) read the same lists as the pages, for the same person, so a file never holds more than they could open. Services stay out while their module is off. Cells that a spreadsheet would run as a formula are written as text.
+
+### Microsoft Entra
+
+- The tenant id that comes back from Microsoft's consent page is part of an address that anyone can edit. [Connecting](apps/server/src/entra-state.ts) needs a second step: the admin signs in to that tenant, and Microsoft's answer has to name the same tenant, our app, this attempt and an administrator role. Each step's state is signed for its own purpose and tied to the person who started it. Role, membership and module are checked again at the end.
+- Palouse's one client secret can read the app list of every connected tenant. Which tenant an organization may ask about is decided only by its own saved row.
+- [The client](packages/ingest/src/entra.ts) talks only to Microsoft's addresses, follows no redirects, and refuses a next page anywhere else, because the token goes with it. App names and links come from outside: take out hidden characters, bound them and keep only https links.
+- Results on the address are fixed words. Never show Microsoft's own error text.
+
 ### GitHub to the worker and scanner
 
 Bind [GitHub state](apps/server/src/github-state.ts) to the initiating user and verify installation ownership. Use short-lived, read-only access to selected repositories. Recheck access when work runs. Keep credentials out of archives, redirects to other hosts, scanner processes and logs.
@@ -65,7 +77,7 @@ Commit governed writes and [audit events](packages/core/src/audit.ts) together. 
 
 Apply these requirements when the relevant paths are introduced. See [the port checklist](docs/port-checklist.md) for status.
 
-- Guard outbound URL checks and webhooks against internal destinations through DNS resolution and redirects, with the guarded client that icons use. Keep spreadsheet exports inert.
+- Guard outbound URL checks and webhooks against internal destinations through DNS resolution and redirects, with the guarded client that icons use.
 - Verify external account ownership and webhook authenticity and freshness. Ticket changes must never resolve a finding or approve a release.
 - Keep agent tools within user scope. Reserve approvals, waivers and policy publication for people. Enforce reviewer eligibility, conflicts and commit binding for decisions.
 

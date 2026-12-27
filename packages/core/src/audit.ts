@@ -47,13 +47,24 @@ function hashOf({ actorToken, ...row }: Omit<Row, "hash">) {
     .digest("hex");
 }
 
-/** Call in the same transaction as the change, so neither can exist without the other. */
-export async function audit(
-  tx: Tx,
+export type Entry = { action: string; entity: Entity; before?: Values; after?: Values };
+type Writer = {
+  organizationId: string;
   /** The id is empty when it wasn't someone with an account, such as Palouse finishing a scan. */
-  ctx: { organizationId: string; user: Actor; token?: { name: string } },
-  event: { action: string; entity: Entity; before?: Values; after?: Values },
-) {
+  user: Actor;
+  token?: { name: string };
+  /** For many changes in one transaction. Entries wait here, and whoever made it calls `auditAll` before the end. */
+  held?: Entry[];
+};
+
+/** Call in the same transaction as the change, so neither can exist without the other. */
+export async function audit(tx: Tx, ctx: Writer, event: Entry) {
+  if (ctx.held) ctx.held.push(event);
+  else await auditAll(tx, ctx, [event]);
+}
+
+export async function auditAll(tx: Tx, ctx: Omit<Writer, "held">, events: Entry[]) {
+  if (!events.length) return;
   // Writers in one organization take turns, so the chain never forks.
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`audit:${ctx.organizationId}`}, 0))`);
   const [last] = await tx
@@ -62,23 +73,31 @@ export async function audit(
     .where(eq(auditEvent.organizationId, ctx.organizationId))
     .orderBy(desc(auditEvent.seq))
     .limit(1);
-  const row = {
-    id: randomUUID(),
-    organizationId: ctx.organizationId,
-    seq: (last?.seq ?? 0) + 1,
-    at: new Date(),
-    actorUserId: ctx.user.id,
-    actorName: ctx.user.id === null ? ctx.user.name : "",
-    actorToken: ctx.token?.name ?? null,
-    action: event.action,
-    entityType: event.entity.type,
-    entityId: event.entity.id,
-    entityName: event.entity.name ?? "",
-    before: event.before ?? null,
-    after: event.after ?? null,
-    prevHash: last?.hash ?? FIRST,
-  };
-  await tx.insert(auditEvent).values({ ...row, hash: hashOf(row) });
+  let { seq, hash } = last ?? { seq: 0, hash: FIRST };
+  const at = new Date();
+  const rows = events.map((event) => {
+    seq++;
+    const row = {
+      id: randomUUID(),
+      organizationId: ctx.organizationId,
+      seq,
+      at,
+      actorUserId: ctx.user.id,
+      actorName: ctx.user.id === null ? ctx.user.name : "",
+      actorToken: ctx.token?.name ?? null,
+      action: event.action,
+      entityType: event.entity.type,
+      entityId: event.entity.id,
+      entityName: event.entity.name ?? "",
+      before: event.before ?? null,
+      after: event.after ?? null,
+      prevHash: hash,
+    };
+    hash = hashOf(row);
+    return { ...row, hash };
+  });
+  // Postgres takes at most 65,535 values in one statement.
+  for (let i = 0; i < rows.length; i += 1_000) await tx.insert(auditEvent).values(rows.slice(i, i + 1_000));
 }
 
 /** Only the fields that changed, or null if none did. */

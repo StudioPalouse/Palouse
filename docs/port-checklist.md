@@ -37,8 +37,8 @@ Update this in every pull request that ports something: put the pull request's n
 | Overview: open problems | Port | 3a | #129 |
 | Overview: open incidents, waiting for your review | Port | 4 | |
 | Search across records, with the keyboard | Port, and add apps, findings and requests | 2 | #126. Each phase adds its records |
-| First-run setup: choose, add systems, invite people | Port, joined to Palouse's setup | 2 (modules), 3b | |
-| Getting-started checklist, and dismissing it | Port | 3b | |
+| First-run setup: choose, add systems, invite people | Port, joined to Palouse's setup | 2 (modules), 3b | #146 |
+| Getting-started checklist, and dismissing it | Port. Patch's step for choosing features is left out, because the checklist only exists once that's done | 3b | #146 |
 
 ### Systems
 
@@ -64,10 +64,10 @@ Update this in every pull request that ports something: put the pull request's n
 | Uploaded logos | Port | 3a | #129 |
 | Site icons, fetched and kept for 30 days, failures for one | Port, with a copy for each organization | 3a | #129 |
 | Guarded client for outside addresses | Port as `packages/safe-fetch`, and add Azure's metadata address | 3a | #129 |
-| Export to CSV, blank templates | Port | 3b | |
-| Import with preview, all or nothing, for systems, people and vendors | Port | 3b | |
+| Export to CSV, blank templates | Port | 3b | #146 |
+| Import with preview, all or nothing, for systems, people and vendors | Port | 3b | #146 |
 | Import and export of the AI inventory | Port | 5 | |
-| Microsoft Entra: connect, check for apps, add as systems, disconnect | Port | 3b | |
+| Microsoft Entra: connect, check for apps, add as systems, disconnect | Port | 3b | #146 |
 
 ### Use cases, artifacts and incidents
 
@@ -132,7 +132,7 @@ Update this in every pull request that ports something: put the pull request's n
 | `system_updates` | Port | `system_update` | 3a | #129 |
 | `system_logos` | Port | `system_logo` | 3a | #129 |
 | `site_icons` | Port | `site_icon`, one set for each organization | 3a | #129 |
-| `identity_connections` | Port | `identity_connection` | 3b | |
+| `identity_connections` | Port | `identity_connection` | 3b | #146 |
 | `use_cases` | Port | `use_case` | 4 | |
 | `use_case_systems`, `use_case_artifacts` | Port | `use_case_system`, `use_case_artifact`, with `organization_id` | 4 | |
 | `artifacts` | Port | `artifact` | 4 | |
@@ -172,11 +172,11 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `GET /icons` | Port | Same | 3a | #129 |
 | `GET /catalog` | Port | `GET /starter-catalog` | 3a | #129 |
 | `GET /vendors`, `POST /vendors`, `GET /vendors/:id`, `PUT /vendors/:id`, `DELETE /vendors/:id` | Port | Same | 3a | #129 |
-| `GET /export/:file` | Port | `GET /export/:dataset` | 3b, 5 | |
-| `POST /import/:dataset` | Port | Same | 3b, 5 | |
-| `GET /integrations`, `POST /integrations/entra/connect`, `GET /integrations/:provider/apps`, `DELETE /integrations/:provider` | Port | Same, for `entra` | 3b | |
-| `GET /api/integrations/entra/callback` | Port | `GET /integrations/entra/callback` | 3b | |
-| `GET /getting-started`, `POST /getting-started/dismiss` | Port | Same | 3b | |
+| `GET /export/:file` | Port | `GET /export/:dataset` | 3b, 5 | #146 for what's in 3b |
+| `POST /import/:dataset` | Port | Same | 3b, 5 | #146 for what's in 3b |
+| `GET /integrations`, `POST /integrations/entra/connect`, `GET /integrations/:provider/apps`, `DELETE /integrations/:provider` | Port | Same, for `entra` | 3b | #146 |
+| `GET /api/integrations/entra/callback` | Port | `GET /integrations/entra/callback` | 3b | #146 |
+| `GET /getting-started`, `POST /getting-started/dismiss` | Port | Same | 3b | #146 |
 | `GET /review` | Port | `GET /submissions` | 4 | |
 | `GET /use-cases`, `POST /use-cases`, `GET /use-cases/:id`, `PUT /use-cases/:id`, `DELETE /use-cases/:id`, `POST /use-cases/:id/review` | Port | Same | 4 | |
 | `GET /artifacts`, `POST /artifacts`, `GET /artifacts/:id`, `PUT /artifacts/:id`, `DELETE /artifacts/:id`, `POST /artifacts/:id/review` | Port | Same | 4 | |
@@ -210,8 +210,8 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `/services`, `/services/new`, `/services/$id`, `/services/$id/edit` | Port | Same | 3a | #129 |
 | `/vendors`, `/vendors/new`, `/vendors/$id`, `/vendors/$id/edit` | Port | Same | 3a | #129 |
 | `/catalog` | Port | Part of adding systems | 3a | #129 |
-| `/setup` | Port | `/welcome` | 3b | |
-| `/import-export` | Port | `/import`. Patch's old address isn't kept | 3b | |
+| `/setup` | Port | `/welcome` | 3b | #146 |
+| `/import-export` | Port | `/import`. Patch's old address isn't kept | 3b | #146 |
 | `/use-cases`, `/use-cases/new`, `/use-cases/$id`, `/use-cases/$id/edit` | Port | Same | 4 | |
 | `/artifacts`, `/artifacts/new`, `/artifacts/$id`, `/artifacts/$id/edit` | Port | Same | 4 | |
 | `/incidents`, `/incidents/new`, `/incidents/$id`, `/incidents/$id/edit` | Port | Same | 4 | |
@@ -245,7 +245,7 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `PATCH_AUTO_MIGRATE` | Drop | Palouse updates the database with a separate login, never from the server | | |
 | `PATCH_PLATFORM_ADMINS`, `PATCH_ADMIN_HOST` | Have it | The admin portal's own settings | | |
 | `PATCH_SITE_ICONS` | Port | `PALOUSE_SITE_ICONS` | 3a | #129 |
-| `PATCH_ENTRA_CLIENT_ID`, `PATCH_ENTRA_CLIENT_SECRET` | Port | `PALOUSE_ENTRA_CLIENT_ID`, `PALOUSE_ENTRA_CLIENT_SECRET` | 3b | |
+| `PATCH_ENTRA_CLIENT_ID`, `PATCH_ENTRA_CLIENT_SECRET` | Port | `PALOUSE_ENTRA_CLIENT_ID`, `PALOUSE_ENTRA_CLIENT_SECRET` | 3b | #146 |
 
 ## Tests
 
@@ -257,13 +257,13 @@ Rewritten for Palouse's helpers in the phase that ports what they cover.
 | `features.test.ts` | Port | 2 on | #126 for Systems, in `modules.test.ts` |
 | `people.test.ts` | Port | 2 | #126 |
 | `roles.test.ts` | Port | 2, 4 | #126 for owners and admins |
-| `catalog.test.ts` | Port | 3a, 3b | #129 for what's in 3a |
+| `catalog.test.ts` | Port | 3a, 3b | #129, #146 |
 | `services.test.ts` | Port | 3a, 4 | #129 for what's in 3a |
 | `support.test.ts` | Port | 3a | #129 |
 | `site-icons.test.ts` | Port | 3a | #129 |
-| `csv.test.ts` | Port | 3b, 5 | |
-| `identity.test.ts` | Port | 3b | |
-| `security.test.ts` | Port the Entra part. Palouse tests the rest | 3b | |
+| `csv.test.ts` | Port | 3b, 5 | #146 for what's in 3b |
+| `identity.test.ts` | Port | 3b | #146 |
+| `security.test.ts` | Port the Entra part. Palouse tests the rest | 3b | #146 |
 | `ai.test.ts` | Port | 5 | |
 | `mcp.test.ts`, `mcp-oauth.test.ts` | Port | 6 | |
 | `token-scopes.test.ts` | Port the read-only part. Palouse tests the rest | 6 | |

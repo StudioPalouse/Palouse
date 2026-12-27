@@ -1,13 +1,13 @@
 import { schema } from "@palouse/db";
 import { moduleOn, type Overview } from "@palouse/schemas";
-import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, or, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
 import { listAudit } from "./audit.ts";
 import { type Context, inTenant, requireModule } from "./context.ts";
 import { ownerJoin, visibleTo } from "./scans.ts";
-import { shownSystems } from "./system-access.ts";
+import { shownSystems, withoutOwner } from "./system-access.ts";
 import { openProblems } from "./system-status.ts";
 
-const { app, appRequest, finding, person, system, systemOwner, team, vendor } = schema;
+const { app, appRequest, finding, person, system, team, vendor } = schema;
 const FIRST = 5;
 
 /** What needs someone, and how much there is. Counts only what this person may open. */
@@ -27,15 +27,7 @@ export async function getOverview(ctx: Context): Promise<Overview> {
           .from(system)
           .where(and(shownSystems(ctx), where)),
       );
-    const nobodys = and(
-      ne(system.lifecycle, "retired"),
-      notExists(
-        tx
-          .select({ id: systemOwner.id })
-          .from(systemOwner)
-          .where(and(eq(systemOwner.organizationId, system.organizationId), eq(systemOwner.systemId, system.id))),
-      ),
-    );
+    const nobodys = withoutOwner(tx);
     const named = { id: system.id, name: system.name, kind: system.kind };
     const problems = await openProblems(tx, ctx);
     // A question is for whoever asked for the app. Anything else is for a reviewer or an admin.

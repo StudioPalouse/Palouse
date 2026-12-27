@@ -2,6 +2,7 @@ import type { HttpBindings } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import * as core from "@palouse/core";
 import type { Db } from "@palouse/db";
+import { IMPORT_MAX_CHARS } from "@palouse/schemas";
 import { sql } from "drizzle-orm";
 import { type Env, Hono, type Context as HonoContext } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -49,6 +50,8 @@ export const clientIpFrom = (config: Pick<typeof Config, "clientIpHeader">) => (
 /** Routes that take more than the usual 256 KB. An uploaded logo grows by a third when it's written as text. */
 const LARGER: [method: string, path: RegExp, bytes: number][] = [
   ["PUT", /^\/api\/v1\/systems\/[^/]+\/logo$/, 384 * 1024],
+  // A 2 MB file, and room for the marks that go in front of its quotes and line endings.
+  ["POST", /^\/api\/v1\/import\/[^/]+$/, 2 * IMPORT_MAX_CHARS + 64 * 1024],
 ];
 
 /** A server with its security headers and health check, and nothing else yet. */

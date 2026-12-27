@@ -1,5 +1,5 @@
 import "./styles.css";
-import { type Module, mustSetUpTwoStep } from "@palouse/schemas";
+import { type Me, type Module, mustSetUpTwoStep } from "@palouse/schemas";
 import { Loading } from "@palouse/ui";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
@@ -25,6 +25,7 @@ import { AppDetail, Apps } from "./pages/apps.tsx";
 import { EditPerson, EditTeam, NewPerson, NewTeam, People, PersonPage, TeamPage, Teams } from "./pages/directory.tsx";
 import { AcceptInvitation, ForgotPassword, ResetPassword, SignIn } from "./pages/door.tsx";
 import { FindingDetail, Findings, ScanDetail } from "./pages/findings.tsx";
+import { ImportExport } from "./pages/import.tsx";
 import { Organization } from "./pages/organization.tsx";
 import { Home, More } from "./pages/overview.tsx";
 import { Members } from "./pages/people.tsx";
@@ -116,6 +117,12 @@ const inModule =
     return needs(params);
   };
 
+/** For admins, on the Overview. */
+const checklist = () => {
+  const me = queryClient.getQueryData<Me>(queries.me.queryKey);
+  return me && currentOrg.pick(me.organizations)?.role === "admin" ? [queries.gettingStarted] : [];
+};
+
 const router = createRouter({
   routeTree: root.addChildren([
     at("/sign-in", SignIn),
@@ -127,7 +134,7 @@ const router = createRouter({
     at("/no-organization", NoOrganization),
     at("/two-step", SetUpTwoStep),
     shell.addChildren([
-      page("/", Home, () => (modulesOn() ? [queries.overview] : [queries.apps, queries.requests])),
+      page("/", Home, () => (modulesOn() ? [queries.overview, ...checklist()] : [queries.apps, queries.requests])),
       page("/apps", Apps, () => {
         // Without modules, Apps is the home page.
         if (!modulesOn()) throw redirect({ to: "/", replace: true });
@@ -240,6 +247,7 @@ const router = createRouter({
         EditVendor,
         inModule(({ id }) => [queries.vendor(id)], "vendors"),
       ),
+      page("/import", ImportExport, inModule()),
       page("/members", Members, () => [queries.members]),
       page("/activity", Activity),
       page("/account", Account),
