@@ -1,0 +1,6 @@
+{
+  "name": "dock-scheduler",
+  "private": true,
+  "description": "Dock scheduler (fixed copy of nextjs, with no flaws)",
+  "dependencies": { "pg": "8.12.0", "react": "18.3.1" }
+}

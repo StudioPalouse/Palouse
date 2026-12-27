@@ -23,6 +23,8 @@ Each fixture has an `expected-findings.json`, so the pipeline is tested on both 
 | `fixtures/nextjs` | Route handler with no auth check, wildcard CORS, no security headers, vulnerable dependency |
 | `fixtures/python-api` | Unauthenticated FastAPI route, SQL built from strings, committed secret, vulnerable dependency |
 
+Each fixture also has a fixed copy (`react-supabase-fixed` and so on) with every flaw fixed, which the rules have to stay quiet on.
+
 Milestone 1 proves the pipeline with the four scanners and a few starter Opengrep rules. Flaws that need the full rule pack are listed as expected in Milestone 2.
 
 ## Risks to settle early

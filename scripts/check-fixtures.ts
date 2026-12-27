@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { readScan } from "../packages/sarif/src/index.ts";
 
 /** Used by check-fixtures.sh: node check-fixtures.ts <results folder> <app>... */
-type Expected = { findings: string[]; packages: Record<string, string[]>; buildOnly?: string[] };
+// `fixed` marks a fixed copy: code findings must still match exactly, but a package finding only warns.
+type Expected = { findings: string[]; packages: Record<string, string[]>; buildOnly?: string[]; fixed?: boolean };
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 const [results = "", ...apps] = process.argv.slice(2);
 let failed = false;
@@ -26,6 +27,13 @@ for (const app of apps) {
         .sort(),
       [...expected.findings].sort(),
     );
+    if (expected.fixed) {
+      // A package that's fine today can get a new flaw tomorrow, which shouldn't fail CI for a fixed copy.
+      for (const [name, ids] of Object.entries(packages))
+        console.warn(`${app}: warning, ${name} has ${ids.join(", ")}`);
+      console.log(`${app}: no code findings, as expected`);
+      continue;
+    }
     deepStrictEqual(Object.keys(packages).sort(), Object.keys(expected.packages).sort());
     // Everything else has to count as something that may affect the live app.
     const buildOnly = scan.findings

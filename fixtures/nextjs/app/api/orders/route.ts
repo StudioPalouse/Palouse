@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   return Response.json(rows, { headers: { "Access-Control-Allow-Origin": "*" } });
 }
 
-// Safe: the value travels apart from the query.
+// Planted for Milestone 2: no sign-in check. Safe: the value travels apart from the query.
 export async function POST(request: Request) {
   const { dock } = await request.json();
   const { rows } = await pool.query("select * from orders where dock = $1", [dock]);

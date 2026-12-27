@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 trap 'rm -r "$out"' EXIT
-apps=(react-supabase nextjs python-api)
+apps=(react-supabase nextjs python-api react-supabase-fixed nextjs-fixed python-api-fixed)
 
 # The escape test means nothing if it can't see out in the first place, so check that it can.
 if docker run --rm palouse-scanner node /scanner/isolated.ts 2>"$out/open"; then
