@@ -100,19 +100,26 @@ async function inTurn<T>(run: () => Promise<T>): Promise<T | null> {
 
 /** No request is open to the database while a website is being asked. */
 async function iconOf(ctx: Context, domain: string, get: SafeGet | null): Promise<Image | null> {
-  const [saved] = await inTenant(ctx, (tx) =>
-    tx
-      .select()
-      .from(siteIcon)
-      .where(and(eq(siteIcon.organizationId, ctx.organizationId), eq(siteIcon.domain, domain))),
-  );
-  const kept = saved?.image && saved.contentType ? { contentType: saved.contentType, image: saved.image } : null;
-  const age = saved ? Date.now() - saved.fetchedAt.getTime() : Number.POSITIVE_INFINITY;
-  if (!get || age < (kept ? REFRESH_AFTER : RETRY_AFTER)) return kept;
+  const look = async () => {
+    const [saved] = await inTenant(ctx, (tx) =>
+      tx
+        .select()
+        .from(siteIcon)
+        .where(and(eq(siteIcon.organizationId, ctx.organizationId), eq(siteIcon.domain, domain))),
+    );
+    const kept = saved?.image && saved.contentType ? { contentType: saved.contentType, image: saved.image } : null;
+    const age = saved ? Date.now() - saved.fetchedAt.getTime() : Number.POSITIVE_INFINITY;
+    return { kept, fresh: age < (kept ? REFRESH_AFTER : RETRY_AFTER) };
+  };
+  const first = await look();
+  if (!get || first.fresh) return first.kept;
   const key = `${ctx.organizationId} ${domain}`;
   const already = fetching.get(key);
   if (already) return already;
   const job = inTurn(async () => {
+    // Another request may have saved it since we looked.
+    const { kept, fresh } = await look();
+    if (fresh) return kept;
     const got = await fetchIcon(domain, get);
     // If a newer one can't be had, keep the one there is and try again tomorrow.
     const values = got

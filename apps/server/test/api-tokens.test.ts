@@ -1,7 +1,7 @@
 import { schema, withScope } from "@palouse/db";
 import { TOKEN_MAX_DAYS, TOKENS_MAX, type TokenScope } from "@palouse/schemas";
 import { eq } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { TOKEN_ROUTES } from "../src/token-routes.ts";
 import { type Client, db, join, newOrganization, ownerDb, server } from "./helpers.ts";
 
@@ -272,6 +272,9 @@ describe("limits", () => {
   // Last, because these use up what one network and one token may do in a minute.
   it("slows down one token, and one network that keeps sending wrong ones", async () => {
     const { token } = await tokenOf(member);
+    // The count starts over each minute, so stay in this one.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    onTestFinished(() => clock.mockRestore());
     const many = await Promise.all(Array.from({ length: 320 }, () => script(token)("GET", "/teams")));
     expect(many.some((r) => r.status === 429)).toBe(true);
     for (let i = 0; i < 70; i++) await script("palouse_wrong")("GET", "/apps");
