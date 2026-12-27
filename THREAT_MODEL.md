@@ -1,0 +1,64 @@
+# Palouse threat model
+
+Use this file to review changes to Palouse itself. The optional AI review inside Palouse processes customer repositories. Codex reviews pull requests to Palouse. These have separate data flows and permissions.
+
+This model describes the protections changes must preserve. Check the implementation and tests for the affected path. [SPEC.md](SPEC.md) sections 2, 4, 7 and 14 define the intended behavior. [Milestones](docs/milestones.md) track delivery. [Customer policies](apps/web/src/pages/policies.tsx) describe the hosted service.
+
+## What needs protection
+
+- **Customer data** includes private source, excerpts, findings, app and system inventories, people, requests and even the existence of records in search results.
+- **Authority** comes from sessions, invitations, API tokens, GitHub installations, staff access and deployment credentials. A customer admin controls one organization. Staff use a separate support portal.
+- **Decisions and evidence** depend on the right repository revision, accurate scan coverage, current permissions and a verifiable activity history.
+- **Availability** depends on bounded downloads, parsing, background work, scanner resources and paid model calls.
+
+Assume an unauthenticated caller, a member with limited rights, a former owner or a holder of a stolen token can choose request parameters directly. A repository author controls files and text even in a private repository. Treat scanner output, model responses and third-party data as untrusted.
+
+## Where trust changes
+
+### Browser or script to the API
+
+[HTTP handling](apps/server/src/http.ts) and [API entry points](apps/server/src/app.ts) enforce request limits, browser origin checks for changes, authentication and two-step sign-in. Preserve recent confirmation for sensitive operations. Bind invitations, account recovery and organization selection to the verified person. Check suspension, deletion and revocation on subsequent access.
+
+A bearer token replaces the cookie. Its authority is the intersection of its one organization, [allowed routes](apps/server/src/token-routes.ts) and the holder's current rights. Keep issuance read-only by default, store only the token hash and enforce expiry. Even an admin's write token cannot lower risk, approve, waive, publish, manage people or create tokens.
+
+### API and workers to PostgreSQL
+
+Build [context](packages/core/src/context.ts) from checked membership. Enforce access in core. Scope transactions and joins by organization, with [database scope](packages/db/src/index.ts), forced row-level security, tenant-aware references and restricted grants as additional safeguards. Keep pre-membership lookups and worker queue access narrowly scoped. Re-enter the correct tenant for job data.
+
+- Members see findings only for apps they added or own, and only their own app requests. Admins and reviewers have broader access within the organization. Apply those rules to search, counts, links, notifications and exports. Token search must omit app requests.
+- Gate module-specific data even on direct requests. Disabling a module preserves its records. Preserve the base app-to-system links. Ownership applies only to the named system and ends on removal.
+- Keep `palouse_app` separate from migration credentials. The [staff portal](apps/server/src/admin.ts) uses separate accounts, two-step sign-in and `palouse_staff`. Check [column grants](packages/db/drizzle/0014_staff.sql) and later migrations. Staff may see operational status and limited failure details. Keep findings, code, app and repo names out of the portal.
+
+### GitHub to the worker and scanner
+
+Bind [GitHub state](apps/server/src/github-state.ts) to the initiating user and verify installation ownership. Use short-lived, read-only access to selected repositories. Recheck access when work runs. Keep credentials out of archives, redirects to other hosts, scanner processes and logs.
+
+The [worker](apps/server/src/worker.ts) streams the archive. Bound input and expanded sizes, file counts, time and concurrency. [Extraction](scanner/src/extract.ts) must confine ordinary files to the work area. Never install, build, resolve or execute customer code.
+
+| Deployment | Required containment |
+| --- | --- |
+| [Self-hosted](docker-compose.yml) | Networkless, unprivileged scanner with resource limits, read-only root and no Docker socket. Use a fresh job ID, validate the shared result file and clean up on failure too. |
+| [Hosted](apps/server/src/scan-fly.ts) | One disposable machine per scan, authenticated handoff, verified egress policy and [process isolation](docs/scanner-isolation.md). Refuse work if either layer fails. Destroy machines and sweep abandoned jobs. |
+
+Keep networked vulnerability database refresh separate from customer source. Treat scanner releases, rules, dependencies and CI actions as trusted code changes. Review their sources, pins, permissions and access to credentials.
+
+### Scanner to worker, storage and optional AI
+
+1. [Scanner tools](scanner/src/job.ts) must remove detected secrets across results before truncation or export. Validate size, schema and paths in [SARIF processing](packages/sarif). Render excerpts and imported text as bounded text. Never retain full source after the job.
+2. Send source and findings to Anthropic only with admin opt-in and a configured reviewer. Withhold review source if Gitleaks fails. Strip known secrets and setting values inside the scanner. Undetected secrets can still reach the provider.
+3. Give the model no tools or approval authority. [Review validation](packages/review) checks cited locations and evidence. Preserve scanner severity. AI cannot dismiss leaked secrets or vulnerable packages. Keep ruled-out findings traceable.
+4. Bind results to the right app, revision and live job lease. Preserve valid findings on failure. Missing coverage, a failed tool or a failed requested review cannot establish a pass. Never infer a fix from an unread file or a stale worker result.
+
+### Stored records to people and services
+
+Commit governed writes and [audit events](packages/core/src/audit.ts) together. Preserve per-organization ordering, insert-only access and verification of historical entries. Attribute support and token actions. Record people by ID and omit sensitive free text. Check errors, telemetry, exports, email and backups as separate disclosure paths. Keep findings and code out of email. Preserve deletion, retention and backup disclosures.
+
+## As features ship
+
+Apply these requirements when the relevant paths are introduced. See [the port checklist](docs/port-checklist.md) for status.
+
+- Guard outbound URL, icon and webhook requests against internal destinations through DNS resolution and redirects. Validate uploaded media by content. Keep spreadsheet exports inert.
+- Verify external account ownership and webhook authenticity and freshness. Ticket changes must never resolve a finding or approve a release.
+- Keep agent tools within user scope. Reserve approvals, waivers and policy publication for people. Enforce reviewer eligibility, conflicts and commit binding for decisions.
+
+Runtime monitoring of customer apps, penetration testing, discovery of unregistered apps and compromise of the host or database superuser fall outside the v1 guarantees. Review changes to deployment privileges and backup access even within those limits.
