@@ -22,7 +22,7 @@ You need Node 24 or later, pnpm and Docker.
 
 ```bash
 pnpm install
-pnpm db:up       # starts the database
+cp .env.example .env   # settings for development
 pnpm dev         # database, server and web app at http://localhost:3101
 ```
 
@@ -34,6 +34,7 @@ Run these before you open a pull request. CI runs them too.
 pnpm lint
 pnpm typecheck
 pnpm test        # needs the database: pnpm db:up
+pnpm --filter @palouse/web exec playwright install chromium   # once, for the next line
 pnpm e2e         # builds the container and tests it at desktop and phone sizes
 ```
 
