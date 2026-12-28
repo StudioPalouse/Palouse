@@ -3,7 +3,7 @@ import { Alert, Icon, Status } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
-import { api, queries, queryClient } from "../api.ts";
+import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { CLASS_LABEL, formatDay, formatPlainDay, plural, TIER_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { AppFindings, countsText, ReleaseStatus, useScan } from "./findings.tsx";
@@ -29,6 +29,8 @@ export function Apps() {
   const yours = pending.filter((r) =>
     r.status === "asked" ? r.isYours : r.status === "waiting" && org.role !== "member",
   ).length;
+  /** With AI governance on, every request is on the Requests page instead. */
+  const elsewhere = modulesOn("ai");
   const shown = apps
     .filter((a) => (a.status === "retired") === (filter === "retired"))
     .filter((a) =>
@@ -66,12 +68,18 @@ export function Apps() {
           <p className="flex-[1_1_200px]">
             {plural(yours, "request")} for a new app {yours === 1 ? "needs" : "need"} an answer from you.
           </p>
-          <button type="button" className="btn" onClick={() => setFilter("requests")}>
-            See requests
-          </button>
+          {elsewhere ? (
+            <Link to="/requests" className="btn">
+              See requests
+            </Link>
+          ) : (
+            <button type="button" className="btn" onClick={() => setFilter("requests")}>
+              See requests
+            </button>
+          )}
         </section>
       )}
-      {apps.length === 0 && requests.length === 0 ? (
+      {apps.length === 0 && (elsewhere || requests.length === 0) ? (
         <section className="card flex flex-col items-start gap-3 p-6">
           <h2>Add your first app</h2>
           <p className="max-w-[60ch]">
@@ -85,11 +93,13 @@ export function Apps() {
         <>
           <div className="flex flex-wrap items-center gap-2">
             <fieldset className="choices" aria-label="Show">
-              {(Object.keys(FILTERS) as (keyof typeof FILTERS)[]).map((key) => (
-                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                  {FILTERS[key]}
-                </button>
-              ))}
+              {(Object.keys(FILTERS) as (keyof typeof FILTERS)[])
+                .filter((key) => key !== "requests" || !elsewhere)
+                .map((key) => (
+                  <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                    {FILTERS[key]}
+                  </button>
+                ))}
             </fieldset>
             <input
               type="search"
@@ -209,7 +219,7 @@ export function AppDetail() {
   });
   return (
     <>
-      <PageHeader back={<Back to="/">Apps</Back>} title={app.name} sub={app.description || "No description yet."}>
+      <PageHeader back={<Back to="/apps">Apps</Back>} title={app.name} sub={app.description || "No description yet."}>
         {app.canEdit && (
           <>
             <button type="button" className="btn" disabled={retire.isPending} onClick={() => retire.mutate()}>

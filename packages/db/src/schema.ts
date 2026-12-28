@@ -1,18 +1,42 @@
 import {
+  AGENT_ACCESS,
+  AI_EVENT_TYPES,
+  AI_REQUEST_KINDS,
+  AI_REQUEST_STATUSES,
+  AI_STEP_STATUSES,
   type AppSystemInput,
+  ARTIFACT_STATUSES,
+  ARTIFACT_TYPES,
+  CAPABILITY_RULINGS,
+  CRITICALITIES,
   type Detected,
   type FindingReview,
+  INCIDENT_IMPACTS,
+  INCIDENT_STATUSES,
+  LIFECYCLES,
+  type Module,
+  OWNER_KINDS,
   type Package,
+  REVIEW_STATUSES,
+  RISK_LEVELS,
+  ROLLOUT_STATUSES,
   SCAN_STEPS,
   type ScanCounts,
   type ScanReview,
+  STAGE_RULES,
+  SUPPORT_KINDS,
+  SYSTEM_KINDS,
+  SYSTEM_STATUSES,
   TOKEN_SCOPES,
+  TRAINING_ANSWERS,
+  USE_CASE_STATUSES,
 } from "@palouse/schemas";
 import { sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   bigint,
   boolean,
+  customType,
   date,
   foreignKey,
   index,
@@ -32,6 +56,7 @@ const id = () => uuid("id").primaryKey().defaultRandom();
 const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
 const createdAt = () => at("created_at").notNull().defaultNow();
 const updatedAt = () => at("updated_at").notNull().defaultNow();
+const bytes = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 
 // Sign-in tables, owned by Better Auth. Not tied to one organization.
 export const user = pgTable("user", {
@@ -111,6 +136,181 @@ export const verification = pgTable(
   (t) => [index().on(t.identifier)],
 );
 
+// How agents sign in, owned by Better Auth too. The names follow its own list of tables. Which organization an agent
+// reaches isn't here: that's agent_connection, which is ours.
+const userRef = () => text("user_id").references(() => user.id, { onDelete: "cascade" });
+const clientRef = () =>
+  text("client_id")
+    .notNull()
+    .references((): AnyPgColumn => oauthClient.clientId, { onDelete: "cascade" });
+const sessionRef = () => text("session_id").references(() => session.id, { onDelete: "set null" });
+
+/** Signs the tokens agents get. Better Auth encrypts the private half with BETTER_AUTH_SECRET. */
+export const jwks = pgTable("jwks", {
+  id: text("id").primaryKey(),
+  publicKey: text("public_key").notNull(),
+  privateKey: text("private_key").notNull(),
+  alg: text("alg"),
+  crv: text("crv"),
+  createdAt: at("created_at").notNull(),
+  expiresAt: at("expires_at"),
+});
+
+/** Agents that asked to connect. Anyone can add one, so what it says about itself is only a claim. */
+export const oauthClient = pgTable(
+  "oauth_client",
+  {
+    id: text("id").primaryKey(),
+    clientId: text("client_id").notNull().unique(),
+    clientSecret: text("client_secret"),
+    clientDiscoveryId: text("client_discovery_id"),
+    disabled: boolean("disabled").default(false),
+    skipConsent: boolean("skip_consent"),
+    enableEndSession: boolean("enable_end_session"),
+    subjectType: text("subject_type"),
+    scopes: text("scopes").array(),
+    clientCredentialsScopes: text("client_credentials_scopes").array().default(sql`'{}'::text[]`),
+    userId: userRef(),
+    name: text("name"),
+    uri: text("uri"),
+    icon: text("icon"),
+    contacts: text("contacts").array(),
+    tos: text("tos"),
+    policy: text("policy"),
+    softwareId: text("software_id"),
+    softwareVersion: text("software_version"),
+    softwareStatement: text("software_statement"),
+    redirectUris: text("redirect_uris").array().notNull(),
+    postLogoutRedirectUris: text("post_logout_redirect_uris").array(),
+    backchannelLogoutUri: text("backchannel_logout_uri"),
+    backchannelLogoutSessionRequired: boolean("backchannel_logout_session_required"),
+    tokenEndpointAuthMethod: text("token_endpoint_auth_method"),
+    applicationType: text("application_type"),
+    jwks: text("jwks"),
+    jwksUri: text("jwks_uri"),
+    grantTypes: text("grant_types").array(),
+    responseTypes: text("response_types").array(),
+    requirePKCE: boolean("require_pkce"),
+    dpopBoundAccessTokens: boolean("dpop_bound_access_tokens").default(false),
+    referenceId: text("reference_id"),
+    metadata: jsonb("metadata"),
+    createdAt: at("created_at"),
+    updatedAt: at("updated_at"),
+  },
+  (t) => [index().on(t.userId)],
+);
+
+/** What a token can be for. There is one: /mcp. */
+export const oauthResource = pgTable("oauth_resource", {
+  id: text("id").primaryKey(),
+  identifier: text("identifier").notNull().unique(),
+  name: text("name").notNull(),
+  accessTokenTtl: integer("access_token_ttl"),
+  refreshTokenTtl: integer("refresh_token_ttl"),
+  signingAlgorithm: text("signing_algorithm"),
+  signingKeyId: text("signing_key_id"),
+  allowedScopes: text("allowed_scopes").array(),
+  customClaims: jsonb("custom_claims"),
+  dpopBoundAccessTokensRequired: boolean("dpop_bound_access_tokens_required").default(false),
+  disabled: boolean("disabled").default(false),
+  policyVersion: integer("policy_version").default(1),
+  metadata: jsonb("metadata"),
+  createdAt: at("created_at"),
+  updatedAt: at("updated_at"),
+});
+
+export const oauthClientResource = pgTable(
+  "oauth_client_resource",
+  {
+    id: text("id").primaryKey(),
+    clientId: clientRef(),
+    resourceId: text("resource_id")
+      .notNull()
+      .references(() => oauthResource.identifier, { onDelete: "cascade" }),
+    metadata: jsonb("metadata"),
+    createdAt: at("created_at"),
+  },
+  (t) => [index().on(t.clientId), index().on(t.resourceId)],
+);
+
+export const oauthRefreshToken = pgTable(
+  "oauth_refresh_token",
+  {
+    id: text("id").primaryKey(),
+    token: text("token").notNull().unique(),
+    clientId: clientRef(),
+    sessionId: sessionRef(),
+    userId: userRef().notNull(),
+    /** Names the agent_connection it belongs to. See packages/core/src/agent-connections.ts. */
+    referenceId: text("reference_id"),
+    authorizationCodeId: text("authorization_code_id"),
+    resources: text("resources").array(),
+    requestedUserInfoClaims: text("requested_user_info_claims").array(),
+    scopes: text("scopes").array().notNull(),
+    expiresAt: at("expires_at"),
+    revoked: at("revoked"),
+    rotatedAt: at("rotated_at"),
+    rotationReplayResponse: text("rotation_replay_response"),
+    rotationReplayExpiresAt: at("rotation_replay_expires_at"),
+    authTime: at("auth_time"),
+    confirmation: jsonb("confirmation"),
+    createdAt: at("created_at"),
+  },
+  (t) => [index().on(t.clientId), index().on(t.sessionId), index().on(t.userId), index().on(t.authorizationCodeId)],
+);
+
+/** Stays empty in practice: tokens for /mcp are signed, not stored. */
+export const oauthAccessToken = pgTable(
+  "oauth_access_token",
+  {
+    id: text("id").primaryKey(),
+    token: text("token").unique(),
+    clientId: clientRef(),
+    sessionId: sessionRef(),
+    userId: userRef(),
+    referenceId: text("reference_id"),
+    authorizationCodeId: text("authorization_code_id"),
+    resources: text("resources").array(),
+    requestedUserInfoClaims: text("requested_user_info_claims").array(),
+    refreshId: text("refresh_id").references(() => oauthRefreshToken.id, { onDelete: "cascade" }),
+    scopes: text("scopes").array().notNull(),
+    expiresAt: at("expires_at"),
+    revoked: at("revoked"),
+    confirmation: jsonb("confirmation"),
+    createdAt: at("created_at"),
+  },
+  (t) => [
+    index().on(t.clientId),
+    index().on(t.sessionId),
+    index().on(t.userId),
+    index().on(t.authorizationCodeId),
+    index().on(t.refreshId),
+  ],
+);
+
+/** What a person allowed an agent to do, for one connection. */
+export const oauthConsent = pgTable(
+  "oauth_consent",
+  {
+    id: text("id").primaryKey(),
+    clientId: clientRef(),
+    userId: userRef(),
+    referenceId: text("reference_id"),
+    resources: text("resources").array(),
+    requestedUserInfoClaims: text("requested_user_info_claims").array(),
+    scopes: text("scopes").array().notNull(),
+    createdAt: at("created_at"),
+    updatedAt: at("updated_at"),
+  },
+  (t) => [index().on(t.clientId), index().on(t.userId)],
+);
+
+/** Proofs of identity that agents already used, kept until they expire so none works twice. */
+export const oauthClientAssertion = pgTable("oauth_client_assertion", {
+  id: text("id").primaryKey(),
+  expiresAt: at("expires_at").notNull(),
+});
+
 /** How many times something was tried lately, such as signing in as one person. The key is a hash. */
 export const attempt = pgTable("attempt", {
   key: text("key").primaryKey(),
@@ -167,6 +367,17 @@ const org = () =>
     .notNull()
     .references((): AnyPgColumn => organization.id, { onDelete: "cascade" });
 
+/**
+ * Kept apart from the organization, because staff can read every column there. No row means that nothing was chosen.
+ */
+export const organizationSettings = pgTable("organization_settings", {
+  organizationId: org().primaryKey(),
+  /** The modules an admin chose. */
+  modules: text("modules").array().$type<Module[]>().notNull().default(sql`'{}'::text[]`),
+  /** When an admin put the getting-started checklist away, for all of them. */
+  checklistDismissedAt: at("checklist_dismissed_at"),
+});
+
 export const member = pgTable(
   "member",
   {
@@ -205,6 +416,34 @@ export const apiToken = pgTable(
   ],
 );
 
+/**
+ * An agent that one member connected to one organization by signing in. Every call looks it up, so deleting it stops
+ * the agent at once. It goes when the membership does.
+ */
+export const agentConnection = pgTable(
+  "agent_connection",
+  {
+    id: id(),
+    organizationId: org(),
+    userId: text("user_id").notNull(),
+    clientId: text("client_id").notNull(),
+    /** What the agent calls itself. */
+    name: text("name").notNull(),
+    /** The website that vouches for the name, when there is one. */
+    website: text("website"),
+    access: text("access", { enum: AGENT_ACCESS }).notNull(),
+    connectedAt: at("connected_at").notNull().defaultNow(),
+    lastUsedAt: at("last_used_at"),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.userId, t.clientId),
+    foreignKey({
+      columns: [t.organizationId, t.userId],
+      foreignColumns: [member.organizationId, member.userId],
+    }).onDelete("cascade"),
+  ],
+);
+
 export const invitation = pgTable(
   "invitation",
   {
@@ -231,6 +470,7 @@ export const team = pgTable(
     id: id(),
     organizationId: org(),
     name: text("name").notNull(),
+    description: text("description").notNull().default(""),
     externalRefs: jsonb("external_refs").$type<Record<string, string>>().notNull().default({}),
     createdAt: createdAt(),
   },
@@ -244,11 +484,19 @@ export const person = pgTable(
     organizationId: org(),
     name: text("name").notNull(),
     email: text("email"),
+    /** Their job title. */
+    title: text("title"),
+    teamId: uuid("team_id"),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     externalRefs: jsonb("external_refs").$type<Record<string, string>>().notNull().default({}),
     createdAt: createdAt(),
   },
-  (t) => [unique().on(t.organizationId, t.id), unique().on(t.organizationId, t.email)],
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    unique().on(t.organizationId, t.email),
+    index().on(t.organizationId, t.teamId),
+    foreignKey({ columns: [t.organizationId, t.teamId], foreignColumns: [team.organizationId, team.id] }),
+  ],
 );
 
 export const app = pgTable(
@@ -284,9 +532,30 @@ export const app = pgTable(
 );
 
 /**
- * A system that apps connect to, such as NetSuite. Palouse keeps only its name:
- * vendor, contract and support details stay in the customer's own system list.
+ * A system that apps connect to, such as NetSuite. A scan or an app form adds one with only a name. The rest is for
+ * the Systems module, and stays as it was when the module is turned off.
  */
+/** A company behind systems and services, and who to call there. */
+export const vendor = pgTable(
+  "vendor",
+  {
+    id: id(),
+    organizationId: org(),
+    name: text("name").notNull(),
+    /** From vendorKey, so "Microsoft" and "Microsoft Corporation" are one vendor. */
+    nameKey: text("name_key").notNull(),
+    website: text("website"),
+    statusPageUrl: text("status_page_url"),
+    securityUrl: text("security_url"),
+    contactName: text("contact_name"),
+    contactEmail: text("contact_email"),
+    contactPhone: text("contact_phone"),
+    notes: text("notes").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.organizationId, t.id), unique().on(t.organizationId, t.nameKey)],
+);
+
 export const system = pgTable(
   "system",
   {
@@ -295,10 +564,100 @@ export const system = pgTable(
     name: text("name").notNull(),
     /** The name without case, spaces or punctuation, so "Net Suite" and "NetSuite" are one system. */
     nameKey: text("name_key").notNull(),
+    kind: text("kind", { enum: SYSTEM_KINDS }).notNull().default("system"),
+    description: text("description").notNull().default(""),
+    category: text("category"),
+    vendorId: uuid("vendor_id"),
+    /** A copy of the vendor's name, for lists and search. Whatever renames the vendor changes it here too. */
+    vendorName: text("vendor_name"),
+    url: text("url"),
+    statusPageUrl: text("status_page_url"),
+    lifecycle: text("lifecycle", { enum: LIFECYCLES }).notNull().default("active"),
+    criticality: text("criticality", { enum: CRITICALITIES }).notNull().default("medium"),
+    isPlatform: boolean("is_platform").notNull().default(false),
+    supportKind: text("support_kind", { enum: SUPPORT_KINDS }),
+    supportContact: text("support_contact"),
+    supportTeamId: uuid("support_team_id"),
     externalRefs: jsonb("external_refs").$type<Record<string, string>>().notNull().default({}),
     createdAt: createdAt(),
   },
-  (t) => [unique().on(t.organizationId, t.id), unique().on(t.organizationId, t.nameKey)],
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    unique().on(t.organizationId, t.nameKey),
+    index().on(t.organizationId, t.vendorId),
+    foreignKey({ columns: [t.organizationId, t.supportTeamId], foreignColumns: [team.organizationId, team.id] }),
+    foreignKey({ columns: [t.organizationId, t.vendorId], foreignColumns: [vendor.organizationId, vendor.id] }),
+  ],
+);
+
+/** Who looks after a system. Someone here who can sign in may change it, so this is a permission too. */
+export const systemOwner = pgTable(
+  "system_owner",
+  {
+    id: id(),
+    organizationId: org(),
+    systemId: uuid("system_id").notNull(),
+    personId: uuid("person_id").notNull(),
+    kind: text("kind", { enum: OWNER_KINDS }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.systemId, t.personId, t.kind),
+    index().on(t.organizationId, t.personId),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+    foreignKey({ columns: [t.organizationId, t.personId], foreignColumns: [person.organizationId, person.id] }),
+  ],
+);
+
+/** What owners tell everyone about a system. The newest one says how it is now. */
+export const systemUpdate = pgTable(
+  "system_update",
+  {
+    id: id(),
+    organizationId: org(),
+    systemId: uuid("system_id").notNull(),
+    status: text("status", { enum: SYSTEM_STATUSES }).notNull(),
+    message: text("message").notNull(),
+    userId: text("user_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index().on(t.organizationId, t.systemId, t.createdAt),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
+/** A logo that someone uploaded. Without one, the system has the icon of its website. */
+export const systemLogo = pgTable(
+  "system_logo",
+  {
+    organizationId: org(),
+    systemId: uuid("system_id").notNull(),
+    contentType: text("content_type").notNull(),
+    image: bytes("image").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.systemId] }),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
+/**
+ * Icons fetched from websites. Each organization has its own copy, so none can tell what another one looked up.
+ * Without an image, the last try found nothing.
+ */
+export const siteIcon = pgTable(
+  "site_icon",
+  {
+    organizationId: org(),
+    domain: text("domain").notNull(),
+    contentType: text("content_type"),
+    image: bytes("image"),
+    sourceUrl: text("source_url"),
+    fetchedAt: at("fetched_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.domain] })],
 );
 
 export const appSystem = pgTable(
@@ -322,6 +681,372 @@ export const appSystem = pgTable(
   ],
 );
 
+const reviewColumns = () => ({
+  /** A declined one is only there for whoever sent it in. */
+  reviewStatus: text("review_status", { enum: REVIEW_STATUSES }).notNull(),
+  submittedBy: text("submitted_by").notNull(),
+  /** Why it was declined. */
+  reviewNote: text("review_note"),
+  /** Goes up with every change, so nobody approves something they haven't read. */
+  version: integer("version").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** What the business uses its systems for. */
+export const useCase = pgTable(
+  "use_case",
+  {
+    id: id(),
+    organizationId: org(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    businessValue: text("business_value").notNull().default(""),
+    status: text("status", { enum: USE_CASE_STATUSES }).notNull().default("active"),
+    teamId: uuid("team_id"),
+    ...reviewColumns(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    index().on(t.organizationId, t.reviewStatus),
+    foreignKey({ columns: [t.organizationId, t.teamId], foreignColumns: [team.organizationId, team.id] }),
+  ],
+);
+
+export const useCaseSystem = pgTable(
+  "use_case_system",
+  { organizationId: org(), useCaseId: uuid("use_case_id").notNull(), systemId: uuid("system_id").notNull() },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.useCaseId, t.systemId] }),
+    index().on(t.organizationId, t.systemId),
+    foreignKey({
+      columns: [t.organizationId, t.useCaseId],
+      foreignColumns: [useCase.organizationId, useCase.id],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
+/** A flow, form, bot or report that someone built on a system. */
+export const artifact = pgTable(
+  "artifact",
+  {
+    id: id(),
+    organizationId: org(),
+    systemId: uuid("system_id").notNull(),
+    name: text("name").notNull(),
+    type: text("type", { enum: ARTIFACT_TYPES }).notNull().default("other"),
+    description: text("description").notNull().default(""),
+    url: text("url"),
+    externalId: text("external_id"),
+    environment: text("environment"),
+    status: text("status", { enum: ARTIFACT_STATUSES }).notNull().default("active"),
+    ownerId: uuid("owner_id"),
+    /** The app it was registered as. */
+    appId: uuid("app_id"),
+    ...reviewColumns(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    unique().on(t.organizationId, t.appId),
+    index().on(t.organizationId, t.systemId),
+    index().on(t.organizationId, t.reviewStatus),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+    foreignKey({ columns: [t.organizationId, t.ownerId], foreignColumns: [person.organizationId, person.id] }),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }),
+  ],
+);
+
+export const useCaseArtifact = pgTable(
+  "use_case_artifact",
+  { organizationId: org(), useCaseId: uuid("use_case_id").notNull(), artifactId: uuid("artifact_id").notNull() },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.useCaseId, t.artifactId] }),
+    index().on(t.organizationId, t.artifactId),
+    foreignKey({
+      columns: [t.organizationId, t.useCaseId],
+      foreignColumns: [useCase.organizationId, useCase.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.artifactId],
+      foreignColumns: [artifact.organizationId, artifact.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** A security problem at a vendor. */
+export const incident = pgTable(
+  "incident",
+  {
+    id: id(),
+    organizationId: org(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    severity: text("severity", { enum: CRITICALITIES }).notNull().default("medium"),
+    status: text("status", { enum: INCIDENT_STATUSES }).notNull().default("investigating"),
+    occurredOn: date("occurred_on"),
+    vendorId: uuid("vendor_id"),
+    sourceUrl: text("source_url"),
+    references: text("references"),
+    resolvedAt: at("resolved_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    index().on(t.organizationId, t.vendorId),
+    foreignKey({ columns: [t.organizationId, t.vendorId], foreignColumns: [vendor.organizationId, vendor.id] }),
+  ],
+);
+
+/** One round of the decision on an AI tool. The stages take turns, by position. */
+export const aiCouncilStage = pgTable(
+  "ai_council_stage",
+  {
+    id: id(),
+    organizationId: org(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    position: integer("position").notNull(),
+    rule: text("rule", { enum: STAGE_RULES }).notNull().default("any"),
+    /** Requests with less risk than this skip it. */
+    lowestRisk: text("lowest_risk", { enum: RISK_LEVELS }).notNull().default("low"),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.organizationId, t.id)],
+);
+
+/** Who decides in a stage. It goes when the membership does. */
+export const aiCouncilMember = pgTable(
+  "ai_council_member",
+  { organizationId: org(), stageId: uuid("stage_id").notNull(), userId: text("user_id").notNull() },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.stageId, t.userId] }),
+    index().on(t.userId),
+    foreignKey({
+      columns: [t.organizationId, t.stageId],
+      foreignColumns: [aiCouncilStage.organizationId, aiCouncilStage.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.userId],
+      foreignColumns: [member.organizationId, member.userId],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** Someone asking to use an AI tool. Everyone in the organization can read these. */
+export const aiRequest = pgTable(
+  "ai_request",
+  {
+    id: id(),
+    organizationId: org(),
+    title: text("title").notNull(),
+    vendor: text("vendor"),
+    url: text("url"),
+    kind: text("kind", { enum: AI_REQUEST_KINDS }).notNull().default("new_tool"),
+    systemId: uuid("system_id"),
+    teamId: uuid("team_id"),
+    requestedBy: text("requested_by").notNull(),
+    capability: text("capability").notNull(),
+    businessCase: text("business_case").notNull(),
+    dataDescription: text("data_description").notNull().default(""),
+    expectedUsers: integer("expected_users"),
+    estimatedCost: text("estimated_cost"),
+    personalData: boolean("personal_data").notNull().default(false),
+    confidentialData: boolean("confidential_data").notNull().default(false),
+    writeAccess: boolean("write_access").notNull().default(false),
+    autonomous: boolean("autonomous").notNull().default(false),
+    customerFacing: boolean("customer_facing").notNull().default(false),
+    peopleDecisions: boolean("people_decisions").notNull().default(false),
+    trainsOnData: text("trains_on_data", { enum: TRAINING_ANSWERS }).notNull().default("unknown"),
+    riskLevel: text("risk_level", { enum: RISK_LEVELS }).notNull(),
+    status: text("status", { enum: AI_REQUEST_STATUSES }).notNull().default("in_review"),
+    /** From every approval together, once it's approved. */
+    conditions: text("conditions").notNull().default(""),
+    resultSystemId: uuid("result_system_id"),
+    decidedAt: at("decided_at"),
+    /** Goes up with every change, so nobody decides on something they haven't read. */
+    version: integer("version").notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    index().on(t.organizationId, t.status),
+    index().on(t.organizationId, t.systemId),
+    index().on(t.organizationId, t.resultSystemId),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+    foreignKey({ columns: [t.organizationId, t.teamId], foreignColumns: [team.organizationId, team.id] }),
+    foreignKey({ columns: [t.organizationId, t.resultSystemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
+/** A stage as it was when the request was sent, so a later change to the council doesn't alter it. */
+export const aiRequestStep = pgTable(
+  "ai_request_step",
+  {
+    id: id(),
+    organizationId: org(),
+    requestId: uuid("request_id").notNull(),
+    /** Empty for an admin's approval, and once the stage is deleted. Admins decide then. */
+    stageId: uuid("stage_id"),
+    position: integer("position").notNull(),
+    name: text("name").notNull(),
+    rule: text("rule", { enum: STAGE_RULES }).notNull(),
+    status: text("status", { enum: AI_STEP_STATUSES }).notNull().default("waiting"),
+    startedAt: at("started_at"),
+    finishedAt: at("finished_at"),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    unique().on(t.organizationId, t.requestId, t.position),
+    index().on(t.organizationId, t.stageId),
+    foreignKey({
+      columns: [t.organizationId, t.requestId],
+      foreignColumns: [aiRequest.organizationId, aiRequest.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.stageId],
+      foreignColumns: [aiCouncilStage.organizationId, aiCouncilStage.id],
+    }),
+  ],
+);
+
+/** What happened to a request, in order. Rows are only ever added. */
+export const aiRequestEvent = pgTable(
+  "ai_request_event",
+  {
+    id: id(),
+    organizationId: org(),
+    requestId: uuid("request_id").notNull(),
+    number: integer("number").notNull(),
+    /** Emptied by the database when the stages are planned again. The migration says how. */
+    stepId: uuid("step_id"),
+    /** What the stage was called then. */
+    stage: text("stage"),
+    type: text("type", { enum: AI_EVENT_TYPES }).notNull(),
+    userId: text("user_id").notNull(),
+    comment: text("comment").notNull().default(""),
+    conditions: text("conditions").notNull().default(""),
+    /** They decided on their own request. */
+    own: boolean("own").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.requestId, t.number),
+    index().on(t.organizationId, t.stepId),
+    foreignKey({
+      columns: [t.organizationId, t.requestId],
+      foreignColumns: [aiRequest.organizationId, aiRequest.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.stepId],
+      foreignColumns: [aiRequestStep.organizationId, aiRequestStep.id],
+    }).onDelete("set null"),
+  ],
+);
+
+/** Having one is what makes a system an AI tool. */
+export const aiProfile = pgTable(
+  "ai_profile",
+  {
+    organizationId: org(),
+    systemId: uuid("system_id").notNull(),
+    riskLevel: text("risk_level", { enum: RISK_LEVELS }).notNull().default("medium"),
+    approvedAt: at("approved_at"),
+    reviewDue: date("review_due"),
+    expectedUsers: integer("expected_users"),
+    conditions: text("conditions").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.systemId] }),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
+/** Something an AI tool may or may not be used for. */
+export const aiCapability = pgTable(
+  "ai_capability",
+  {
+    id: id(),
+    organizationId: org(),
+    systemId: uuid("system_id").notNull(),
+    name: text("name").notNull(),
+    ruling: text("ruling", { enum: CAPABILITY_RULINGS }).notNull().default("approved"),
+    notes: text("notes").notNull().default(""),
+    /** The request that it was approved in. */
+    requestId: uuid("request_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index().on(t.organizationId, t.systemId),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+    foreignKey({ columns: [t.organizationId, t.requestId], foreignColumns: [aiRequest.organizationId, aiRequest.id] }),
+  ],
+);
+
+/** How many people used an AI tool, as counted on one day. */
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    id: id(),
+    organizationId: org(),
+    systemId: uuid("system_id").notNull(),
+    day: date("day").notNull(),
+    activeUsers: integer("active_users").notNull(),
+    licensedSeats: integer("licensed_seats"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.systemId, t.day),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
+/** How far a team is with an AI tool. No row means that it hasn't started. */
+export const aiRollout = pgTable(
+  "ai_rollout",
+  {
+    organizationId: org(),
+    systemId: uuid("system_id").notNull(),
+    teamId: uuid("team_id").notNull(),
+    status: text("status", { enum: ROLLOUT_STATUSES }).notNull(),
+    adoptedAt: at("adopted_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.systemId, t.teamId] }),
+    index().on(t.organizationId, t.teamId),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+    foreignKey({ columns: [t.organizationId, t.teamId], foreignColumns: [team.organizationId, team.id] }),
+  ],
+);
+
+/** What an incident means for one system. */
+export const incidentImpact = pgTable(
+  "incident_impact",
+  {
+    id: id(),
+    organizationId: org(),
+    incidentId: uuid("incident_id").notNull(),
+    systemId: uuid("system_id").notNull(),
+    impact: text("impact", { enum: INCIDENT_IMPACTS }).notNull().default("unknown"),
+    vendorResponse: text("vendor_response").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.incidentId, t.systemId),
+    index().on(t.organizationId, t.systemId),
+    foreignKey({
+      columns: [t.organizationId, t.incidentId],
+      foreignColumns: [incident.organizationId, incident.id],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
 /** A GitHub account that Palouse is installed on. Tokens are made when needed and never stored. */
 export const sourceConnection = pgTable(
   "source_connection",
@@ -335,6 +1060,21 @@ export const sourceConnection = pgTable(
     createdAt: createdAt(),
   },
   (t) => [unique().on(t.organizationId, t.provider, t.installationId)],
+);
+
+/** Where people sign in at the customer's company. Only which tenant it is: Palouse's own secret opens it. */
+export const identityConnection = pgTable(
+  "identity_connection",
+  {
+    id: id(),
+    organizationId: org(),
+    provider: text("provider", { enum: ["entra"] }).notNull(),
+    tenantId: text("tenant_id").notNull(),
+    connectedBy: text("connected_by").references(() => user.id, { onDelete: "set null" }),
+    lastCheckedAt: at("last_checked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.organizationId, t.provider)],
 );
 
 const repoColumns = () => ({
@@ -584,11 +1324,22 @@ export const notification = pgTable(
         "request_asked",
         "request_accepted",
         "request_declined",
+        "submission_received",
+        "submission_approved",
+        "submission_declined",
+        "ai_request_received",
+        "ai_request_comment",
+        "ai_request_changes",
+        "ai_request_approved",
+        "ai_request_rejected",
       ],
     }).notNull(),
     appId: uuid("app_id"),
     scanId: uuid("scan_id"),
     requestId: uuid("request_id"),
+    useCaseId: uuid("use_case_id"),
+    artifactId: uuid("artifact_id"),
+    aiRequestId: uuid("ai_request_id"),
     /** Who joined or asked to, or the new role. */
     detail: text("detail"),
     readAt: at("read_at"),
@@ -605,6 +1356,18 @@ export const notification = pgTable(
     foreignKey({
       columns: [t.organizationId, t.requestId],
       foreignColumns: [appRequest.organizationId, appRequest.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.useCaseId],
+      foreignColumns: [useCase.organizationId, useCase.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.artifactId],
+      foreignColumns: [artifact.organizationId, artifact.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.aiRequestId],
+      foreignColumns: [aiRequest.organizationId, aiRequest.id],
     }).onDelete("cascade"),
   ],
 );

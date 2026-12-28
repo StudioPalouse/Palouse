@@ -1,43 +1,101 @@
 import type {
+  AgentAsking,
+  AiDetails,
+  AiProfileInput,
+  AiRequest,
+  AiRequestDetail,
+  AiTools,
+  AiUsageInput,
+  AnswerAgentInput,
   AnswerRequestInput,
   ApiToken,
   App,
   AppRequest,
   AppRequestDetail,
   AppRequestInput,
+  Artifact,
   AuditCheck,
   AuditEvent,
+  ConnectedAgent,
   Connections,
+  CouncilStage,
+  CreateAiRequestInput,
   CreateAppInput,
+  CreateArtifactInput,
+  CreateCapabilityInput,
+  CreateIncidentInput,
+  CreatePersonInput,
+  CreateStageInput,
+  CreateSystemInput,
+  CreateTeamInput,
   CreateTokenInput,
+  CreateUseCaseInput,
+  CreateVendorInput,
+  Dataset,
+  DecideAiRequestInput,
   DecideRequestInput,
   Finding,
   FindingDetail,
   FindingState,
   FixPrompt,
+  FoundApp,
+  GettingStarted,
+  ImportInput,
+  ImportResult,
+  Incident,
+  IncidentImpactInput,
+  IncidentPage,
   Inspection,
   InspectRepoInput,
+  Integrations,
   Invitation,
   Me,
   Member,
+  Module,
   NewApiToken,
+  NewSystems,
   Notifications,
   OnboardingInput,
+  Overview,
   Person,
+  PersonDetail,
+  PersonRef,
   Repository,
+  ReviewInput,
   Role,
+  RolloutStatus,
   Scan,
   ScanSummary,
+  SearchHit,
   SignUpPreview,
   Standard,
   StandardInput,
+  StarterCatalog,
   System,
+  SystemOwnerInput,
+  SystemPage,
+  SystemUpdate,
+  SystemUpdateInput,
   Team,
+  TeamDetail,
+  UpdateAiRequestInput,
   UpdateAppInput,
+  UpdateArtifactInput,
+  UpdateCapabilityInput,
+  UpdateIncidentInput,
   UpdateOrganizationInput,
+  UpdatePersonInput,
   UpdateRequestInput,
+  UpdateStageInput,
   UpdateSystemInput,
+  UpdateTeamInput,
+  UpdateUseCaseInput,
+  UpdateVendorInput,
+  UseCase,
+  Vendor,
+  VendorPage,
 } from "@palouse/schemas";
+import { moduleOn } from "@palouse/schemas";
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 
 export class ApiError extends Error {
@@ -111,6 +169,24 @@ export async function call<T>(method: string, path: string, json?: unknown): Pro
   return data as T;
 }
 
+/** Saves a file with the name the server gave it. A link can't do this, because it can't name the organization. */
+export async function download(path: string) {
+  const org = currentOrg.get();
+  const res = await fetch(`/api${path}`, { headers: org ? { "palouse-organization": org } : {} }).catch(() => {
+    throw new ApiError(0, "Can't reach Palouse. Check your connection and try again.");
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.error ?? "Something went wrong. Try again.");
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await res.blob());
+  link.download = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "palouse.csv";
+  link.click();
+  // After the browser has had time to start saving it.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: { staleTime: 15_000, retry: (n, error) => n < 2 && !(error instanceof ApiError && error.status >= 400) },
@@ -126,9 +202,32 @@ export const queries = {
   request: (id: string) => get<AppRequestDetail>(["requests", id], `/v1/requests/${encodeURIComponent(id)}`),
   people: get<Person[]>(["people"], "/v1/people"),
   teams: get<Team[]>(["teams"], "/v1/teams"),
+  person: (id: string) => get<PersonDetail>(["people", id], `/v1/people/${encodeURIComponent(id)}`),
+  team: (id: string) => get<TeamDetail>(["teams", id], `/v1/teams/${encodeURIComponent(id)}`),
+  gettingStarted: get<GettingStarted>(["getting-started"], "/v1/getting-started"),
+  integrations: get<Integrations>(["integrations"], "/v1/integrations"),
+  overview: get<Overview>(["overview"], "/v1/overview"),
+  search: (q: string) => get<SearchHit[]>(["search", q], `/v1/search?q=${encodeURIComponent(q)}`),
   signUp: get<{ open: boolean }>(["sign-up"], "/v1/sign-up"),
   standards: get<Standard[]>(["standards"], "/v1/standards"),
   systems: get<System[]>(["systems"], "/v1/systems"),
+  system: (id: string) => get<SystemPage>(["systems", id], `/v1/systems/${encodeURIComponent(id)}`),
+  systemUpdates: (id: string) =>
+    get<SystemUpdate[]>(["systems", id, "updates"], `/v1/systems/${encodeURIComponent(id)}/updates?limit=100`),
+  starterCatalog: get<StarterCatalog>(["starter-catalog"], "/v1/starter-catalog"),
+  vendors: get<Vendor[]>(["vendors"], "/v1/vendors"),
+  vendor: (id: string) => get<VendorPage>(["vendors", id], `/v1/vendors/${encodeURIComponent(id)}`),
+  useCases: get<UseCase[]>(["use-cases"], "/v1/use-cases"),
+  useCase: (id: string) => get<UseCase>(["use-cases", id], `/v1/use-cases/${encodeURIComponent(id)}`),
+  artifacts: get<Artifact[]>(["artifacts"], "/v1/artifacts"),
+  artifact: (id: string) => get<Artifact>(["artifacts", id], `/v1/artifacts/${encodeURIComponent(id)}`),
+  incidents: get<Incident[]>(["incidents"], "/v1/incidents"),
+  incident: (id: string) => get<IncidentPage>(["incidents", id], `/v1/incidents/${encodeURIComponent(id)}`),
+  aiTools: get<AiTools>(["ai-tools"], "/v1/ai/tools"),
+  systemAi: (id: string) => get<AiDetails>(["systems", id, "ai"], `/v1/systems/${encodeURIComponent(id)}/ai`),
+  aiRequests: get<AiRequest[]>(["ai-requests"], "/v1/ai/requests"),
+  aiRequest: (id: string) => get<AiRequestDetail>(["ai-requests", id], `/v1/ai/requests/${encodeURIComponent(id)}`),
+  council: get<CouncilStage[]>(["council"], "/v1/ai/council"),
   connections: get<Connections>(["connections"], "/v1/connections"),
   repositories: (id: string) =>
     get<{ repositories: Repository[]; more: boolean }>(
@@ -151,9 +250,17 @@ export const queries = {
   members: get<Member[]>(["members"], "/v1/members"),
   invitations: get<Invitation[]>(["invitations"], "/v1/invitations"),
   notifications: get<Notifications>(["notifications"], "/v1/notifications"),
+  agents: get<ConnectedAgent[]>(["connected-agents"], "/v1/connected-agents"),
   tokens: get<ApiToken[]>(["tokens"], "/v1/tokens"),
+  auditAbout: (id: string) => get<AuditEvent[]>(["audit", "about", id], `/v1/audit?about=${encodeURIComponent(id)}`),
   auditCheck: get<AuditCheck>(["audit", "check"], "/v1/audit/verify"),
 };
+
+/** Whether the organization on screen uses a module. They all build on Systems, so that's the one to ask about first. */
+export function modulesOn(module: Module = "systems") {
+  const org = currentOrg.pick(queryClient.getQueryData<Me>(queries.me.queryKey)?.organizations ?? []);
+  return !!org && moduleOn(org.modules, module);
+}
 
 export const api = {
   signIn: (email: string, password: string) =>
@@ -202,18 +309,83 @@ export const api = {
   readNotifications: (ids?: string[]) => call("POST", "/v1/notifications/read", ids ? { ids } : {}),
   inspectRepo: (input: InspectRepoInput) => call<Inspection>("POST", "/v1/repo-inspections", input),
   updateSystem: (id: string, input: UpdateSystemInput) => call<{ id: string }>("PATCH", `/v1/systems/${id}`, input),
+  createSystem: (input: CreateSystemInput) => call<PersonRef>("POST", "/v1/systems", input),
+  createSystems: (systems: CreateSystemInput[]) => call<NewSystems>("POST", "/v1/systems/bulk", { systems }),
+  deleteSystem: (id: string) => call("DELETE", `/v1/systems/${id}`),
+  addSystemOwner: (id: string, input: SystemOwnerInput) => call("POST", `/v1/systems/${id}/owners`, input),
+  removeSystemOwner: (id: string, ownerId: string) => call("DELETE", `/v1/systems/${id}/owners/${ownerId}`),
+  postSystemUpdate: (id: string, input: SystemUpdateInput) => call("POST", `/v1/systems/${id}/updates`, input),
+  deleteSystemUpdate: (id: string, updateId: string) => call("DELETE", `/v1/systems/${id}/updates/${updateId}`),
+  setSystemLogo: (id: string, dataUrl: string) => call("PUT", `/v1/systems/${id}/logo`, { dataUrl }),
+  deleteSystemLogo: (id: string) => call("DELETE", `/v1/systems/${id}/logo`),
+  export: (dataset: Dataset, template = false) => download(`/v1/export/${dataset}${template ? "?template=true" : ""}`),
+  import: (dataset: Dataset, input: ImportInput) => call<ImportResult>("POST", `/v1/import/${dataset}`, input),
+  connectEntra: () => call<{ url: string }>("POST", "/v1/integrations/entra/connect"),
+  findEntraApps: () => call<FoundApp[]>("GET", "/v1/integrations/entra/apps"),
+  disconnectEntra: () => call("DELETE", "/v1/integrations/entra"),
+  dismissGettingStarted: () => call("POST", "/v1/getting-started/dismiss"),
+  createVendor: (input: CreateVendorInput) => call<{ id: string }>("POST", "/v1/vendors", input),
+  updateVendor: (id: string, input: UpdateVendorInput) => call<{ id: string }>("PATCH", `/v1/vendors/${id}`, input),
+  deleteVendor: (id: string) => call("DELETE", `/v1/vendors/${id}`),
+  createUseCase: (input: CreateUseCaseInput) => call<UseCase>("POST", "/v1/use-cases", input),
+  updateUseCase: (id: string, input: UpdateUseCaseInput) => call<UseCase>("PATCH", `/v1/use-cases/${id}`, input),
+  deleteUseCase: (id: string) => call("DELETE", `/v1/use-cases/${id}`),
+  reviewUseCase: (id: string, input: ReviewInput) => call("POST", `/v1/use-cases/${id}/review`, input),
+  createArtifact: (input: CreateArtifactInput) => call<Artifact>("POST", "/v1/artifacts", input),
+  updateArtifact: (id: string, input: UpdateArtifactInput) => call<Artifact>("PATCH", `/v1/artifacts/${id}`, input),
+  deleteArtifact: (id: string) => call("DELETE", `/v1/artifacts/${id}`),
+  reviewArtifact: (id: string, input: ReviewInput) => call("POST", `/v1/artifacts/${id}/review`, input),
+  createIncident: (input: CreateIncidentInput) => call<IncidentPage>("POST", "/v1/incidents", input),
+  updateIncident: (id: string, input: UpdateIncidentInput) => call<IncidentPage>("PATCH", `/v1/incidents/${id}`, input),
+  deleteIncident: (id: string) => call("DELETE", `/v1/incidents/${id}`),
+  setImpact: (id: string, systemId: string, input: IncidentImpactInput) =>
+    call<IncidentPage>("PUT", `/v1/incidents/${id}/impacts/${systemId}`, input),
+  removeImpact: (id: string, systemId: string) => call("DELETE", `/v1/incidents/${id}/impacts/${systemId}`),
+  saveAiProfile: (id: string, input: AiProfileInput) => call<AiDetails>("PUT", `/v1/systems/${id}/ai`, input),
+  removeAiProfile: (id: string) => call("DELETE", `/v1/systems/${id}/ai`),
+  addCapability: (id: string, input: CreateCapabilityInput) =>
+    call<AiDetails>("POST", `/v1/systems/${id}/ai/capabilities`, input),
+  updateCapability: (id: string, capabilityId: string, input: UpdateCapabilityInput) =>
+    call<AiDetails>("PATCH", `/v1/systems/${id}/ai/capabilities/${capabilityId}`, input),
+  removeCapability: (id: string, capabilityId: string) =>
+    call("DELETE", `/v1/systems/${id}/ai/capabilities/${capabilityId}`),
+  recordAiUsage: (id: string, input: AiUsageInput) => call<AiDetails>("POST", `/v1/systems/${id}/ai/usage`, input),
+  removeAiUsage: (id: string, usageId: string) => call("DELETE", `/v1/systems/${id}/ai/usage/${usageId}`),
+  setAiRollout: (id: string, teamId: string, status: RolloutStatus) =>
+    call<AiDetails>("PUT", `/v1/systems/${id}/ai/rollouts/${teamId}`, { status }),
+  createAiRequest: (input: CreateAiRequestInput) => call<AiRequestDetail>("POST", "/v1/ai/requests", input),
+  updateAiRequest: (id: string, input: UpdateAiRequestInput) =>
+    call<AiRequestDetail>("PATCH", `/v1/ai/requests/${id}`, input),
+  decideAiRequest: (id: string, input: DecideAiRequestInput) =>
+    call<AiRequestDetail>("POST", `/v1/ai/requests/${id}/decision`, input),
+  commentOnAiRequest: (id: string, comment: string) =>
+    call<AiRequestDetail>("POST", `/v1/ai/requests/${id}/comments`, { comment }),
+  withdrawAiRequest: (id: string, version: number) =>
+    call<AiRequestDetail>("POST", `/v1/ai/requests/${id}/withdraw`, { version }),
+  createStage: (input: CreateStageInput) => call<CouncilStage>("POST", "/v1/ai/council/stages", input),
+  updateStage: (id: string, input: UpdateStageInput) =>
+    call<CouncilStage>("PATCH", `/v1/ai/council/stages/${id}`, input),
+  deleteStage: (id: string) => call("DELETE", `/v1/ai/council/stages/${id}`),
+  orderStages: (ids: string[]) => call("PUT", "/v1/ai/council/order", { ids }),
   connectGitHub: (installed: boolean) => call<{ url: string }>("POST", "/v1/connections/github", { installed }),
   disconnect: (id: string) => call("DELETE", `/v1/connections/${id}`),
   updateOrganization: (input: UpdateOrganizationInput) => call("PATCH", "/v1/organization", input),
   deleteOrganization: (name: string) => call("DELETE", "/v1/organization", { name }),
-  createPerson: (name: string) => call<Person>("POST", "/v1/people", { name }),
-  createTeam: (name: string) => call<Team>("POST", "/v1/teams", { name }),
+  createPerson: (input: CreatePersonInput) => call<Person>("POST", "/v1/people", input),
+  updatePerson: (id: string, input: UpdatePersonInput) => call<Person>("PATCH", `/v1/people/${id}`, input),
+  deletePerson: (id: string) => call("DELETE", `/v1/people/${id}`),
+  createTeam: (input: CreateTeamInput) => call<Team>("POST", "/v1/teams", input),
+  updateTeam: (id: string, input: UpdateTeamInput) => call<Team>("PATCH", `/v1/teams/${id}`, input),
+  deleteTeam: (id: string) => call("DELETE", `/v1/teams/${id}`),
   invite: (email: string, role: Role) =>
     call<{ invitation: Invitation; sent: boolean; link: string | null }>("POST", "/v1/invitations", { email, role }),
   revokeInvitation: (id: string) => call("DELETE", `/v1/invitations/${id}`),
   changeRole: (id: string, role: Role) => call("PATCH", `/v1/members/${id}`, { role }),
   resetTwoStep: (id: string) => call("DELETE", `/v1/members/${id}/two-step`),
   removeMember: (id: string) => call("DELETE", `/v1/members/${id}`),
+  agentAsking: (query: string) => call<AgentAsking>("POST", "/v1/connected-agents/asking", { query }),
+  answerAgent: (input: AnswerAgentInput) => call<{ url: string }>("POST", "/v1/connected-agents/answer", input),
+  disconnectAgent: (id: string) => call("DELETE", `/v1/connected-agents/${id}`),
   createToken: (input: CreateTokenInput) => call<NewApiToken>("POST", "/v1/tokens", input),
   deleteToken: (id: string) => call("DELETE", `/v1/tokens/${id}`),
   audit: (before?: number) => call<AuditEvent[]>("GET", `/v1/audit${before ? `?before=${before}` : ""}`),

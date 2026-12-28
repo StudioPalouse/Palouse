@@ -1,8 +1,8 @@
 # Palouse
 
-A control plane for the apps your company builds with AI app builders, coding agents and low-code tools. IT and security teams use it to see what exists, scan it and decide what can be released. Builders and their agents use it to learn how your company builds before they start.
+A control plane for the apps your company builds with AI app builders, coding agents and low-code tools, and for the systems those apps depend on. IT and security teams use it to see what exists, scan it and decide what can be released. Builders and their agents use it to learn how your company builds before they start. Everyone else can look up a system, get help with it and ask for a new tool.
 
-**Status:** early development. Today you can add an app by pointing at its GitHub repo, see which systems your apps depend on, invite people with roles, scan its code for leaked secrets, unsafe code and packages with known flaws, and see a tamper-evident activity log. Rules for AI-built apps come next. See [the milestones](docs/milestones.md) and [the specification](SPEC.md).
+**Status:** early development. Today you can add an app by pointing at its GitHub repo, see which systems it depends on, scan its code for leaked secrets, unsafe code and packages with known flaws, invite people with roles, and see a tamper-evident activity log. You can also turn on [modules](#modules) to look after the rest of what your company runs on. Rules for AI-built apps come next. See [the milestones](docs/milestones.md) and [the specification](SPEC.md).
 
 ## Quickstart
 
@@ -35,6 +35,22 @@ docker compose up -d --build
 
 Without `--build`, the old version keeps running. Back up first. [Running your own Palouse](docs/self-hosting.md) covers backups, moving to another server and changing passwords.
 
+### Modules
+
+An admin picks these during setup, and can change them later under **Organization**. They start off, and turning one off keeps its data.
+
+| Module | What it adds |
+| --- | --- |
+| Systems | The systems you run on, with owners, where to get help, status updates, people and teams. The other modules need it |
+| Services | Outside services such as payroll or benefits, listed apart from systems |
+| Vendors | Who you buy from, with contacts and their systems |
+| Use cases | What people do with your systems |
+| Artifacts | The flows, forms, bots and reports built on them |
+| Security incidents | Incidents at your vendors and systems, and what each one meant for you |
+| AI governance | Requests for AI tools, a council that decides, and a list of what's allowed |
+
+To fill in the list, pick from well-known systems, import a CSV file, or connect [Microsoft Entra](docs/operations.md#microsoft-entra).
+
 ### API tokens
 
 Make a token on your account page to use the API from a script. It's read-only unless you choose otherwise.
@@ -42,6 +58,12 @@ Make a token on your account page to use the API from a script. It's read-only u
 ```bash
 curl -H "Authorization: Bearer $PALOUSE_TOKEN" http://localhost:3100/api/v1/apps
 ```
+
+### Assistants and coding agents
+
+Add `http://localhost:3100/mcp` to your agent as an MCP server, with the address of your own Palouse. It asks you to sign in, and you choose what it can do. It can look up systems, owners, vendors, incidents and AI tools, once an admin has turned on the Systems module. Disconnect it on your account page.
+
+Signing in needs `https`, or Palouse on your own computer. Anywhere else, give the agent an API token instead.
 
 ### Private repos
 

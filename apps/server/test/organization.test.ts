@@ -2,7 +2,7 @@ import { deleteExpired } from "@palouse/core";
 import { schema } from "@palouse/db";
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { client, db, invite, join, newOrganization, ownerDb, uniqueEmail } from "./helpers.ts";
+import { agentFor, client, db, invite, join, newOrganization, ownerDb, uniqueEmail } from "./helpers.ts";
 
 const has = async (email: string) =>
   (await ownerDb.select().from(schema.user).where(eq(schema.user.email, email))).length > 0;
@@ -12,6 +12,16 @@ const monthsAgo = (id: string, months: number) =>
   ownerDb.execute(
     sql`update organization set deleted_at = now() - make_interval(months => ${months}) - interval '1 day' where id = ${id}`,
   );
+
+const MODULES = {
+  systems: true,
+  services: true,
+  vendors: true,
+  use_cases: true,
+  artifacts: true,
+  incidents: true,
+  ai: true,
+};
 
 describe("organization settings", () => {
   it("are for admins, and changes are recorded", async () => {
@@ -60,6 +70,8 @@ describe("deleting an organization", () => {
       accountLogin: "gone",
       accountType: "Organization",
     });
+    const tenant = { organizationId: gone.id, provider: "entra", tenantId: "t" } as const;
+    await ownerDb.insert(schema.identityConnection).values(tenant);
     const waiting = await invite(gone.id, uniqueEmail(), "admin");
 
     expect((await admin.call("DELETE", "/organization", { name: "gone" })).status).toBe(400);
@@ -72,11 +84,9 @@ describe("deleting an organization", () => {
     expect((await client()("POST", "/invitations/preview", { token: waiting })).status).toBe(404);
     const [scan] = await ownerDb.select().from(schema.scan).where(eq(schema.scan.organizationId, gone.id));
     expect(scan?.status).toBe("failed");
-    const connections = await ownerDb
-      .select()
-      .from(schema.sourceConnection)
-      .where(eq(schema.sourceConnection.organizationId, gone.id));
-    expect(connections).toEqual([]);
+    for (const table of [schema.sourceConnection, schema.identityConnection]) {
+      expect(await ownerDb.select().from(table).where(eq(table.organizationId, gone.id))).toEqual([]);
+    }
     const log = await ownerDb.select().from(schema.auditEvent).where(eq(schema.auditEvent.organizationId, gone.id));
     expect(log.map((e) => e.action)).toContain("organization.deleted");
   });
@@ -88,8 +98,74 @@ describe("deleting an organization", () => {
     await both.call("POST", "/invitations/accept", { token: await invite(kept.id, both.email, "member") });
     const owner = (await admin.call("POST", "/people", { name: "Owner" })).body.id;
     const team = (await admin.call("POST", "/teams", { name: "Team" })).body.id;
-    const app = (await admin.call("POST", "/apps", { name: "App", riskTier: "team", ownerId: owner, teamId: team }))
-      .body.id;
+    const systems = [{ name: "NetSuite", classification: "internal" }];
+    const made = await admin.call("POST", "/apps", {
+      name: "App",
+      riskTier: "team",
+      ownerId: owner,
+      teamId: team,
+      systems,
+    });
+    const [app, system] = [made.body.id, made.body.systems[0].id];
+    await admin.call("PATCH", "/organization", { modules: MODULES });
+    await admin.call("PATCH", `/people/${owner}`, { title: "Controller", teamId: team });
+    await admin.call("PATCH", `/systems/${system}`, { supportTeamId: team, vendorName: "Oracle" });
+    await admin.call("POST", `/systems/${system}/owners`, { personId: owner, kind: "business" });
+    await admin.call("POST", `/systems/${system}/updates`, { status: "outage", message: "Down" });
+    await ownerDb
+      .insert(schema.systemLogo)
+      .values({ organizationId: gone.id, systemId: system, contentType: "image/png", image: Buffer.from("x") });
+    await ownerDb.insert(schema.siteIcon).values({ organizationId: gone.id, domain: "netsuite.com" });
+    await agentFor(gone.id, "Helper");
+    await admin.call("POST", "/getting-started/dismiss");
+    await ownerDb
+      .insert(schema.identityConnection)
+      .values({ organizationId: gone.id, provider: "entra", tenantId: "t" });
+    const flow = { name: "Approvals", systemId: system, ownerId: owner };
+    const artifact = (await admin.call("POST", "/artifacts", flow)).body.id;
+    await admin.call("POST", "/apps", { name: "Approvals app", riskTier: "team", artifactId: artifact });
+    const use = { title: "Invoices", teamId: team, systemIds: [system], artifactIds: [artifact] };
+    await admin.call("POST", "/use-cases", use);
+    await both.call("POST", "/use-cases", { title: "Expenses" });
+    const { vendor } = (await admin.call("GET", `/systems/${system}`)).body;
+    await admin.call("POST", "/incidents", { title: "Breach", vendorId: vendor.id });
+    const seat = (await admin.call("GET", "/members")).body[0].id;
+    await admin.call("POST", "/ai/council/stages", { name: "Security", memberIds: [seat] });
+    const wish = { title: "Helper", capability: "Write", businessCase: "Faster", systemId: system, teamId: team };
+    await admin.call("POST", "/ai/requests", wish);
+    await admin.call("PUT", `/systems/${system}/ai`, {});
+    await admin.call("POST", `/systems/${system}/ai/capabilities`, { name: "Write drafts" });
+    await admin.call("POST", `/systems/${system}/ai/usage`, { day: "2026-11-01", activeUsers: 1 });
+    await admin.call("PUT", `/systems/${system}/ai/rollouts/${team}`, { status: "adopted" });
+    const ai = [
+      schema.aiCouncilStage,
+      schema.aiCouncilMember,
+      schema.aiRequest,
+      schema.aiRequestStep,
+      schema.aiRequestEvent,
+      schema.aiProfile,
+      schema.aiCapability,
+      schema.aiUsage,
+      schema.aiRollout,
+    ];
+    const filled = [schema.vendor, schema.systemOwner, schema.systemUpdate, schema.systemLogo, schema.siteIcon];
+    const newer = [
+      schema.artifact,
+      schema.useCaseSystem,
+      schema.useCaseArtifact,
+      schema.incident,
+      schema.incidentImpact,
+    ];
+    for (const table of [
+      ...filled,
+      ...newer,
+      ...ai,
+      schema.agentConnection,
+      schema.identityConnection,
+      schema.organizationSettings,
+    ]) {
+      expect(await ownerDb.select().from(table).where(eq(table.organizationId, gone.id))).toHaveLength(1);
+    }
     const base = { organizationId: gone.id, appId: app };
     const [scan] = await ownerDb
       .insert(schema.scan)

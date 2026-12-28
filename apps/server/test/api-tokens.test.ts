@@ -1,7 +1,7 @@
 import { schema, withScope } from "@palouse/db";
 import { TOKEN_MAX_DAYS, TOKENS_MAX, type TokenScope } from "@palouse/schemas";
 import { eq } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { TOKEN_ROUTES } from "../src/token-routes.ts";
 import { type Client, db, join, newOrganization, ownerDb, server } from "./helpers.ts";
 
@@ -122,7 +122,13 @@ describe("what a token can reach", () => {
   it("can't approve, manage people, publish or make tokens, whatever the scope", () => {
     const open = Object.values(TOKEN_ROUTES).flat().join("\n");
     expect(open).not.toMatch(/token|member|invitation|organization|connection|approv|waive|publish|audit|DELETE/i);
-    expect(open).not.toMatch(/(POST|PATCH) \/(standards|systems|people|teams)/);
+    expect(open).not.toMatch(/(POST|PATCH|PUT) \/(standards|vendors|people|teams)/);
+    // Adding a system, saying how it's doing and counting who uses it are open. Changing one, naming owners and adding many aren't.
+    expect(open.match(/(POST|PATCH|PUT) \/systems.*/g)).toEqual([
+      "POST /systems",
+      "POST /systems/:id/updates",
+      "POST /systems/:id/ai/usage",
+    ]);
   });
 
   it("has no more rights than the person", async () => {
@@ -150,6 +156,21 @@ describe("what a token can reach", () => {
     expect((await script("", headers)("GET", "/apps")).status).toBe(401);
     const { token } = await tokenOf(member, { scope: "read" });
     expect((await script(token, headers)("POST", "/teams", { name: "x" })).status).toBe(403);
+  });
+
+  it("works from any address, because there's no cookie for another site to use", async () => {
+    const { token } = await tokenOf(admin, { scope: "write" });
+    const call = script(token, { origin: "https://elsewhere.example" });
+    expect((await call("POST", "/apps", { name: "From elsewhere", riskTier: "team" })).status).toBe(201);
+  });
+
+  it("is in the activity log when it's made and removed, without the token", async () => {
+    const { id, token } = await tokenOf(admin);
+    await admin.call("DELETE", `/tokens/${id}`);
+    const { body } = await admin.call("GET", "/audit");
+    const actions = body.slice(0, 2).map((e: { action: string }) => e.action);
+    expect(actions).toEqual(["token.removed", "token.created"]);
+    expect(JSON.stringify(body)).not.toContain(token);
   });
 
   it("says in the activity log that a token did it", async () => {
@@ -270,6 +291,9 @@ describe("limits", () => {
   // Last, because these use up what one network and one token may do in a minute.
   it("slows down one token, and one network that keeps sending wrong ones", async () => {
     const { token } = await tokenOf(member);
+    // The count starts over each minute, so stay in this one.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    onTestFinished(() => clock.mockRestore());
     const many = await Promise.all(Array.from({ length: 320 }, () => script(token)("GET", "/teams")));
     expect(many.some((r) => r.status === 429)).toBe(true);
     for (let i = 0; i < 70; i++) await script("palouse_wrong")("GET", "/apps");

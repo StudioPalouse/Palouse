@@ -357,6 +357,8 @@ test("move between organizations", async ({ page }, info) => {
     slug: "labs",
     role: "member",
     requireTwoStep: true,
+    aiReview: false,
+    modules: [],
     onboarded: true,
   };
   await page.route("**/api/v1/me", async (route) => {
@@ -404,7 +406,7 @@ test("the address says which organization a page is in", async ({ page }, info) 
   forgive("no organization at this address");
   await check(page);
   await page.screenshot({ path: `test-results/shots/${info.project.name}-wrong-address.png` });
-  await page.getByRole("link", { name: "Go to apps" }).click();
+  await page.getByRole("link", { name: "Go to the home page" }).click();
   await expect(page).toHaveURL(/\/ridgeline-freight$/);
 });
 

@@ -7,7 +7,7 @@ import { Back, PageHeader } from "../layout.tsx";
  * What Studio Palouse tells customers. Every sentence has to be true of the running product, so change these
  * pages in the same pull request as the thing they describe.
  */
-const UPDATED = "December 26, 2026";
+const UPDATED = "December 27, 2026";
 
 function Policy({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   return (
@@ -41,6 +41,26 @@ export function SecurityPolicy() {
         </li>
         <li>Palouse can only read the GitHub repos you choose. It can't change them.</li>
       </ul>
+      <h2>Microsoft Entra ID</h2>
+      <ul>
+        <li>
+          An admin can connect your company's Microsoft tenant, to find the apps people sign in to. An administrator of
+          that tenant has to approve it and sign in at Microsoft first.
+        </li>
+        <li>
+          Microsoft lets Palouse read the tenant's app registrations and enterprise apps, and change nothing. We ask for
+          each app's name and link, which company it belongs to and whether it's turned on, and only when an admin looks
+          for apps. We don't ask who uses them.
+        </li>
+        <li>
+          We keep the tenant's ID, who connected it and when. We don't keep a Microsoft password or key of yours, or the
+          list itself. The systems an admin picks from it are saved.
+        </li>
+        <li>
+          Disconnecting makes us forget the tenant. To take away the permission as well, remove Palouse from Enterprise
+          applications at Microsoft.
+        </li>
+      </ul>
       <h2>Who can see it</h2>
       <ul>
         <li>
@@ -53,8 +73,28 @@ export function SecurityPolicy() {
           decided and when, and leaves out what people wrote.
         </li>
         <li>
-          Admins and reviewers need two-step sign-in, and an admin can require it for everyone. People can put it off
-          once, for up to {TWO_STEP_SKIP_DAYS} days, and can't change who has access until it's on.
+          If an admin turns on the Systems module, everyone in the organization can see its systems, people and teams:
+          descriptions, support contacts, status updates, logos, job titles and email addresses. That includes each
+          vendor's contact person and notes, if the Vendors module is on. Admins can change them, and so can the people
+          named as owners of a system, for that system. Search finds only what you could already open. Anyone in the
+          organization can download those lists as files, and only admins can import one.
+        </li>
+        <li>
+          If the modules for them are on, everyone in the organization can see its use cases, artifacts and security
+          incidents, including what a vendor said and what your people did about it. Anyone can send in a use case or an
+          artifact. Everyone can see it while it waits for the system's owner or an admin. If it's declined, only the
+          person who sent it in can see it in Palouse, with the reason.
+        </li>
+        <li>
+          If the AI governance module is on, everyone in the organization can see every request for an AI tool, with its
+          comments and decisions, who's on the AI council, and what's recorded about each AI tool, including how many
+          people use it. Everyone sees the requests so that nobody asks for the same tool twice. Admins choose who's on
+          the council. Admins, the council and a system's owners can change what's recorded about its AI.
+        </li>
+        <li>
+          Admins and reviewers need two-step sign-in, and so do people on the AI council while AI governance is on. An
+          admin can require it for everyone. People can put it off once, for up to {TWO_STEP_SKIP_DAYS} days, and can't
+          change who has access until it's on.
         </li>
         <li>
           The first person to sign up with a company's email address sets up its organization. After that, someone with
@@ -62,8 +102,20 @@ export function SecurityPolicy() {
         </li>
         <li>
           People can make API tokens for their scripts. A token works in one organization, can do no more than the
-          person who made it, and lasts a year at most. It can't approve anything, manage people or make more tokens. We
-          keep only a scrambled copy, so we can't show it again. Admins can see and remove everyone's.
+          person who made it, and lasts a year at most. One that can read apps can also read and download systems,
+          vendors and their contacts, people and teams, and read use cases, artifacts, security incidents, AI tools and
+          requests for them. One that can make changes can add a system or post a status update, if its person can, and
+          send in a use case or an artifact, which always waits for review. It can ask for an AI tool, and record how
+          much one is used if its person can. It can't approve anything, manage people or make more tokens. We keep only
+          a scrambled copy, so we can't show it again. Admins can see and remove everyone's.
+        </li>
+        <li>
+          When the Systems module is on, people can connect AI assistants and coding agents to Palouse. An agent works
+          in one organization and sees no more than the person who connected it. It can only read, unless they also let
+          it ask for AI tools. It can't approve anything or change settings. We check on every request that the person
+          is still a member and that the agent is still connected. Connecting one needs two-step sign-in. People can
+          disconnect their own at any time, and admins can see and disconnect everyone's. We keep an agent's name, its
+          website if it has one, and when it was connected and last used.
         </li>
         <li>Personal email addresses, like Gmail and Outlook, can't sign up or be invited.</li>
         <li>
@@ -77,21 +129,32 @@ export function SecurityPolicy() {
         </li>
         <li>
           There they can suspend or restore an organization, release its email domain, and sign someone out or reset
-          their two-step sign-in, which also ends that person's API tokens. Each time, your activity log says that
-          Palouse Support did it.
+          their two-step sign-in, which also ends that person's API tokens and connected agents. Each time, your
+          activity log says that Palouse Support did it.
         </li>
         <li>
           Changes are recorded in an activity log that nobody can edit from Palouse. New entries hold an ID for each
-          person and not their name, which we look up when someone reads the log. Older entries hold names.
+          person and not their name, which we look up when someone reads the log. When someone changes a description, a
+          contact or a job title, or posts a status update, the log says so and leaves out what they wrote. It does the
+          same for use cases, artifacts, incidents, and requests for AI tools and what's recorded about them, and looks
+          up their titles when someone reads it. Older entries hold names.
         </li>
       </ul>
       <h2>Where it is</h2>
       <ul>
         <li>In California, on Fly.io. It's encrypted on disk and on its way to and from your browser.</li>
-        <li>Resend delivers our emails. They contain names and links, never findings or code.</li>
+        <li>
+          Resend delivers our emails. They contain names and links, never findings or code. One about a use case, an
+          artifact or a request for an AI tool doesn't say its title or what anyone wrote.
+        </li>
         <li>
           If AI review is on, Anthropic gets the code of each app you scan, with known secrets taken out, and its
           findings.
+        </li>
+        <li>
+          With the Systems module on, our server fetches the icons of the websites that your systems and vendors link
+          to, and keeps a copy for your organization. Those websites see a request from Palouse. They don't see who you
+          are or which page you're on, and your browser never contacts them for an icon.
         </li>
         <li>We back up the database before each update.</li>
       </ul>
@@ -144,10 +207,20 @@ export function AiPolicy() {
           AI review is an extra step that does. It's off until an admin in your organization turns it on, and an admin
           can turn it off again at any time.
         </li>
-        <li>While it's off, Palouse doesn't send your code, findings or account details to an AI company.</li>
+        <li>While it's off, Palouse doesn't send your code, findings or account details to an AI company by itself.</li>
         <li>
           You can copy a prompt that asks your own coding agent to fix findings. Palouse doesn't send it anywhere. It
           goes to whichever agent you paste it into, under your agreement with that company.
+        </li>
+        <li>
+          People can connect an AI assistant or a coding agent of their own to Palouse. It gets what they ask it to look
+          up, such as systems, owners, vendors, incidents and the names of apps and findings, and never code. That goes
+          to the company that runs the agent, under your agreement with them. An admin can see and disconnect every
+          agent.
+        </li>
+        <li>
+          AI governance is where your organization decides which AI tools people may use. People make those decisions,
+          and fixed rules work out the risk level. It doesn't use an AI model or send anything to an AI company.
         </li>
         <li>We don't train AI on your data, including your code and findings.</li>
         <li>Nothing in Palouse is approved by AI. A person makes that decision.</li>

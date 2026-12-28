@@ -1,5 +1,5 @@
 # Added to docker-compose.yml by e2e.sh: a stand-in for the scanner that replays a recorded result (the real one
-# is tested by check-fixtures.sh), and stand-ins for GitHub and Claude that share the server's network,
+# is tested by check-fixtures.sh), and stand-ins for GitHub, Claude and Microsoft that share the server's network,
 # so "localhost" is the same place for the server and for the browser running the tests.
 services:
   migrate:
@@ -20,14 +20,22 @@ services:
       BETTER_AUTH_SECRET: only-for-the-browser-tests-of-the-portal
       PALOUSE_PRINT_EMAILS: "true"
   server:
-    ports: ["127.0.0.1:8090:8090"]
+    ports: ["127.0.0.1:8090:8090", "127.0.0.1:8092:8092"]
     environment:
       PALOUSE_SIGN_UP: open
+      # Each run says which address it comes from, as the proxy does when hosted, so one can't use up the other's tries.
+      PALOUSE_CLIENT_IP_HEADER: x-test-address
+      # The tests must not depend on other people's websites.
+      PALOUSE_SITE_ICONS: "false"
       GITHUB_API_URL: http://localhost:8090
       GITHUB_RAW_URL: http://localhost:8090
       GITHUB_WEB_URL: http://localhost:8090
       ANTHROPIC_API_KEY: not-real
       PALOUSE_REVIEW_URL: http://localhost:8091
+      PALOUSE_ENTRA_CLIENT_ID: fake-entra-app
+      PALOUSE_ENTRA_CLIENT_SECRET: fake-entra-secret
+      PALOUSE_ENTRA_LOGIN_URL: http://localhost:8092
+      PALOUSE_ENTRA_GRAPH_URL: http://localhost:8092
   scanner:
     build: !reset null
     image: palouse
@@ -54,3 +62,9 @@ services:
     command: ["node", "/fake-claude.ts"]
     init: true
     volumes: ["./apps/server/test/fake-claude.ts:/fake-claude.ts:ro"]
+  microsoft:
+    image: node:26-slim
+    network_mode: service:server
+    command: ["node", "/fake-microsoft.ts"]
+    init: true
+    volumes: ["./apps/server/test/fake-microsoft.ts:/fake-microsoft.ts:ro"]

@@ -1,42 +1,94 @@
 import * as core from "@palouse/core";
 import type { Db } from "@palouse/db";
-import { detect, type GitHub, GitHubError, mainAuthor, parseRepo } from "@palouse/ingest";
+import { detect, type Entra, EntraError, type GitHub, GitHubError, mainAuthor, parseRepo } from "@palouse/ingest";
+import type { SafeGet } from "@palouse/safe-fetch";
 import {
   acceptInvitationInput,
+  agentAskingInput,
+  aiProfileInput,
+  aiRolloutInput,
+  aiUsageInput,
+  answerAgentInput,
   answerRequestInput,
+  auditQuery,
   type Connections,
+  commentInput,
+  createAiRequestInput,
   createAppInput,
+  createArtifactInput,
+  createCapabilityInput,
+  createIncidentInput,
   createInvitationInput,
   createPersonInput,
   createRequestInput,
+  createStageInput,
+  createSystemInput,
+  createSystemsInput,
   createTeamInput,
   createTokenInput,
+  createUseCaseInput,
+  createVendorInput,
+  DATASETS,
+  decideAiRequestInput,
   decideRequestInput,
   deleteOrganizationInput,
+  exportQuery,
   findingsQuery,
   fixPromptQuery,
+  importInput,
+  incidentImpactInput,
   inspectRepoInput,
   invitationTokenInput,
   type Me,
+  moduleOn,
   mustSetUpTwoStep,
   needsTwoStep,
   type Organization,
   onboardingInput,
   readNotificationsInput,
+  reviewInput,
+  searchQuery,
+  stageOrderInput,
   standardInput,
+  systemLogoInput,
+  systemOwnerInput,
+  systemUpdateInput,
+  systemUpdatesQuery,
+  updateAiRequestInput,
   updateAppInput,
+  updateArtifactInput,
+  updateCapabilityInput,
+  updateIncidentInput,
   updateMemberInput,
   updateOrganizationInput,
+  updatePersonInput,
   updateRequestInput,
+  updateStageInput,
   updateSystemInput,
+  updateTeamInput,
+  updateUseCaseInput,
+  updateVendorInput,
+  withdrawInput,
 } from "@palouse/schemas";
 import { Hono, type Context as HonoContext } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { type Auth, createAccount, startTwoStep } from "./auth.ts";
+import {
+  agentMetadata,
+  agentsCanSignIn,
+  handleAgentAuth,
+  isAgentRoute,
+  passOnAnswer,
+  READ,
+  readAsked,
+  WRITE,
+} from "./agent-auth.ts";
+import { type Auth, CLIENT_IP_HEADER, createAccount, startTwoStep } from "./auth.ts";
 import { CONFIRM, handleAuth } from "./auth-routes.ts";
 import type { config as Config } from "./config.ts";
+import { newNonce, openConsent, openSignIn, sealConsent, sealSignIn } from "./entra-state.ts";
 import { openState, sealState } from "./github-state.ts";
 import {
   answerErrors,
@@ -52,6 +104,7 @@ import {
 import { atMost, networkOf, oneAtATime, worthRecording } from "./limits.ts";
 import { logError } from "./log.ts";
 import { invitationEmail, invitationUrl, organizationDeletedEmail, sendMail, twoStepOffEmail } from "./mail.ts";
+import { answerAgent } from "./mcp.ts";
 import { signUpRoutes } from "./sign-up.ts";
 import { mayUse } from "./token-routes.ts";
 
@@ -60,6 +113,8 @@ type SignedIn = { user: User; sessionId: string; twoStep: boolean };
 /** With an API token there is a context from the start and nobody is signed in. */
 type Env = { Variables: { user: User; signedIn: SignedIn; ctx: core.Context } };
 
+const IMAGES = /^\/api\/v1\/(systems\/[^/]+\/logo|icons)$/;
+const BUSY = "That's a lot of requests at once. Wait a minute, then try again.";
 const TWO_STEP = { error: "Set up two-step sign-in first. You need it in this organization.", code: "two_step" };
 const TWO_STEP_FOR_THIS = { error: "Set up two-step sign-in before you change who can get in", code: "two_step" };
 
@@ -68,46 +123,72 @@ export function createServer(deps: {
   auth: Auth;
   config: typeof Config;
   github: GitHub;
+  entra: Entra;
   webRoot?: string;
+  /** Reads public websites, for the icons of systems. Missing when that's turned off. */
+  readPublic?: SafeGet;
   /** Called when a scan is waiting. Missing when no scanner is set up. */
   onScan?: () => void;
+  /** Called when there may be a job that shouldn't wait for the next minute, such as an email. */
+  onJob?: () => void;
 }) {
-  const { db, auth, config, github } = deps;
+  const { db, auth, config, github, entra } = deps;
   const clientIp = clientIpFrom(config);
   const app = baseServer<Env>(db, config);
   const worthSaving = worthRecording();
   const withinReach = atMost(60);
+  const agents = agentsCanSignIn(config.baseUrl);
+  // Hosted assistants send everyone's requests from a few addresses, so there's more room than for people.
+  const agentsWithinReach = atMost(600);
+  const visitor = (c: HonoContext) => ({ ip: clientIp(c), ipHeader: CLIENT_IP_HEADER });
+  app.use("/api/auth/*", async (c, next) => {
+    if (!agents || !isAgentRoute(c.req.raw)) return next();
+    if (config.rateLimit && !agentsWithinReach(networkOf(clientIp(c)))) throw new core.AppError(429, BUSY);
+    return handleAgentAuth(c.req.raw, auth, config.baseUrl, visitor(c));
+  });
+  // Anything else under this address isn't there, instead of being a page of the web app.
+  app.all("/.well-known/*", async (c) => {
+    const known = agents && c.req.method === "GET" && agentsWithinReach(networkOf(clientIp(c)));
+    return (known && (await agentMetadata(c.req.raw, auth, config.baseUrl))) || c.notFound();
+  });
   app.all("/api/auth/*", (c) => handleAuth(c.req.raw, clientIp(c), { db, auth, config, withinReach, worthSaving }));
 
   const api = new Hono<Env>();
   const allowed = atMost(300);
+  // A page of systems asks for a picture of each, so those have a limit of their own.
+  const allowedImages = atMost(1_000);
+  const isImage = (c: HonoContext) => c.req.method === "GET" && IMAGES.test(c.req.path);
+  const withinLimit = (c: HonoContext, who: string) => (isImage(c) ? allowedImages : allowed)(who);
   // Reading a large repo takes a good part of a small server's memory, so only one is read at a time.
   const reading = oneAtATime(5);
+  // A large file holds a connection to the database for some seconds.
+  const importing = oneAtATime(5);
 
   const ours = fromOurPages(config);
   const badTokens = atMost(60);
-  const BUSY = "That's a lot of requests at once. Wait a minute, then try again.";
+  /** Who a token acts for. Says so when it doesn't work, and keeps count, so nobody can go on guessing. */
+  const openToken = async (c: HonoContext, token: string) => {
+    const ip = clientIp(c);
+    if (!badTokens(networkOf(ip), 0)) throw new core.AppError(429, BUSY);
+    const found = await core.openToken(db, token);
+    if (found) return found;
+    badTokens(networkOf(ip));
+    const refused = {
+      type: "token_refused",
+      ok: false,
+      ip,
+      userAgent: c.req.header("user-agent"),
+      detail: `${c.req.method} ${c.req.path}`,
+    } as const;
+    if (worthSaving(refused)) await core.recordSecurityEvent(db, refused);
+    throw fail(401, "This token doesn't work. It may have expired or been removed. Make a new one in Palouse.");
+  };
   // A token takes the place of the cookie, which is then never read. Other sites can't make a browser send one.
   api.use(async (c, next) => {
     const sent = /^bearer(?: +(.*))?$/i.exec(c.req.header("authorization") ?? "");
     if (!sent) return ours(c, next);
-    const ip = clientIp(c);
-    if (!badTokens(networkOf(ip), 0)) throw new core.AppError(429, BUSY);
-    const found = await core.openToken(db, sent[1]?.trim() ?? "");
-    if (!found) {
-      badTokens(networkOf(ip));
-      const refused = {
-        type: "token_refused",
-        ok: false,
-        ip,
-        userAgent: c.req.header("user-agent"),
-        detail: `${c.req.method} ${c.req.path}`,
-      } as const;
-      if (worthSaving(refused)) await core.recordSecurityEvent(db, refused);
-      throw fail(401, "This token doesn't work. It may have expired or been removed. Make a new one in Palouse.");
-    }
-    const { ctx, org, twoStep } = found;
-    if (!ctx.token || !allowed(`token:${ctx.token.id}`)) throw new core.AppError(429, BUSY);
+    const { ctx, org, twoStep } = await openToken(c, sent[1]?.trim() ?? "");
+    if (!ctx.token || !withinLimit(c, `token:${ctx.token.id}`)) throw new core.AppError(429, BUSY);
     if (!mayUse(ctx.token.scope, c.req.method, c.req.path.replace(/^\/api\/v1/, ""))) {
       throw fail(403, `A token with the scope "${ctx.token.scope}" can't do this`);
     }
@@ -183,7 +264,7 @@ export function createServer(deps: {
     if (!found) throw fail(401, "Sign in first");
     c.set("signedIn", found);
     c.set("user", found.user);
-    if (!allowed(found.user.id)) throw new core.AppError(429, BUSY);
+    if (!withinLimit(c, found.user.id)) throw new core.AppError(429, BUSY);
     await next();
   });
 
@@ -194,6 +275,7 @@ export function createServer(deps: {
       organizations: await core.listOrganizations(db, user.id),
       suspended: await core.listSuspended(db, user.id),
       aiReviewAvailable: !!config.review,
+      agentsCanSignIn: agents,
     } satisfies Me);
   });
   api.post("/me/two-step", async (c) => {
@@ -246,22 +328,97 @@ export function createServer(deps: {
     const [installation] = chosen;
     if (!installation) return back(wanted ? "not-admin" : "not-installed");
     if (chosen.length > 1) return back("several");
-    await core.connectGitHub({ db, organizationId: org.id, user, role: org.role }, installation);
+    await core.connectGitHub({ db, organizationId: org.id, user, role: org.role, modules: org.modules }, installation);
     return back("connected");
   });
 
-  // Everything below belongs to one organization. The header only picks among the person's own memberships.
+  // Microsoft sends the admin back here twice: when they've approved Palouse, and when they've signed in.
+  const entraCallback = `${config.baseUrl}/api/v1/integrations/entra/callback`;
+  api.get("/integrations/entra/callback", async (c) => {
+    const user = c.get("user");
+    let place = "";
+    const back = (result: string) => c.redirect(`${place}/import?entra=${result}`);
+    const signIn = openSignIn(c.req.query("state"), config.authSecret);
+    const state = signIn ?? openConsent(c.req.query("state"), config.authSecret);
+    if (!state || state.userId !== user.id) return back("expired");
+    const org = (await core.listOrganizations(db, user.id)).find((o) => o.id === state.organizationId);
+    if (org) place = `/${org.slug}`;
+    if (org?.role !== "admin" || !moduleOn(org.modules, "systems")) return back("not-allowed");
+    if (!signIn) {
+      const tenantId = c.req.query("tenant");
+      if (c.req.query("admin_consent")?.toLowerCase() !== "true" || !entra.isTenant(tenantId)) return back("canceled");
+      const nonce = newNonce();
+      const next = sealSignIn({ organizationId: org.id, userId: user.id, tenantId, nonce }, config.authSecret);
+      return c.redirect(entra.signInUrl(tenantId, entraCallback, next, nonce));
+    }
+    const code = c.req.query("code");
+    if (!code) return back("canceled");
+    const { tenantId, nonce } = signIn;
+    try {
+      await entra.verifyAdmin({ tenantId, code, redirectUri: entraCallback, nonce });
+    } catch (error) {
+      if (!(error instanceof EntraError)) throw error;
+      if (error.reason === "unavailable") logError("entra", error);
+      return back(error.reason === "unavailable" ? "failed" : "not-admin");
+    }
+    await core.connectEntra({ db, organizationId: org.id, user, role: org.role, modules: org.modules }, tenantId);
+    return back("connected");
+  });
+
+  // The page where someone allows an agent. The organization is one of the answers, so it isn't known yet.
+  api.post("/connected-agents/asking", async (c) => {
+    if (!agents) throw fail(404, "Not found");
+    const { clientId, redirectUri, scopes } = readAsked((await body(c, agentAskingInput)).query);
+    return c.json(await core.agentAsking(db, { clientId, redirectUri, asksToWrite: scopes.includes(WRITE) }));
+  });
+  api.post("/connected-agents/answer", async (c) => {
+    if (!agents) throw fail(404, "Not found");
+    const input = await body(c, answerAgentInput);
+    const pass = (answer: Parameters<typeof passOnAnswer>[4]) =>
+      passOnAnswer(auth, config.baseUrl, c.req.raw.headers, visitor(c), answer);
+    if (!input.allow) return c.json({ url: (await pass({ allow: false, query: input.query })).url });
+    const { user } = c.get("signedIn");
+    const org = (await core.listOrganizations(db, user.id)).find((o) => o.id === input.organizationId);
+    if (!org) throw fail(403, "You aren't a member of this organization");
+    await checkTwoStep(org, c.get("signedIn"));
+    // Like a token, it keeps working long after they've signed out.
+    await checkConfirmed(c.get("signedIn"));
+    const ctx = { db, organizationId: org.id, user, role: org.role, modules: org.modules };
+    const asked = readAsked(input.query);
+    const scopes = asked.scopes.filter((s) => s !== WRITE || input.access === "write");
+    const access = scopes.includes(WRITE) ? "write" : "read";
+    if (access === "read" && !scopes.includes(READ)) {
+      throw new core.AppError(400, "This agent only asked to make changes. Let it, or don't connect it.");
+    }
+    const id = await core.agentIdFor(ctx, asked.clientId);
+    const ref = core.writeAgentRef({ organizationId: org.id, id });
+    const { url, allowed } = await pass({ allow: true, query: input.query, scopes, ref });
+    // The agent can't have used its code yet, because this answer is what brings it there.
+    if (allowed) await core.connectAgent(ctx, { id, clientId: asked.clientId, access });
+    return c.json({ url });
+  });
+
+  // Everything below belongs to one organization. The header only picks among the person's own memberships, and so
+  // does the address of an image, because a page can't send a header with one.
   api.use(async (c, next) => {
     if (c.get("ctx")) return next();
     const user = c.get("user");
     const mine = await core.listOrganizations(db, user.id);
-    const wanted = c.req.header("palouse-organization");
+    const wanted = c.req.header("palouse-organization") ?? (isImage(c) ? c.req.query("organization") : undefined);
     const org = wanted ? mine.find((o) => o.id === wanted) : mine[0];
     if (!org) throw fail(403, "You aren't a member of this organization");
     await checkTwoStep(org, c.get("signedIn"));
-    c.set("ctx", { db, organizationId: org.id, user, role: org.role });
+    c.set("ctx", { db, organizationId: org.id, user, role: org.role, modules: org.modules });
     await next();
   });
+
+  api.get("/getting-started", async (c) => c.json(await core.getGettingStarted(c.get("ctx"))));
+  api.post("/getting-started/dismiss", async (c) => {
+    await core.dismissGettingStarted(c.get("ctx"));
+    return c.body(null, 204);
+  });
+  api.get("/overview", async (c) => c.json(await core.getOverview(c.get("ctx"))));
+  api.get("/search", async (c) => c.json(await core.search(c.get("ctx"), searchQuery.parse(c.req.query()).q)));
 
   api.get("/apps", async (c) => c.json(await core.listApps(c.get("ctx"))));
   api.post("/apps", async (c) => c.json(await core.createApp(c.get("ctx"), await body(c, createAppInput)), 201));
@@ -325,10 +482,291 @@ export function createServer(deps: {
     return c.body(null, 204);
   });
 
+  const readPublic = deps.readPublic ?? null;
+  /** An empty answer when there's none. The page shows the first letter then, and a 404 would look like a fault. */
+  const image = (c: HonoContext, found: core.Image | null) => {
+    if (found) return c.body(new Uint8Array(found.image), 200, { "content-type": found.contentType });
+    return c.body(null, 204);
+  };
   api.get("/systems", async (c) => c.json(await core.listSystems(c.get("ctx"))));
+  api.post("/systems", async (c) =>
+    c.json(await core.createSystem(c.get("ctx"), await body(c, createSystemInput)), 201),
+  );
+  api.post("/systems/bulk", async (c) => {
+    const { systems } = await body(c, createSystemsInput);
+    return c.json(await core.createSystems(c.get("ctx"), systems), 201);
+  });
+  api.get("/systems/:id", async (c) => c.json(await core.getSystem(c.get("ctx"), idParam(c))));
   api.patch("/systems/:id", async (c) =>
     c.json(await core.updateSystem(c.get("ctx"), idParam(c), await body(c, updateSystemInput))),
   );
+  api.delete("/systems/:id", async (c) => {
+    await core.deleteSystem(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+  api.post("/systems/:id/owners", async (c) =>
+    c.json(await core.addSystemOwner(c.get("ctx"), idParam(c), await body(c, systemOwnerInput)), 201),
+  );
+  api.delete("/systems/:id/owners/:ownerId", async (c) => {
+    await core.removeSystemOwner(c.get("ctx"), idParam(c), idParam(c, "ownerId"));
+    return c.body(null, 204);
+  });
+  api.get("/systems/:id/updates", async (c) => {
+    const { limit } = systemUpdatesQuery.parse(c.req.query());
+    return c.json(await core.listSystemUpdates(c.get("ctx"), idParam(c), limit));
+  });
+  api.post("/systems/:id/updates", async (c) =>
+    c.json(await core.postSystemUpdate(c.get("ctx"), idParam(c), await body(c, systemUpdateInput)), 201),
+  );
+  api.delete("/systems/:id/updates/:updateId", async (c) => {
+    await core.deleteSystemUpdate(c.get("ctx"), idParam(c), idParam(c, "updateId"));
+    return c.body(null, 204);
+  });
+  api.get("/systems/:id/logo", async (c) => image(c, await core.getSystemLogo(c.get("ctx"), idParam(c), readPublic)));
+  api.put("/systems/:id/logo", async (c) => {
+    await core.setSystemLogo(c.get("ctx"), idParam(c), (await body(c, systemLogoInput)).dataUrl);
+    return c.body(null, 204);
+  });
+  api.delete("/systems/:id/logo", async (c) => {
+    await core.deleteSystemLogo(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+  api.get("/icons", async (c) => image(c, await core.getIcon(c.get("ctx"), c.req.query("url") ?? "", readPublic)));
+  api.get("/starter-catalog", async (c) => c.json(await core.getStarterCatalog(c.get("ctx"))));
+
+  api.get("/vendors", async (c) => c.json(await core.listVendors(c.get("ctx"))));
+  api.post("/vendors", async (c) =>
+    c.json(await core.createVendor(c.get("ctx"), await body(c, createVendorInput)), 201),
+  );
+  api.get("/vendors/:id", async (c) => c.json(await core.getVendor(c.get("ctx"), idParam(c))));
+  api.patch("/vendors/:id", async (c) =>
+    c.json(await core.updateVendor(c.get("ctx"), idParam(c), await body(c, updateVendorInput))),
+  );
+  api.delete("/vendors/:id", async (c) => {
+    await core.deleteVendor(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+
+  // Sending something in emails its reviewers, so there's a limit to how often.
+  const mayTell = ({ user }: core.Context) =>
+    core.limit(db, `submit:${user.id}`, {
+      max: 100,
+      minutes: 60,
+      message: "You've added or changed a lot of these in the last hour. Wait a while, then try again.",
+    });
+  api.get("/use-cases", async (c) => c.json(await core.listUseCases(c.get("ctx"))));
+  api.post("/use-cases", async (c) => {
+    const input = await body(c, createUseCaseInput);
+    await mayTell(c.get("ctx"));
+    const made = await core.createUseCase(c.get("ctx"), input);
+    deps.onJob?.();
+    return c.json(made, 201);
+  });
+  api.get("/use-cases/:id", async (c) => c.json(await core.getUseCase(c.get("ctx"), idParam(c))));
+  api.patch("/use-cases/:id", async (c) => {
+    const input = await body(c, updateUseCaseInput);
+    await mayTell(c.get("ctx"));
+    const saved = await core.updateUseCase(c.get("ctx"), idParam(c), input);
+    deps.onJob?.();
+    return c.json(saved);
+  });
+  api.delete("/use-cases/:id", async (c) => {
+    await core.deleteUseCase(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+  api.post("/use-cases/:id/review", async (c) => {
+    await core.reviewUseCase(c.get("ctx"), idParam(c), await body(c, reviewInput));
+    deps.onJob?.();
+    return c.body(null, 204);
+  });
+
+  api.get("/artifacts", async (c) => c.json(await core.listArtifacts(c.get("ctx"))));
+  api.post("/artifacts", async (c) => {
+    const input = await body(c, createArtifactInput);
+    await mayTell(c.get("ctx"));
+    const made = await core.createArtifact(c.get("ctx"), input);
+    deps.onJob?.();
+    return c.json(made, 201);
+  });
+  api.get("/artifacts/:id", async (c) => c.json(await core.getArtifact(c.get("ctx"), idParam(c))));
+  api.patch("/artifacts/:id", async (c) => {
+    const input = await body(c, updateArtifactInput);
+    await mayTell(c.get("ctx"));
+    const saved = await core.updateArtifact(c.get("ctx"), idParam(c), input);
+    deps.onJob?.();
+    return c.json(saved);
+  });
+  api.delete("/artifacts/:id", async (c) => {
+    await core.deleteArtifact(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+  api.post("/artifacts/:id/review", async (c) => {
+    await core.reviewArtifact(c.get("ctx"), idParam(c), await body(c, reviewInput));
+    deps.onJob?.();
+    return c.body(null, 204);
+  });
+  api.get("/submissions", async (c) => c.json(await core.listSubmissions(c.get("ctx"))));
+
+  // AI governance. No token decides on a request or changes the council.
+  api.get("/ai/tools", async (c) => c.json(await core.listAiTools(c.get("ctx"))));
+  api.get("/systems/:id/ai", async (c) => c.json(await core.getAiDetails(c.get("ctx"), idParam(c))));
+  api.put("/systems/:id/ai", async (c) =>
+    c.json(await core.saveAiProfile(c.get("ctx"), idParam(c), await body(c, aiProfileInput))),
+  );
+  api.delete("/systems/:id/ai", async (c) => {
+    await core.removeAiProfile(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+  api.post("/systems/:id/ai/capabilities", async (c) =>
+    c.json(await core.addCapability(c.get("ctx"), idParam(c), await body(c, createCapabilityInput)), 201),
+  );
+  api.patch("/systems/:id/ai/capabilities/:capabilityId", async (c) => {
+    const input = await body(c, updateCapabilityInput);
+    return c.json(await core.updateCapability(c.get("ctx"), idParam(c), idParam(c, "capabilityId"), input));
+  });
+  api.delete("/systems/:id/ai/capabilities/:capabilityId", async (c) => {
+    await core.removeCapability(c.get("ctx"), idParam(c), idParam(c, "capabilityId"));
+    return c.body(null, 204);
+  });
+  api.post("/systems/:id/ai/usage", async (c) =>
+    c.json(await core.recordAiUsage(c.get("ctx"), idParam(c), await body(c, aiUsageInput)), 201),
+  );
+  api.delete("/systems/:id/ai/usage/:usageId", async (c) => {
+    await core.removeAiUsage(c.get("ctx"), idParam(c), idParam(c, "usageId"));
+    return c.body(null, 204);
+  });
+  api.put("/systems/:id/ai/rollouts/:teamId", async (c) => {
+    const { status } = await body(c, aiRolloutInput);
+    return c.json(await core.setAiRollout(c.get("ctx"), idParam(c), idParam(c, "teamId"), status));
+  });
+
+  api.get("/ai/requests", async (c) => c.json(await core.listAiRequests(c.get("ctx"))));
+  api.get("/ai/requests/:id", async (c) => c.json(await core.getAiRequest(c.get("ctx"), idParam(c))));
+  api.post("/ai/requests", async (c) => {
+    const input = await body(c, createAiRequestInput);
+    await mayTell(c.get("ctx"));
+    const made = await core.createAiRequest(c.get("ctx"), input);
+    deps.onJob?.();
+    return c.json(made, 201);
+  });
+  api.patch("/ai/requests/:id", async (c) => {
+    const input = await body(c, updateAiRequestInput);
+    await mayTell(c.get("ctx"));
+    const sent = await core.updateAiRequest(c.get("ctx"), idParam(c), input);
+    deps.onJob?.();
+    return c.json(sent);
+  });
+  api.post("/ai/requests/:id/decision", async (c) => {
+    const decided = await core.decideAiRequest(c.get("ctx"), idParam(c), await body(c, decideAiRequestInput));
+    deps.onJob?.();
+    return c.json(decided);
+  });
+  api.post("/ai/requests/:id/comments", async (c) => {
+    const { comment } = await body(c, commentInput);
+    await mayTell(c.get("ctx"));
+    const said = await core.commentOnAiRequest(c.get("ctx"), idParam(c), comment);
+    deps.onJob?.();
+    return c.json(said, 201);
+  });
+  api.post("/ai/requests/:id/withdraw", async (c) => {
+    const { version } = await body(c, withdrawInput);
+    return c.json(await core.withdrawAiRequest(c.get("ctx"), idParam(c), version));
+  });
+
+  api.get("/ai/council", async (c) => c.json(await core.listCouncil(c.get("ctx"))));
+  api.post("/ai/council/stages", confirmed, async (c) =>
+    c.json(await core.createStage(c.get("ctx"), await body(c, createStageInput)), 201),
+  );
+  api.put("/ai/council/order", confirmed, async (c) => {
+    await core.orderStages(c.get("ctx"), (await body(c, stageOrderInput)).ids);
+    return c.body(null, 204);
+  });
+  api.patch("/ai/council/stages/:id", confirmed, async (c) =>
+    c.json(await core.updateStage(c.get("ctx"), idParam(c), await body(c, updateStageInput))),
+  );
+  api.delete("/ai/council/stages/:id", confirmed, async (c) => {
+    await core.deleteStage(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+
+  api.get("/incidents", async (c) => c.json(await core.listIncidents(c.get("ctx"))));
+  api.post("/incidents", async (c) =>
+    c.json(await core.createIncident(c.get("ctx"), await body(c, createIncidentInput)), 201),
+  );
+  api.get("/incidents/:id", async (c) => c.json(await core.getIncident(c.get("ctx"), idParam(c))));
+  api.patch("/incidents/:id", async (c) =>
+    c.json(await core.updateIncident(c.get("ctx"), idParam(c), await body(c, updateIncidentInput))),
+  );
+  api.delete("/incidents/:id", async (c) => {
+    await core.deleteIncident(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+  api.put("/incidents/:id/impacts/:systemId", async (c) => {
+    const input = await body(c, incidentImpactInput);
+    return c.json(await core.setIncidentImpact(c.get("ctx"), idParam(c), idParam(c, "systemId"), input));
+  });
+  api.delete("/incidents/:id/impacts/:systemId", async (c) => {
+    await core.removeIncidentImpact(c.get("ctx"), idParam(c), idParam(c, "systemId"));
+    return c.body(null, 204);
+  });
+
+  const dataset = (c: HonoContext) => {
+    const found = DATASETS.find((d) => d === c.req.param("dataset"));
+    if (!found) throw fail(404, "Not found");
+    return found;
+  };
+  api.get("/export/:dataset", async (c) => {
+    const name = dataset(c);
+    const template = exportQuery.parse(c.req.query()).template === "true";
+    const csv = template ? core.templateCsv(c.get("ctx"), name) : await core.exportCsv(c.get("ctx"), name);
+    const file = `palouse-${name}-${template ? "template" : new Date().toISOString().slice(0, 10)}.csv`;
+    // The mark at the start is how Excel knows to read accents right.
+    return c.body(`\ufeff${csv}`, 200, {
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": `attachment; filename="${file}"`,
+    });
+  });
+  api.post("/import/:dataset", async (c) => {
+    const ctx = c.get("ctx");
+    const name = dataset(c);
+    // Before reading the file, so nobody else can keep the server busy with one.
+    if (ctx.role !== "admin") throw new core.AppError(403, "Only admins can import");
+    await core.limit(db, `import:${ctx.organizationId}`, {
+      max: 60,
+      minutes: 60,
+      message: "Your organization has checked a lot of files in the last hour. Wait a while, then try again.",
+    });
+    const input = await body(c, importInput);
+    const result = await importing(() => core.importCsv(ctx, name, input));
+    if (!result) throw new core.AppError(429, "Palouse is busy with other files. Try again in a minute.");
+    return c.json(result);
+  });
+
+  api.get("/integrations", async (c) => c.json(await core.getIntegrations(c.get("ctx"), entra)));
+  // Doesn't ask for a code. Microsoft asks who they are, and an admin there decides what Palouse can read.
+  api.post("/integrations/entra/connect", async (c) => {
+    const { organizationId, user, role, modules } = c.get("ctx");
+    if (!moduleOn(modules, "systems") || !entra.configured) throw fail(404, "Not found");
+    if (role !== "admin") throw new core.AppError(403, "Only admins can do this");
+    const state = sealConsent({ organizationId, userId: user.id }, config.authSecret);
+    return c.json({ url: entra.consentUrl(entraCallback, state) });
+  });
+  api.get("/integrations/entra/apps", async (c) => {
+    const ctx = c.get("ctx");
+    // Only an admin's count, so nobody else can use up the limit.
+    if (ctx.role === "admin") {
+      await core.limit(db, `entra:${ctx.organizationId}`, {
+        max: 30,
+        minutes: 60,
+        message: "Your organization has checked for apps many times in the last hour. Wait a while, then try again.",
+      });
+    }
+    return c.json(await core.findEntraApps(ctx, entra));
+  });
+  api.delete("/integrations/entra", confirmed, async (c) => {
+    await core.disconnectEntra(c.get("ctx"));
+    return c.body(null, 204);
+  });
 
   // Reads a repository so the person doesn't have to describe it. Nothing is registered until they confirm.
   api.post("/repo-inspections", async (c) => {
@@ -419,8 +857,24 @@ export function createServer(deps: {
   api.post("/people", async (c) =>
     c.json(await core.createPerson(c.get("ctx"), await body(c, createPersonInput)), 201),
   );
+  api.get("/people/:id", async (c) => c.json(await core.getPerson(c.get("ctx"), idParam(c))));
+  api.patch("/people/:id", async (c) =>
+    c.json(await core.updatePerson(c.get("ctx"), idParam(c), await body(c, updatePersonInput))),
+  );
+  api.delete("/people/:id", async (c) => {
+    await core.deletePerson(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
   api.get("/teams", async (c) => c.json(await core.listTeams(c.get("ctx"))));
   api.post("/teams", async (c) => c.json(await core.createTeam(c.get("ctx"), await body(c, createTeamInput)), 201));
+  api.get("/teams/:id", async (c) => c.json(await core.getTeam(c.get("ctx"), idParam(c))));
+  api.patch("/teams/:id", async (c) =>
+    c.json(await core.updateTeam(c.get("ctx"), idParam(c), await body(c, updateTeamInput))),
+  );
+  api.delete("/teams/:id", async (c) => {
+    await core.deleteTeam(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
 
   api.get("/members", async (c) => c.json(await core.listMembers(c.get("ctx"))));
   api.patch("/members/:id", confirmed, async (c) => {
@@ -480,6 +934,12 @@ export function createServer(deps: {
     return c.body(null, 204);
   });
 
+  api.get("/connected-agents", async (c) => c.json(await core.listAgents(c.get("ctx"))));
+  api.delete("/connected-agents/:id", async (c) => {
+    await core.disconnectAgent(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+
   api.get("/tokens", async (c) => c.json(await core.listTokens(c.get("ctx"))));
   api.post("/tokens", async (c) => {
     // For everyone, whatever their role: a token keeps working long after they've signed out.
@@ -492,9 +952,8 @@ export function createServer(deps: {
   });
 
   api.get("/audit", async (c) => {
-    const before = z.coerce.number().int().positive().optional().safeParse(c.req.query("before"));
-    if (!before.success) throw fail(400, "before must be a number");
-    return c.json(await core.listAudit(c.get("ctx"), before.data ? { before: before.data } : {}));
+    const { before, about } = auditQuery.parse(c.req.query());
+    return c.json(await core.listAudit(c.get("ctx"), { before, about }));
   });
   api.get("/audit/verify", async (c) => c.json(await core.verifyAudit(c.get("ctx"))));
 
@@ -503,12 +962,33 @@ export function createServer(deps: {
   });
   app.route("/api/v1", api);
 
+  app.use("/mcp", bodyLimit({ maxSize: 256 * 1024 }));
+  app.all("/mcp", async (c) => {
+    const answer = await answerAgent(c.req.raw, {
+      db,
+      auth,
+      config,
+      openToken: (token) => openToken(c, token),
+      check: async ({ ctx, org, twoStep }, who) => {
+        if (!allowed(who)) throw new core.AppError(429, BUSY);
+        await checkTwoStep(org, { user: ctx.user, twoStep });
+      },
+      mayTell,
+      onJob: deps.onJob,
+    });
+    answer.headers.set("cache-control", "no-store");
+    return answer;
+  });
+
   if (deps.webRoot) serveWeb(app, deps.webRoot);
   answerErrors(app, {
     db,
     clientIp,
     worthSaving,
     known: (error, c) => {
+      if (error instanceof EntraError) {
+        return c.json({ error: error.message }, error.reason === "unavailable" ? 503 : 409);
+      }
       if (!(error instanceof GitHubError)) return undefined;
       return error.reason === "not_found"
         ? c.json({ error: error.message, field: "repo" }, 400)

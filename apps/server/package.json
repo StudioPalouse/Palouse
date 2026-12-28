@@ -11,20 +11,26 @@
     "db:migrate": "node --env-file-if-exists=../../.env src/migrate.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.9",
+    "@better-auth/cimd": "^1.7.32",
+    "@better-auth/mcp": "^1.7.32",
+    "@better-auth/oauth-provider": "^1.7.32",
+    "@better-auth/utils": "^0.5.3",
+    "@hono/node-server": "^2.2.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@palouse/core": "workspace:*",
     "@palouse/db": "workspace:*",
     "@palouse/ingest": "workspace:*",
     "@palouse/review": "workspace:*",
+    "@palouse/safe-fetch": "workspace:*",
     "@palouse/sarif": "workspace:*",
     "@palouse/schemas": "workspace:*",
-    "@better-auth/utils": "^0.5.3",
-    "better-auth": "^1.7.26",
-    "hono": "^5.0.4",
+    "better-auth": "^1.7.32",
     "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
     "postgres": "^4.3.0"
   }
 }

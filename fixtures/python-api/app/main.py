@@ -17,13 +17,13 @@ def rates(lane: str):
     return db.execute(f"select * from rates where lane = '{lane}'").fetchall()
 
 
-# Safe: the value travels apart from the query.
+# Planted for Milestone 2: no sign-in. Safe: the value travels apart from the query.
 @app.get("/rates/{rate_id}")
 def rate(rate_id: int):
     return db.execute("select * from rates where id = ?", (rate_id,)).fetchone()
 
 
-# Planted: a shell runs whatever is in the file name.
+# Planted: a shell runs whatever is in the file name. Planted for Milestone 2: no sign-in.
 @app.post("/export")
 def export(name: str):
     return subprocess.run(f"zip exports/{name}.zip rates.db", shell=True, check=True).returncode

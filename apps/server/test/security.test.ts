@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { schema } from "@palouse/db";
-import { createGitHub } from "@palouse/ingest";
+import { createEntra, createGitHub } from "@palouse/ingest";
 import { desc, eq, like } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createServer } from "../src/app.ts";
@@ -18,6 +18,7 @@ import {
   newOrganization,
   ownerDb,
   PASSWORD,
+  server,
   signIn,
   uniqueEmail,
 } from "./helpers.ts";
@@ -67,10 +68,26 @@ describe("who did it", () => {
   });
 });
 
+describe("a page", () => {
+  it("only runs our own scripts, and can't be shown inside another site", async () => {
+    const policy = (await server.request("/healthz")).headers.get("content-security-policy") ?? "";
+    for (const rule of ["default-src 'none'", "script-src 'self'", "frame-ancestors 'none'", "base-uri 'none'"]) {
+      expect(policy).toContain(rule);
+    }
+    expect(policy).not.toContain("unsafe");
+  });
+});
+
 describe("guessing a password", () => {
   it("stops after 10 tries on one account, from any number of addresses, known or not", async () => {
     const strict = { ...config, rateLimit: true, clientIpHeader: "fly-client-ip" };
-    const server = createServer({ db, auth: createAuth(db, strict), config: strict, github: createGitHub() });
+    const server = createServer({
+      db,
+      auth: createAuth(db, strict),
+      config: strict,
+      github: createGitHub(),
+      entra: createEntra(),
+    });
     const { email } = await join(org.id, "member");
     const attempt = async (address: string, password: string, i: number) =>
       (
@@ -113,7 +130,13 @@ describe("guessing a password", () => {
 describe("a flood of requests from someone who isn't signed in", () => {
   const flood = (rateLimit: boolean) => {
     const strict = { ...config, rateLimit, clientIpHeader: "fly-client-ip" };
-    const server = createServer({ db, auth: createAuth(db, strict), config: strict, github: createGitHub() });
+    const server = createServer({
+      db,
+      auth: createAuth(db, strict),
+      config: strict,
+      github: createGitHub(),
+      entra: createEntra(),
+    });
     return async (path: string, ip: string, body: object = {}) =>
       (
         await server.request(`/api/auth/${path}`, {
@@ -215,20 +238,28 @@ describe("sessions and passwords", () => {
       return new Response("{}");
     });
     const mailing = { ...config, resendApiKey: "k" };
-    const server = createServer({ db, auth: createAuth(db, mailing), config: mailing, github: createGitHub() });
+    const server = createServer({
+      db,
+      auth: createAuth(db, mailing),
+      config: mailing,
+      github: createGitHub(),
+      entra: createEntra(),
+    });
     const post = (path: string, body: object) =>
       server.request(`/api/auth/${path}`, {
         method: "POST",
         headers: { "content-type": "application/json", origin: config.baseUrl },
         body: JSON.stringify(body),
       });
-    const { email } = await join(org.id, "member");
+    const { email, call } = await join(org.id, "member");
     await post("request-password-reset", { email });
     await vi.waitFor(() => expect(link).not.toBe(""));
     const stored = await ownerDb.select().from(schema.verification);
     expect(JSON.stringify(stored)).not.toContain(link);
     const reset = { token: link, newPassword: "a brand new password" };
     expect((await post("reset-password", reset)).status).toBe(200);
+    // Whoever was signed in with the old one isn't anymore.
+    expect((await call("GET", "/me")).status).toBe(401);
     expect((await post("reset-password", reset)).status).toBe(400);
     expect((await signIn(email, "a brand new password")).status).toBe(200);
     // Reading someone's email isn't enough to get past the second step.
@@ -277,7 +308,13 @@ describe("invitations", () => {
     const admin = await join(own.id, "admin");
     const { cookie } = admin;
     const failing = { ...config, resendApiKey: "k" };
-    const server = createServer({ db, auth, config: failing, github: createGitHub(github.config) });
+    const server = createServer({
+      db,
+      auth,
+      config: failing,
+      github: createGitHub(github.config),
+      entra: createEntra(),
+    });
     vi.stubGlobal("fetch", async () => new Response("no", { status: 429 }));
     const res = await server.request("/api/v1/invitations", {
       method: "POST",

@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { assertRestrictedRole, createDb } from "@palouse/db";
-import { createGitHub } from "@palouse/ingest";
+import { createEntra, createGitHub } from "@palouse/ingest";
 import { claude } from "@palouse/review";
+import { safeGet } from "@palouse/safe-fetch";
 import { createServer } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { config } from "./config.ts";
@@ -21,15 +22,18 @@ const scanner =
   config.scan && ("folder" in config.scan ? folderScanner(config.scan.folder) : flyScanner(config.scan.fly));
 const reviewer = config.review && { model: config.review.model, ask: claude(config.review) };
 const worker = scanner ? createWorker({ db, github, scanner, reviewer }) : null;
+const jobs = createJobs({ db, handlers: handlers(db, config), schedules: SCHEDULES });
 const app = createServer({
   db,
-  auth: createAuth(db, config),
+  auth: createAuth(db, config, { readPublic: safeGet }),
   config,
   github,
+  entra: createEntra(config.entra),
   ...(worker ? { onScan: worker.wake } : {}),
+  onJob: jobs.wake,
   ...(existsSync(webRoot) ? { webRoot } : {}),
+  ...(config.siteIcons ? { readPublic: safeGet } : {}),
 });
-const jobs = createJobs({ db, handlers: handlers(db), schedules: SCHEDULES });
 worker?.start();
 jobs.start();
 run(app, {

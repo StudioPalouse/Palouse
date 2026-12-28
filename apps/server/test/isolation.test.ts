@@ -1,23 +1,68 @@
+import { randomUUID } from "node:crypto";
 import { addJob, addScheduled } from "@palouse/core";
 import { schema, type Tx, withScope } from "@palouse/db";
 import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { type Client, db, github, join, newOrganization, ownerDb, server, uniqueEmail } from "./helpers.ts";
+import { TENANT } from "./fake-microsoft.ts";
+import {
+  agentFor,
+  type Client,
+  db,
+  github,
+  join,
+  microsoft,
+  newOrganization,
+  ownerDb,
+  server,
+  uniqueEmail,
+} from "./helpers.ts";
 
 const idea = (name: string) => ({ name, purpose: "p", audience: "x", ownerId: null, systems: [], ticketUrl: null });
-let a: { id: string; call: Client };
-let b: { id: string; call: Client };
+/** The smallest AI tool request. */
+const tool = { title: "Ours", capability: "Write", businessCase: "Faster" };
+type Side = { id: string; call: Client; raw: Raw };
+type Raw = (path: string, headers?: Record<string, string>) => Response | Promise<Response>;
+let a: Side;
+let b: Side;
+/** For images, which aren't JSON. */
+const rawFor =
+  (cookie: string, organizationId: string): Raw =>
+  (path, headers = { "palouse-organization": organizationId }) =>
+    server.request(`/api/v1${path}`, { headers: { cookie, ...headers } });
+/** Pages that only exist with a module on have to be on for both, or a 404 would prove nothing. */
+const useSystems = (call: Client) =>
+  call("PATCH", "/organization", {
+    modules: {
+      systems: true,
+      services: true,
+      vendors: true,
+      use_cases: true,
+      artifacts: true,
+      incidents: true,
+      ai: true,
+    },
+  });
+/** The smallest thing that passes for an image. */
+const PNG = `data:image/png;base64,${Buffer.from("\x89PNG\r\n\x1a\nSecret B", "latin1").toString("base64")}`;
 const ids: Record<string, string> = {};
 
 beforeAll(async () => {
   const orgA = await newOrganization("A");
   const orgB = await newOrganization("B");
-  a = { id: orgA.id, call: (await join(orgA.id, "admin")).call };
-  b = { id: orgB.id, call: (await join(orgB.id, "admin")).call };
+  const [ann, ben] = [await join(orgA.id, "admin"), await join(orgB.id, "admin")];
+  a = { id: orgA.id, call: ann.call, raw: rawFor(ann.cookie, orgA.id) };
+  b = { id: orgB.id, call: ben.call, raw: rawFor(ben.cookie, orgB.id) };
+  await Promise.all([useSystems(a.call), useSystems(b.call)]);
   ids.app = (await b.call("POST", "/apps", { name: "Secret B app", riskTier: "team" })).body.id;
   ids.system = (
     await b.call("PATCH", `/apps/${ids.app}`, { systems: [{ name: "Secret B system", classification: "internal" }] })
   ).body.systems[0].id;
+  ids.vendor = (await b.call("POST", "/vendors", { name: "Secret B vendor" })).body.id;
+  await b.call("PATCH", `/systems/${ids.system}`, { vendorName: "Secret B vendor" });
+  const update = { status: "outage", message: "Secret B is down" };
+  ids.update = (await b.call("POST", `/systems/${ids.system}/updates`, update)).body.id;
+  await b.call("PUT", `/systems/${ids.system}/logo`, { dataUrl: PNG });
+  ids.agent = await agentFor(b.id, "Secret B agent");
   await ownerDb.insert(schema.sourceConnection).values({
     organizationId: b.id,
     provider: "github",
@@ -92,7 +137,24 @@ beforeAll(async () => {
   ids.notification = news?.id ?? "";
   ids.person = (await b.call("POST", "/people", { name: "Secret B person" })).body.id;
   ids.team = (await b.call("POST", "/teams", { name: "Secret B team" })).body.id;
+  const naming = { personId: ids.person, kind: "business" };
+  ids.owner = (await b.call("POST", `/systems/${ids.system}/owners`, naming)).body.id;
+  const flow = { systemId: ids.system, name: "Secret B flow" };
+  ids.artifact = (await b.call("POST", "/artifacts", flow)).body.id;
+  const use = { title: "Secret B use", systemIds: [ids.system], artifactIds: [ids.artifact], teamId: ids.team };
+  ids.useCase = (await b.call("POST", "/use-cases", use)).body.id;
+  const breach = { title: "Secret B breach", vendorId: ids.vendor };
+  ids.incident = (await b.call("POST", "/incidents", breach)).body.id;
   ids.member = (await b.call("GET", "/members")).body[0].id;
+  await b.call("PUT", `/systems/${ids.system}/ai`, { notes: "Secret B notes" });
+  const usage = { day: "2026-11-01", activeUsers: 5 };
+  ids.usage = (await b.call("POST", `/systems/${ids.system}/ai/usage`, usage)).body.usage[0].id;
+  const allowed = await b.call("POST", `/systems/${ids.system}/ai/capabilities`, { name: "Secret B purpose" });
+  ids.capability = allowed.body.capabilities[0].id;
+  const seat = { name: "Secret B stage", memberIds: [ids.member] };
+  ids.stage = (await b.call("POST", "/ai/council/stages", seat)).body.id;
+  const wish = { ...tool, title: "Secret B tool", systemId: ids.system, teamId: ids.team };
+  ids.aiRequest = (await b.call("POST", "/ai/requests", wish)).body.id;
   ids.standard = (await b.call("POST", "/standards", { title: "Secret B policy", guidance: "Ask first." })).body.id;
   ids.request = (await b.call("POST", "/requests", idea("Secret B request"))).body.id;
   ids.token = (await b.call("POST", "/tokens", { name: "Secret B token" })).body.id;
@@ -109,7 +171,11 @@ const cases: Record<string, () => Promise<void>> = {
     expect(body.map((m: { id: string }) => m.id)).not.toContain(ids.member);
   },
   "GET /invitations": async () => expect((await a.call("GET", "/invitations")).body).toEqual([]),
-  "GET /audit": () => seesNothing("/audit"),
+  "GET /audit": async () => {
+    await seesNothing("/audit");
+    expect((await b.call("GET", `/audit?about=${ids.vendor}`)).body).not.toEqual([]);
+    expect((await a.call("GET", `/audit?about=${ids.vendor}`)).body).toEqual([]);
+  },
   "GET /audit/verify": async () => {
     const mine = await a.call("GET", "/audit");
     expect((await a.call("GET", "/audit/verify")).body).toEqual({ ok: true, count: mine.body[0].seq });
@@ -218,9 +284,390 @@ const cases: Record<string, () => Promise<void>> = {
     expect(theirs.status).toBe(403);
     expect((await b.call("GET", "/apps")).status).toBe(200);
   },
+  "GET /overview": async () => {
+    expect((await b.call("GET", "/overview")).body.counts).toMatchObject({
+      apps: 1,
+      findings: 1,
+      systems: 1,
+      vendors: 1,
+      useCases: 1,
+      artifacts: 1,
+    });
+    expect((await a.call("GET", "/overview")).body.counts).toMatchObject({
+      apps: 0,
+      findings: 0,
+      systems: 0,
+      vendors: 0,
+      useCases: 0,
+      artifacts: 0,
+    });
+    await seesNothing("/overview");
+  },
+  "GET /search": async () => {
+    const types = (await b.call("GET", "/search?q=secret")).body.map((h: { type: string }) => h.type);
+    expect(new Set(types)).toEqual(
+      new Set(
+        ["app", "system", "vendor", "person", "team", "request", "finding"].concat(
+          "use_case",
+          "artifact",
+          "incident",
+          "ai_request",
+        ),
+      ),
+    );
+    await seesNothing("/search?q=secret");
+  },
+  "GET /people/:id": async () => {
+    expect((await b.call("GET", `/people/${ids.person}`)).status).toBe(200);
+    expect((await a.call("GET", `/people/${ids.person}`)).status).toBe(404);
+  },
+  "PATCH /people/:id": async () => {
+    expect((await a.call("PATCH", `/people/${ids.person}`, { name: "Taken" })).status).toBe(404);
+    const ours = (await a.call("POST", "/people", { name: "Ours" })).body.id;
+    expect((await a.call("PATCH", `/people/${ours}`, { teamId: ids.team })).status).toBe(400);
+    expect((await a.call("POST", "/people", { name: "Ours too", teamId: ids.team })).status).toBe(400);
+  },
+  "DELETE /people/:id": async () => {
+    expect((await a.call("DELETE", `/people/${ids.person}`)).status).toBe(404);
+    expect((await b.call("GET", `/people/${ids.person}`)).body.name).toBe("Secret B person");
+  },
+  "GET /teams/:id": async () => {
+    expect((await b.call("GET", `/teams/${ids.team}`)).status).toBe(200);
+    expect((await a.call("GET", `/teams/${ids.team}`)).status).toBe(404);
+  },
+  "PATCH /teams/:id": async () =>
+    expect((await a.call("PATCH", `/teams/${ids.team}`, { name: "Taken" })).status).toBe(404),
+  "DELETE /teams/:id": async () => {
+    expect((await a.call("DELETE", `/teams/${ids.team}`)).status).toBe(404);
+    expect((await b.call("GET", `/teams/${ids.team}`)).body.name).toBe("Secret B team");
+  },
   "GET /systems": () => seesNothing("/systems"),
-  "PATCH /systems/:id": async () =>
-    expect((await a.call("PATCH", `/systems/${ids.system}`, { name: "Taken" })).status).toBe(404),
+  "POST /systems": async () => {
+    await staysHome("/systems", { name: "Ours", vendorName: "Our vendor" });
+    // A name that's taken in B is free in A, and never leads to B's vendor.
+    const twin = (await a.call("POST", "/systems", { name: "Payroll", vendorName: "Secret B vendor" })).body.id;
+    const { vendorId } = (await a.call("GET", `/systems/${twin}`)).body.details;
+    expect(vendorId).not.toBe(ids.vendor);
+    await a.call("DELETE", `/systems/${twin}`);
+    await a.call("DELETE", `/vendors/${vendorId}`);
+    expect((await a.call("POST", "/systems", { name: "X", supportTeamId: ids.team })).status).toBe(400);
+  },
+  "POST /systems/bulk": async () => {
+    const before = (await b.call("GET", "/systems")).body.length;
+    const made = await a.call("POST", "/systems/bulk", { systems: [{ name: "Ours in bulk" }] });
+    expect(made.body.created).toHaveLength(1);
+    expect((await b.call("GET", "/systems")).body).toHaveLength(before);
+    const borrowed = [{ name: "Y", supportTeamId: ids.team }];
+    expect((await a.call("POST", "/systems/bulk", { systems: borrowed })).status).toBe(400);
+  },
+  "GET /systems/:id": async () => {
+    expect((await b.call("GET", `/systems/${ids.system}`)).body.vendor.name).toBe("Secret B vendor");
+    expect((await a.call("GET", `/systems/${ids.system}`)).status).toBe(404);
+  },
+  "DELETE /systems/:id": async () => {
+    expect((await a.call("DELETE", `/systems/${ids.system}`)).status).toBe(404);
+    const theirs = (await b.call("POST", "/systems", { name: "Spare" })).body.id;
+    expect((await a.call("DELETE", `/systems/${theirs}`)).status).toBe(404);
+    expect((await b.call("DELETE", `/systems/${theirs}`)).status).toBe(204);
+  },
+  "POST /systems/:id/owners": async () => {
+    const ours = (await a.call("POST", "/systems", { name: "Needs an owner" })).body.id;
+    const mine = (await a.call("POST", "/people", { name: "Our owner" })).body.id;
+    const name = (system: string | undefined, personId: string | undefined) =>
+      a.call("POST", `/systems/${system}/owners`, { personId, kind: "technical" });
+    expect((await name(ours, mine)).status).toBe(201);
+    expect((await name(ours, ids.person)).status).toBe(400);
+    expect((await name(ids.system, mine)).status).toBe(404);
+    expect((await b.call("GET", `/systems/${ids.system}`)).body.details.owners).toHaveLength(1);
+  },
+  "DELETE /systems/:id/owners/:ownerId": async () => {
+    const ours = (await a.call("GET", "/systems")).body[0].id;
+    for (const system of [ids.system, ours]) {
+      expect((await a.call("DELETE", `/systems/${system}/owners/${ids.owner}`)).status).toBe(404);
+    }
+    expect((await b.call("GET", `/systems/${ids.system}`)).body.details.owners).toHaveLength(1);
+  },
+  "GET /systems/:id/updates": async () => {
+    expect((await b.call("GET", `/systems/${ids.system}/updates`)).body).toHaveLength(1);
+    expect((await a.call("GET", `/systems/${ids.system}/updates`)).status).toBe(404);
+  },
+  "POST /systems/:id/updates": async () => {
+    const allClear = { status: "operational", message: "x" };
+    expect((await a.call("POST", `/systems/${ids.system}/updates`, allClear)).status).toBe(404);
+    expect((await b.call("GET", `/systems/${ids.system}/updates`)).body).toHaveLength(1);
+  },
+  "DELETE /systems/:id/updates/:updateId": async () => {
+    const ours = (await a.call("GET", "/systems")).body[0].id;
+    for (const system of [ids.system, ours]) {
+      expect((await a.call("DELETE", `/systems/${system}/updates/${ids.update}`)).status).toBe(404);
+    }
+    expect((await b.call("GET", `/systems/${ids.system}/updates`)).body).toHaveLength(1);
+  },
+  "GET /systems/:id/logo": async () => {
+    const path = `/systems/${ids.system}/logo`;
+    expect((await b.raw(path)).status).toBe(200);
+    expect((await a.raw(path)).status).toBe(404);
+    // The address can name the organization, and that opens nothing they aren't in.
+    expect((await b.raw(`${path}?organization=${b.id}`, {})).status).toBe(200);
+    expect((await a.raw(`${path}?organization=${b.id}`, {})).status).toBe(403);
+  },
+  "PUT /systems/:id/logo": async () => {
+    expect((await a.call("PUT", `/systems/${ids.system}/logo`, { dataUrl: PNG })).status).toBe(404);
+  },
+  "DELETE /systems/:id/logo": async () => {
+    expect((await a.call("DELETE", `/systems/${ids.system}/logo`)).status).toBe(404);
+    expect((await b.raw(`/systems/${ids.system}/logo`)).status).toBe(200);
+  },
+  "GET /icons": async () => {
+    // B links to a website that isn't in the starter catalog, and has its icon. A can't find out either.
+    await b.call("PATCH", `/systems/${ids.system}`, { url: "https://secret-b.example/app" });
+    const icon = { domain: "secret-b.example", contentType: "image/png", image: Buffer.from("Secret B") };
+    await ownerDb.insert(schema.siteIcon).values({ ...icon, organizationId: b.id });
+    const path = `/icons?url=${encodeURIComponent("https://secret-b.example")}`;
+    expect((await b.raw(path)).status).toBe(200);
+    expect((await a.raw(path)).status).toBe(204);
+  },
+  "GET /starter-catalog": async () => {
+    expect(JSON.stringify((await b.call("GET", "/starter-catalog")).body)).toContain("Secret B vendor");
+    await seesNothing("/starter-catalog");
+  },
+  "GET /vendors": async () => {
+    expect((await b.call("GET", "/vendors")).body).toHaveLength(1);
+    await seesNothing("/vendors");
+  },
+  "POST /vendors": () => staysHome("/vendors", { name: "Ours alone" }),
+  "GET /vendors/:id": async () => {
+    expect((await b.call("GET", `/vendors/${ids.vendor}`)).body.systems).toHaveLength(1);
+    expect((await a.call("GET", `/vendors/${ids.vendor}`)).status).toBe(404);
+  },
+  "PATCH /vendors/:id": async () => {
+    expect((await a.call("PATCH", `/vendors/${ids.vendor}`, { name: "Taken" })).status).toBe(404);
+    expect((await b.call("GET", `/vendors/${ids.vendor}`)).body.name).toBe("Secret B vendor");
+  },
+  "DELETE /vendors/:id": async () => {
+    expect((await a.call("DELETE", `/vendors/${ids.vendor}`)).status).toBe(404);
+    expect((await b.call("GET", `/systems/${ids.system}`)).body.details.vendorName).toBe("Secret B vendor");
+  },
+  "PATCH /systems/:id": async () => {
+    expect((await a.call("PATCH", `/systems/${ids.system}`, { name: "Taken" })).status).toBe(404);
+    expect((await a.call("PATCH", `/systems/${ids.system}`, { criticality: "low" })).status).toBe(404);
+    const systems = [{ name: "Ours", classification: "internal" }];
+    const app = (await a.call("POST", "/apps", { name: "Ours", riskTier: "team", systems })).body;
+    const borrowed = await a.call("PATCH", `/systems/${app.systems[0].id}`, { supportTeamId: ids.team });
+    expect(borrowed.status).toBe(400);
+    await a.call("PATCH", `/apps/${app.id}`, { retired: true, systems: [] });
+    await ownerDb.delete(schema.system).where(eq(schema.system.id, app.systems[0].id));
+  },
+  "GET /use-cases": async () => {
+    expect((await b.call("GET", "/use-cases")).body).toHaveLength(1);
+    await seesNothing("/use-cases");
+  },
+  "POST /use-cases": async () => {
+    await staysHome("/use-cases", { title: "Ours" });
+    for (const ref of [{ systemIds: [ids.system] }, { artifactIds: [ids.artifact] }, { teamId: ids.team }]) {
+      expect((await a.call("POST", "/use-cases", { title: "X", ...ref })).status).toBe(400);
+    }
+  },
+  "GET /use-cases/:id": async () => {
+    expect((await b.call("GET", `/use-cases/${ids.useCase}`)).body.systems).toHaveLength(1);
+    expect((await a.call("GET", `/use-cases/${ids.useCase}`)).status).toBe(404);
+  },
+  "PATCH /use-cases/:id": async () => {
+    expect((await a.call("PATCH", `/use-cases/${ids.useCase}`, { title: "Taken" })).status).toBe(404);
+    const ours = (await a.call("POST", "/use-cases", { title: "Ours to change" })).body.id;
+    for (const ref of [{ systemIds: [ids.system] }, { artifactIds: [ids.artifact] }, { teamId: ids.team }]) {
+      expect((await a.call("PATCH", `/use-cases/${ours}`, ref)).status).toBe(400);
+    }
+  },
+  "DELETE /use-cases/:id": async () => {
+    expect((await a.call("DELETE", `/use-cases/${ids.useCase}`)).status).toBe(404);
+    expect((await b.call("GET", `/use-cases/${ids.useCase}`)).body.title).toBe("Secret B use");
+  },
+  "POST /use-cases/:id/review": async () => {
+    const input = { decision: "approve", version: 1 };
+    expect((await a.call("POST", `/use-cases/${ids.useCase}/review`, input)).status).toBe(404);
+  },
+  "GET /artifacts": async () => {
+    expect((await b.call("GET", "/artifacts")).body).toHaveLength(1);
+    await seesNothing("/artifacts");
+  },
+  "POST /artifacts": async () => {
+    const ours = (await a.call("POST", "/systems", { name: "Our platform" })).body.id;
+    await staysHome("/artifacts", { systemId: ours, name: "Our flow" });
+    expect((await a.call("POST", "/artifacts", { systemId: ids.system, name: "X" })).status).toBe(400);
+    expect((await a.call("POST", "/artifacts", { systemId: ours, name: "X", ownerId: ids.person })).status).toBe(400);
+    const taken = await a.call("POST", "/apps", { name: "X", riskTier: "team", artifactId: ids.artifact });
+    expect(taken.status).toBe(400);
+  },
+  "GET /artifacts/:id": async () => {
+    expect((await b.call("GET", `/artifacts/${ids.artifact}`)).body.name).toBe("Secret B flow");
+    expect((await a.call("GET", `/artifacts/${ids.artifact}`)).status).toBe(404);
+  },
+  "PATCH /artifacts/:id": async () => {
+    expect((await a.call("PATCH", `/artifacts/${ids.artifact}`, { name: "Taken" })).status).toBe(404);
+    const ours = (await a.call("GET", "/artifacts")).body[0].id;
+    for (const ref of [{ systemId: ids.system }, { ownerId: ids.person }]) {
+      expect((await a.call("PATCH", `/artifacts/${ours}`, ref)).status).toBe(400);
+    }
+  },
+  "DELETE /artifacts/:id": async () => {
+    expect((await a.call("DELETE", `/artifacts/${ids.artifact}`)).status).toBe(404);
+    expect((await b.call("GET", `/artifacts/${ids.artifact}`)).body.name).toBe("Secret B flow");
+  },
+  "POST /artifacts/:id/review": async () => {
+    const input = { decision: "decline", version: 1, note: "x" };
+    expect((await a.call("POST", `/artifacts/${ids.artifact}/review`, input)).status).toBe(404);
+  },
+  "GET /submissions": async () => {
+    const { organizationId } = { organizationId: b.id };
+    const row = { organizationId, title: "Secret B idea", reviewStatus: "pending", submittedBy: "x" } as const;
+    const [made] = await ownerDb.insert(schema.useCase).values(row).returning();
+    expect((await b.call("GET", "/submissions")).body).toHaveLength(1);
+    await seesNothing("/submissions");
+    await ownerDb.delete(schema.useCase).where(eq(schema.useCase.id, made?.id ?? ""));
+  },
+  "GET /ai/tools": async () => {
+    expect((await b.call("GET", "/ai/tools")).body.tools).toHaveLength(1);
+    expect((await a.call("GET", "/ai/tools")).body).toMatchObject({ tools: [], summary: { openRequests: 0 } });
+  },
+  "GET /systems/:id/ai": async () => {
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.profile.notes).toBe("Secret B notes");
+    expect((await a.call("GET", `/systems/${ids.system}/ai`)).status).toBe(404);
+  },
+  "PUT /systems/:id/ai": async () => {
+    expect((await a.call("PUT", `/systems/${ids.system}/ai`, { notes: "Taken" })).status).toBe(404);
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.profile.notes).toBe("Secret B notes");
+  },
+  "DELETE /systems/:id/ai": async () => {
+    expect((await a.call("DELETE", `/systems/${ids.system}/ai`)).status).toBe(404);
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.profile).not.toBeNull();
+  },
+  "POST /systems/:id/ai/capabilities": async () => {
+    expect((await a.call("POST", `/systems/${ids.system}/ai/capabilities`, { name: "X" })).status).toBe(404);
+  },
+  "PATCH /systems/:id/ai/capabilities/:capabilityId": async () => {
+    for (const system of [ids.system, await ourTool()]) {
+      const path = `/systems/${system}/ai/capabilities/${ids.capability}`;
+      expect((await a.call("PATCH", path, { ruling: "prohibited" })).status).toBe(404);
+    }
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.capabilities).toMatchObject([
+      { ruling: "approved" },
+    ]);
+  },
+  "DELETE /systems/:id/ai/capabilities/:capabilityId": async () => {
+    for (const system of [ids.system, await ourTool()]) {
+      expect((await a.call("DELETE", `/systems/${system}/ai/capabilities/${ids.capability}`)).status).toBe(404);
+    }
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.capabilities).toHaveLength(1);
+  },
+  "POST /systems/:id/ai/usage": async () => {
+    const usage = { day: "2026-11-01", activeUsers: 1 };
+    expect((await a.call("POST", `/systems/${ids.system}/ai/usage`, usage)).status).toBe(404);
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.usage).toMatchObject([{ activeUsers: 5 }]);
+  },
+  "DELETE /systems/:id/ai/usage/:usageId": async () => {
+    for (const system of [ids.system, await ourTool()]) {
+      expect((await a.call("DELETE", `/systems/${system}/ai/usage/${ids.usage}`)).status).toBe(404);
+    }
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.usage).toHaveLength(1);
+  },
+  "PUT /systems/:id/ai/rollouts/:teamId": async () => {
+    const set = (system: string | undefined, team: string | undefined) =>
+      a.call("PUT", `/systems/${system}/ai/rollouts/${team}`, { status: "adopted" });
+    const ourTeam = (await a.call("POST", "/teams", { name: "Our rollout team" })).body.id;
+    expect((await set(await ourTool(), ids.team)).status).toBe(404);
+    expect((await set(ids.system, ourTeam)).status).toBe(404);
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.rollouts).toMatchObject([{ status: "not_started" }]);
+  },
+  "GET /ai/requests": async () => {
+    expect((await b.call("GET", "/ai/requests")).body).toHaveLength(1);
+    await seesNothing("/ai/requests");
+  },
+  "POST /ai/requests": async () => {
+    await staysHome("/ai/requests", tool);
+    for (const ref of [{ systemId: ids.system }, { teamId: ids.team }]) {
+      expect((await a.call("POST", "/ai/requests", { ...tool, ...ref })).status).toBe(400);
+    }
+  },
+  "GET /ai/requests/:id": async () => {
+    expect((await b.call("GET", `/ai/requests/${ids.aiRequest}`)).body.title).toBe("Secret B tool");
+    expect((await a.call("GET", `/ai/requests/${ids.aiRequest}`)).status).toBe(404);
+  },
+  "PATCH /ai/requests/:id": async () => {
+    expect((await a.call("PATCH", `/ai/requests/${ids.aiRequest}`, { ...tool, version: 1 })).status).toBe(404);
+  },
+  "POST /ai/requests/:id/decision": async () => {
+    const input = { decision: "approve", version: 1 };
+    expect((await a.call("POST", `/ai/requests/${ids.aiRequest}/decision`, input)).status).toBe(404);
+    expect((await b.call("GET", `/ai/requests/${ids.aiRequest}`)).body.status).toBe("in_review");
+  },
+  "POST /ai/requests/:id/comments": async () => {
+    expect((await a.call("POST", `/ai/requests/${ids.aiRequest}/comments`, { comment: "x" })).status).toBe(404);
+    expect((await b.call("GET", `/ai/requests/${ids.aiRequest}`)).body.events).toHaveLength(1);
+  },
+  "POST /ai/requests/:id/withdraw": async () => {
+    expect((await a.call("POST", `/ai/requests/${ids.aiRequest}/withdraw`, { version: 1 })).status).toBe(404);
+  },
+  "GET /ai/council": async () => {
+    expect((await b.call("GET", "/ai/council")).body).toHaveLength(1);
+    await seesNothing("/ai/council");
+  },
+  "POST /ai/council/stages": async () => {
+    const theirs = { name: "X", memberIds: [ids.member] };
+    expect((await a.call("POST", "/ai/council/stages", theirs)).status).toBe(400);
+    expect((await a.call("POST", "/ai/council/stages", { name: "Ours" })).status).toBe(201);
+    expect((await b.call("GET", "/ai/council")).body).toHaveLength(1);
+  },
+  "PATCH /ai/council/stages/:id": async () => {
+    expect((await a.call("PATCH", `/ai/council/stages/${ids.stage}`, { name: "Taken" })).status).toBe(404);
+    const ours = (await a.call("GET", "/ai/council")).body[0].id;
+    const borrowed = { memberIds: [ids.member] };
+    expect((await a.call("PATCH", `/ai/council/stages/${ours}`, borrowed)).status).toBe(400);
+  },
+  "PUT /ai/council/order": async () => {
+    expect((await a.call("PUT", "/ai/council/order", { ids: [ids.stage] })).status).toBe(409);
+  },
+  "DELETE /ai/council/stages/:id": async () => {
+    expect((await a.call("DELETE", `/ai/council/stages/${ids.stage}`)).status).toBe(404);
+    expect((await b.call("GET", "/ai/council")).body[0].members).toHaveLength(1);
+  },
+  "GET /incidents": async () => {
+    expect((await b.call("GET", "/incidents")).body).toHaveLength(1);
+    await seesNothing("/incidents");
+  },
+  "POST /incidents": async () => {
+    await staysHome("/incidents", { title: "Ours" });
+    expect((await a.call("POST", "/incidents", { title: "X", vendorId: ids.vendor })).status).toBe(400);
+  },
+  "GET /incidents/:id": async () => {
+    expect((await b.call("GET", `/incidents/${ids.incident}`)).body.impacts).toHaveLength(1);
+    expect((await a.call("GET", `/incidents/${ids.incident}`)).status).toBe(404);
+  },
+  "PATCH /incidents/:id": async () => {
+    expect((await a.call("PATCH", `/incidents/${ids.incident}`, { title: "Taken" })).status).toBe(404);
+    const ours = (await a.call("GET", "/incidents")).body[0].id;
+    expect((await a.call("PATCH", `/incidents/${ours}`, { vendorId: ids.vendor })).status).toBe(400);
+  },
+  "DELETE /incidents/:id": async () => {
+    expect((await a.call("DELETE", `/incidents/${ids.incident}`)).status).toBe(404);
+    expect((await b.call("GET", "/incidents")).body).toHaveLength(1);
+  },
+  "PUT /incidents/:id/impacts/:systemId": async () => {
+    const [incident, system] = [
+      (await a.call("GET", "/incidents")).body[0].id,
+      (await a.call("POST", "/systems", { name: "Our other platform" })).body.id,
+    ];
+    const set = (i: string | undefined, s: string | undefined) =>
+      a.call("PUT", `/incidents/${i}/impacts/${s}`, { impact: "affected" });
+    expect((await set(incident, system)).status).toBe(200);
+    expect((await set(ids.incident, system)).status).toBe(404);
+    expect((await set(incident, ids.system)).status).toBe(404);
+    expect((await b.call("GET", `/incidents/${ids.incident}`)).body.impacts).toMatchObject([{ impact: "unknown" }]);
+  },
+  "DELETE /incidents/:id/impacts/:systemId": async () => {
+    expect((await a.call("DELETE", `/incidents/${ids.incident}/impacts/${ids.system}`)).status).toBe(404);
+    expect((await b.call("GET", `/incidents/${ids.incident}`)).body.impacts).toHaveLength(1);
+  },
   "POST /repo-inspections": async () => {
     // B's connection opens this private repository. A can't use it, or what B already read.
     const res = await a.call("POST", "/repo-inspections", { repo: "ridgeline/invoice-matcher" });
@@ -259,10 +706,90 @@ const cases: Record<string, () => Promise<void>> = {
   },
   "DELETE /invitations/:id": async () =>
     expect((await a.call("DELETE", `/invitations/${ids.invitation}`)).status).toBe(404),
+  "GET /export/:dataset": async () => {
+    for (const dataset of ["systems", "people", "vendors", "ai-inventory"]) {
+      expect(await (await b.raw(`/export/${dataset}`)).text()).toContain("Secret B");
+      const ours = await a.raw(`/export/${dataset}`);
+      expect(ours.status).toBe(200);
+      expect(await ours.text()).not.toContain("Secret B");
+    }
+  },
+  "POST /import/:dataset": async () => {
+    const before = await Promise.all(
+      ["/systems", "/people", "/vendors", "/ai/tools"].map((path) => b.call("GET", path)),
+    );
+    // The same names as B's, which are new here and never reach B's records.
+    const files = {
+      systems: "Name,Vendor,Category,Owners\nSecret B system,Secret B vendor,Taken,Secret B person",
+      people: "Name,Job title,Team\nSecret B person,Taken,Secret B team",
+      vendors: "Name,Notes\nSecret B vendor,Taken",
+      "ai-inventory": "System,Notes\nSecret B system,Taken",
+    };
+    for (const [dataset, csv] of Object.entries(files)) {
+      const input = { csv, apply: true };
+      const theirs = await a.call("POST", `/import/${dataset}`, input, { "palouse-organization": b.id });
+      expect(theirs.status).toBe(403);
+      expect((await a.call("POST", `/import/${dataset}`, { csv })).body.rows[0].error).toBeNull();
+      expect((await a.call("POST", `/import/${dataset}`, input)).body.applied).toBe(true);
+    }
+    const after = await Promise.all(
+      ["/systems", "/people", "/vendors", "/ai/tools"].map((path) => b.call("GET", path)),
+    );
+    expect(after.map((r) => r.body)).toEqual(before.map((r) => r.body));
+  },
+  "GET /integrations": async () => {
+    await ownerDb
+      .insert(schema.identityConnection)
+      .values({ organizationId: b.id, provider: "entra", tenantId: TENANT });
+    expect((await b.call("GET", "/integrations")).body.entra.connection.tenantId).toBe(TENANT);
+    expect((await a.call("GET", "/integrations")).body.entra.connection).toBeNull();
+  },
+  "POST /integrations/entra/connect": async () => {
+    const { url } = (await a.call("POST", "/integrations/entra/connect")).body;
+    const state = new URL(url).searchParams.get("state") ?? "";
+    expect(JSON.parse(Buffer.from(state.split(".")[0] ?? "", "base64url").toString()).organizationId).toBe(a.id);
+  },
+  "GET /integrations/entra/apps": async () => {
+    expect((await b.call("GET", "/integrations/entra/apps")).body.length).toBeGreaterThan(0);
+    const before = microsoft.requests.length;
+    expect((await a.call("GET", "/integrations/entra/apps")).status).toBe(409);
+    expect(microsoft.requests.length).toBe(before);
+  },
+  "DELETE /integrations/entra": async () => {
+    expect((await a.call("DELETE", "/integrations/entra")).status).toBe(404);
+    expect((await b.call("GET", "/integrations")).body.entra.connection).not.toBeNull();
+    expect((await b.call("DELETE", "/integrations/entra")).status).toBe(204);
+  },
+  "GET /connected-agents": () => seesNothing("/connected-agents"),
+  "DELETE /connected-agents/:id": async () => {
+    expect((await a.call("DELETE", `/connected-agents/${ids.agent}`)).status).toBe(404);
+    expect((await b.call("GET", "/connected-agents")).body).toHaveLength(1);
+  },
+  "GET /getting-started": async () => {
+    const { id } = await newOrganization("Empty");
+    const { call } = await join(id, "admin");
+    await useSystems(call);
+    expect((await call("GET", "/getting-started")).body).toEqual({
+      show: true,
+      steps: { systems: false, owners: false, team: false },
+      withoutOwner: 0,
+    });
+    expect((await b.call("GET", "/getting-started")).body.steps.systems).toBe(true);
+  },
+  "POST /getting-started/dismiss": async () => {
+    expect((await a.call("POST", "/getting-started/dismiss")).status).toBe(204);
+    const dismissed = async (organizationId: string) => {
+      const { organizationSettings: settings } = schema;
+      const [row] = await ownerDb.select().from(settings).where(eq(settings.organizationId, organizationId));
+      return row?.checklistDismissedAt;
+    };
+    expect([await dismissed(a.id), await dismissed(b.id)]).toEqual([expect.any(Date), null]);
+  },
 };
-/** Routes that aren't inside one organization. sign-in, sign-up and github.test.ts cover them. */
+/** Routes that aren't inside one organization. sign-in, sign-up, github, entra and mcp-oauth.test.ts cover them. */
 const outside = [
   "GET /connections/github/callback",
+  "GET /integrations/entra/callback",
   "GET /me",
   "POST /me/two-step",
   "POST /me/two-step-skip",
@@ -273,8 +800,18 @@ const outside = [
   "POST /sign-up/preview",
   "POST /sign-up/complete",
   "POST /sign-up/ask",
+  "POST /connected-agents/asking",
+  "POST /connected-agents/answer",
 ];
 
+/** One of A's own systems, on its list of AI tools. */
+async function ourTool(): Promise<string> {
+  const name = "Our AI tool";
+  await a.call("POST", "/systems", { name });
+  const { id } = (await a.call("GET", "/systems")).body.find((s: { name: string }) => s.name === name);
+  await a.call("PUT", `/systems/${id}/ai`, {});
+  return id;
+}
 async function seesNothing(path: string) {
   const res = await a.call("GET", path);
   expect(res.status).toBe(200);
@@ -324,6 +861,14 @@ describe("the database enforces it without the app's help", () => {
     expect(tables.map((t) => t.name).sort()).toEqual([
       "account",
       "attempt",
+      "jwks",
+      "oauth_access_token",
+      "oauth_client",
+      "oauth_client_assertion",
+      "oauth_client_resource",
+      "oauth_consent",
+      "oauth_refresh_token",
+      "oauth_resource",
       "organization",
       "security_event",
       "session",
@@ -407,7 +952,66 @@ describe("the database enforces it without the app's help", () => {
     ).rejects.toThrow();
   });
 
+  it("shows people the modules of their own organizations before one is chosen, and no others", async () => {
+    const [who] = await ownerDb.select().from(schema.member).where(eq(schema.member.organizationId, a.id));
+    const rows = await withScope(db, { userId: who?.userId ?? "" }, (tx) =>
+      tx.select().from(schema.organizationSettings),
+    );
+    const theirs = {
+      organizationId: a.id,
+      modules: ["systems", "services", "vendors", "use_cases", "artifacts", "incidents", "ai"],
+    };
+    expect(rows).toEqual([{ ...theirs, checklistDismissedAt: expect.any(Date) }]);
+    expect(await db.select().from(schema.organizationSettings)).toEqual([]);
+  });
+
+  it("refuses a system, logo, update or vendor link that belongs to another tenant, even from the owner", async () => {
+    const theirs = { organizationId: a.id, systemId: ids.system ?? "" };
+    const update = { ...theirs, status: "outage", message: "x", userId: "x" } as const;
+    await expect(ownerDb.insert(schema.systemUpdate).values(update)).rejects.toThrow();
+    const logo = { ...theirs, contentType: "image/png", image: Buffer.from("x") };
+    await expect(ownerDb.insert(schema.systemLogo).values(logo)).rejects.toThrow();
+    const borrowed = { organizationId: a.id, name: "x", nameKey: "x", vendorId: ids.vendor ?? "" };
+    await expect(ownerDb.insert(schema.system).values(borrowed)).rejects.toThrow();
+  });
+
+  it("refuses a link from a use case, artifact or incident to another tenant's row, even from the owner", async () => {
+    const [mine] = await ownerDb.select().from(schema.useCase).where(eq(schema.useCase.organizationId, a.id));
+    const link = { organizationId: a.id, useCaseId: mine?.id ?? "" };
+    await expect(
+      ownerDb.insert(schema.useCaseSystem).values({ ...link, systemId: ids.system ?? "" }),
+    ).rejects.toThrow();
+    await expect(
+      ownerDb.insert(schema.useCaseArtifact).values({ ...link, artifactId: ids.artifact ?? "" }),
+    ).rejects.toThrow();
+    const [incident] = await ownerDb.select().from(schema.incident).where(eq(schema.incident.organizationId, a.id));
+    const impact = { organizationId: a.id, incidentId: incident?.id ?? "", systemId: ids.system ?? "" };
+    await expect(ownerDb.insert(schema.incidentImpact).values(impact)).rejects.toThrow();
+    for (const table of [schema.useCase, schema.artifact, schema.incident, schema.incidentImpact]) {
+      expect(await db.select().from(table)).toEqual([]);
+    }
+  });
+
+  it("shows the app no vendor, update, logo or icon without its organization", async () => {
+    for (const table of [schema.vendor, schema.systemUpdate, schema.systemLogo, schema.siteIcon]) {
+      expect(await db.select().from(table)).toEqual([]);
+      const seen = await withScope(db, { organizationId: a.id }, (tx) => tx.select().from(table));
+      expect(seen.filter((row) => row.organizationId !== a.id)).toEqual([]);
+    }
+  });
+
   it("refuses a reference to another tenant's row, even from the owner", async () => {
+    await expect(
+      ownerDb
+        .insert(schema.systemOwner)
+        .values({ organizationId: b.id, systemId: ids.system ?? "", personId: randomUUID(), kind: "business" }),
+    ).rejects.toThrow();
+    const [ours] = await ownerDb.select().from(schema.person).where(eq(schema.person.organizationId, a.id));
+    await expect(
+      ownerDb
+        .insert(schema.systemOwner)
+        .values({ organizationId: b.id, systemId: ids.system ?? "", personId: ours?.id ?? "", kind: "business" }),
+    ).rejects.toThrow();
     await expect(
       ownerDb
         .insert(schema.app)

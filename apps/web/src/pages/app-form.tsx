@@ -2,6 +2,7 @@ import {
   type App,
   type AppRequest,
   type AppSystemInput,
+  type Artifact,
   BUILDER_TOOLS,
   type BuilderTool,
   CLASSIFICATIONS,
@@ -44,17 +45,35 @@ export function ForRequest({ request, error }: { request: AppRequest | undefined
   );
 }
 
+/** The artifact in the address, when it's being registered as an app. */
+function useArtifact() {
+  const { artifact: id = "" } = useSearch({ strict: false }) as { artifact?: string };
+  const { data, error } = useQuery({ ...queries.artifact(id), enabled: !!id });
+  return { artifact: data, loading: !!id && !data && !error, error };
+}
+
 export function NewAppByHand() {
   const { request, loading, error } = useRequest();
+  const from = useArtifact();
   return (
     <>
       <PageHeader
-        back={<Back to="/">Apps</Back>}
+        back={<Back to="/apps">Apps</Back>}
         title="Add an app by hand"
         sub="For apps that have no repo, like Power Apps or Retool."
       />
       <ForRequest request={request} error={error} />
-      {loading ? <Loading /> : <AppForm request={request} />}
+      {from.error && <Alert>{from.error.message}</Alert>}
+      {from.artifact && (
+        <p className="px-1">
+          This registers the artifact{" "}
+          <Link to="/artifacts/$id" params={{ id: from.artifact.id }} className="underline">
+            {from.artifact.name}
+          </Link>{" "}
+          as an app. Palouse fills in what it knows.
+        </p>
+      )}
+      {loading || from.loading ? <Loading /> : <AppForm request={request} artifact={from.artifact} />}
     </>
   );
 }
@@ -65,7 +84,7 @@ export function EditApp() {
   return (
     <>
       <PageHeader
-        back={<Back to="/">Apps</Back>}
+        back={<Back to="/apps">Apps</Back>}
         title={`Edit ${app.name}`}
         sub="Every change goes in the activity log."
       />
@@ -77,8 +96,9 @@ export function EditApp() {
 type SystemRow = { key: number; name: string; classification: Classification | ""; evidence: string[] };
 
 /** What's already recorded, plus anything new that the code shows. */
-function startingSystems(app?: App, inspection?: Inspection, request?: AppRequest): SystemRow[] {
+function startingSystems(app?: App, inspection?: Inspection, request?: AppRequest, artifact?: Artifact): SystemRow[] {
   const recorded = app?.systems ?? request?.systems.map((s) => ({ ...s, evidence: [] })) ?? [];
+  if (artifact) return [{ key: 0, name: artifact.system.name, classification: "", evidence: [] }];
   const known = new Set(recorded.map((s) => systemKey(s.name)));
   const added = (inspection?.detected.systems ?? []).filter((s) => !known.has(systemKey(s.name)));
   return [...recorded, ...added.map((s) => ({ ...s, classification: "" as const }))].map(
@@ -99,21 +119,26 @@ export function AppForm({
   app,
   inspection,
   request,
+  artifact,
 }: {
   app?: App;
   inspection?: Inspection;
   /** The accepted request that this app is for. */
   request?: AppRequest | undefined;
+  /** The artifact that this app was listed as. */
+  artifact?: Artifact | undefined;
 }) {
   const navigate = useNavigate();
   const { data: people } = useSuspenseQuery(queries.people);
   const { data: teams } = useSuspenseQuery(queries.teams);
   const found = inspection?.detected;
   const suggested = app?.owner || request?.owner ? null : inspection?.suggestedOwner;
-  const [owner, setOwner] = useState(app?.owner?.id ?? request?.owner?.id ?? suggested?.id ?? "");
+  const [owner, setOwner] = useState(
+    app?.owner?.id ?? request?.owner?.id ?? artifact?.owner?.id ?? suggested?.id ?? "",
+  );
   const [team, setTeam] = useState(app?.team?.id ?? "");
-  const [url, setUrl] = useState(app?.deployedUrl ?? found?.deployedUrl?.value ?? "");
-  const [systems, setSystems] = useState(() => startingSystems(app, inspection, request));
+  const [url, setUrl] = useState(app?.deployedUrl ?? artifact?.url ?? found?.deployedUrl?.value ?? "");
+  const [systems, setSystems] = useState(() => startingSystems(app, inspection, request, artifact));
   const builder = app && app.builderTool !== "unknown" ? app.builderTool : (found?.builder.value ?? "unknown");
   const urlChanged = url.trim() !== (app?.deployedUrl ?? "");
 
@@ -124,13 +149,13 @@ export function AppForm({
       let ownerId = owner;
       if (owner === NEW || owner === SUGGESTED) {
         const name = owner === NEW ? text("newOwner") : (suggested?.name ?? "");
-        ownerId = (await api.createPerson(name)).id;
+        ownerId = (await api.createPerson({ name })).id;
         await queryClient.invalidateQueries({ queryKey: ["people"] });
         setOwner(ownerId);
       }
       let teamId = team;
       if (team === NEW) {
-        teamId = (await api.createTeam(text("newTeam"))).id;
+        teamId = (await api.createTeam({ name: text("newTeam") })).id;
         await queryClient.invalidateQueries({ queryKey: ["teams"] });
         setTeam(teamId);
       }
@@ -145,6 +170,7 @@ export function AppForm({
         systems: systemsIn(systems),
         ...(inspection ? { inspectionId: inspection.id } : {}),
         ...(request ? { requestId: request.id } : {}),
+        ...(artifact ? { artifactId: artifact.id } : {}),
         ...(!app || urlChanged ? { deployedUrl: url.trim() || null } : {}),
         ...(form.get("urlAuthorized") ? { urlAuthorized: true } : {}),
       };
@@ -152,7 +178,7 @@ export function AppForm({
     },
     onSuccess: async (saved) => {
       await Promise.all(
-        ["apps", "systems", "requests"].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+        ["apps", "systems", "requests", "artifacts"].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
       );
       await navigate({ to: "/apps/$id", params: { id: saved.id } });
     },
@@ -172,7 +198,7 @@ export function AppForm({
       <TextField
         label="Name"
         name="name"
-        defaultValue={app?.name ?? request?.name ?? found?.name}
+        defaultValue={app?.name ?? request?.name ?? artifact?.name ?? found?.name}
         maxLength={120}
         required
         error={errorFor("name")}
@@ -180,7 +206,7 @@ export function AppForm({
       <TextField
         label="What it does"
         name="description"
-        defaultValue={app?.description || request?.purpose || found?.description}
+        defaultValue={app?.description || request?.purpose || artifact?.description.slice(0, 500) || found?.description}
         maxLength={500}
         placeholder="Matches carrier invoices to loads"
       />
@@ -285,8 +311,12 @@ export function AppForm({
           <Link to="/apps/$id" params={{ id: app.id }} className="btn">
             Cancel
           </Link>
+        ) : artifact ? (
+          <Link to="/artifacts/$id" params={{ id: artifact.id }} className="btn">
+            Cancel
+          </Link>
         ) : (
-          <Link to="/" className="btn">
+          <Link to="/apps" className="btn">
             Cancel
           </Link>
         )}

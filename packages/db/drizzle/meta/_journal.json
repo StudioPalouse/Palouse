@@ -134,6 +134,48 @@
       "when": 1798299485849,
       "tag": "0018_app_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798383583050,
+      "tag": "0019_modules",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798385178736,
+      "tag": "0020_systems",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798387635238,
+      "tag": "0021_import",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798389395288,
+      "tag": "0022_use_cases",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798415547947,
+      "tag": "0023_ai_governance",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798418608566,
+      "tag": "0024_connected_agents",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { type Db, schema, setScope, type Tx, withScope } from "@palouse/db";
-import type { CreateInvitationInput, Invitation, Member, Organization, Role } from "@palouse/schemas";
+import type { CreateInvitationInput, Invitation, Member, Module, Organization, Role } from "@palouse/schemas";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
@@ -8,7 +8,18 @@ import { AppError, notFound } from "./errors.ts";
 import { notify } from "./notifications.ts";
 import { endTwoStepSkip } from "./security.ts";
 
-const { apiToken, invitation, member, organization, person, session, twoFactor, user } = schema;
+const {
+  aiCouncilMember,
+  apiToken,
+  invitation,
+  member,
+  organization,
+  organizationSettings,
+  person,
+  session,
+  twoFactor,
+  user,
+} = schema;
 const INVITE_DAYS = 7;
 /** Sent and not used yet, or asked for and not answered. */
 const waiting = inArray(invitation.status, ["pending", "requested"]);
@@ -30,10 +41,15 @@ export function listOrganizations(db: Db, userId: string): Promise<Organization[
         role: member.role,
         requireTwoStep: organization.requireTwoStep,
         aiReview: organization.aiReview,
+        modules: sql<Module[]>`coalesce(${organizationSettings.modules}, '{}')`,
+        onCouncil: sql<boolean>`coalesce(${organizationSettings.modules} @> '{systems,ai}', false) and exists (
+          select 1 from ${aiCouncilMember} seat
+          where seat.organization_id = ${organization.id} and seat.user_id = ${userId})`,
         onboarded: sql<boolean>`${organization.onboardedAt} is not null`,
       })
       .from(member)
       .innerJoin(organization, eq(organization.id, member.organizationId))
+      .leftJoin(organizationSettings, eq(organizationSettings.organizationId, organization.id))
       .where(and(eq(member.userId, userId), isNull(organization.deletedAt), isNull(organization.suspendedAt)))
       .orderBy(asc(member.createdAt)),
   );
@@ -158,6 +174,7 @@ export function resetTwoStep(ctx: Context, id: string) {
     await tx
       .delete(apiToken)
       .where(and(eq(apiToken.organizationId, ctx.organizationId), eq(apiToken.userId, target.userId)));
+    // This entry also ends the agents they connected here. See 0024_connected_agents.sql.
     await audit(tx, ctx, { action: "member.two_step_reset", entity: { type: "user", id: target.userId } });
     return { name: target.name, email: target.email };
   });

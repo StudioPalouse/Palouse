@@ -1,5 +1,7 @@
 import {
+  AI_REQUEST_EMAIL,
   addScheduled,
+  aiRequestEmail,
   claimJob,
   deleteExpired,
   failJob,
@@ -7,9 +9,12 @@ import {
   type Job,
   nextJobAt,
   releaseJob,
+  SUBMISSION_EMAIL,
+  submissionEmail,
 } from "@palouse/core";
 import type { Db, Tx } from "@palouse/db";
 import { logError } from "./log.ts";
+import { aiRequestMail, type MailConfig, sendMail, submissionMail } from "./mail.ts";
 
 /** Shorter than the lease in packages/core. */
 const MAX_TIME = 5 * 60_000;
@@ -28,9 +33,26 @@ export type Handler = (job: Job, signal: AbortSignal) => Promise<((tx: Tx) => Pr
 export type Schedule = { type: string; everyMinutes: number /** Minutes after midnight UTC. */; from: number };
 
 /** Every kind of job. The kinds that features need are added here. */
-export const handlers = (db: Db): Record<string, Handler> => ({
+export const handlers = (db: Db, config: MailConfig & { baseUrl: string }): Record<string, Handler> => ({
   clean_up: async () => {
     await deleteExpired(db);
+    return undefined;
+  },
+  [SUBMISSION_EMAIL]: async ({ id, organizationId, payload }) => {
+    const about = await submissionEmail(db, organizationId ?? "", payload.notificationId ?? "");
+    if (!about) return undefined;
+    // If this runs twice, the mail service knows the second one by its id.
+    await sendMail(submissionMail({ ...about, url: `${config.baseUrl}${about.path}` }), config, id).catch(() => {
+      throw new JobError("The email service didn't take the message");
+    });
+    return undefined;
+  },
+  [AI_REQUEST_EMAIL]: async ({ id, organizationId, payload }) => {
+    const about = await aiRequestEmail(db, organizationId ?? "", payload.notificationId ?? "");
+    if (!about) return undefined;
+    await sendMail(aiRequestMail({ ...about, url: `${config.baseUrl}${about.path}` }), config, id).catch(() => {
+      throw new JobError("The email service didn't take the message");
+    });
     return undefined;
   },
 });

@@ -1,0 +1,7 @@
+{
+  "name": "vite_react_shadcn_ts",
+  "private": true,
+  "description": "Carrier directory (fixed copy of react-supabase, with no flaws)",
+  "dependencies": { "@supabase/supabase-js": "2.45.0", "react": "18.3.1" },
+  "devDependencies": { "lovable-tagger": "1.1.7" }
+}

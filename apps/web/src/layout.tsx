@@ -1,8 +1,9 @@
+import type { AppRequest, Role } from "@palouse/schemas";
 import { Icon, type IconName, Wordmark } from "@palouse/ui";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, Outlet, useLocation } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext } from "react";
-import { currentOrg, queries } from "./api.ts";
+import { currentOrg, modulesOn, queries } from "./api.ts";
 import { Bell } from "./pages/notifications.tsx";
 import { SwitchOrganization } from "./pages/organization.tsx";
 import { ConfirmCode, TwoStepReminder, TwoStepWarning } from "./pages/two-step.tsx";
@@ -16,28 +17,147 @@ export function useMe() {
 
 const here = { "aria-current": "page" as const };
 
+type Item = {
+  to:
+    | "/"
+    | "/apps"
+    | "/requests"
+    | "/findings"
+    | "/policies"
+    | "/systems"
+    | "/services"
+    | "/vendors"
+    | "/use-cases"
+    | "/artifacts"
+    | "/incidents"
+    | "/ai-tools"
+    | "/people"
+    | "/teams"
+    | "/members"
+    | "/activity"
+    | "/account"
+    | "/organization"
+    | "/more";
+  icon: IconName;
+  label: string;
+  /** Left out of the bar on phones, which only has room for six. The account page links to it there. */
+  wideOnly?: true;
+};
+const ACCOUNT: Item = { to: "/account", icon: "account", label: "Account" };
+/** The first items in the phone bar when a module is on. The More page has the rest. */
+const MAIN: Item[] = [
+  { to: "/", icon: "home", label: "Overview" },
+  { to: "/apps", icon: "apps", label: "Apps" },
+  { to: "/findings", icon: "findings", label: "Findings" },
+  { to: "/systems", icon: "systems", label: "Systems" },
+];
+const [OVERVIEW, APPS, FINDINGS, SYSTEMS] = MAIN as [Item, Item, Item, Item];
+
+/** In the phone bar as well when AI governance is on. Otherwise requests for apps are on the Apps page. */
+const REQUESTS: Item = { to: "/requests", icon: "requests", label: "Requests" };
+const inBar = () => (modulesOn("ai") ? [...MAIN, REQUESTS] : MAIN);
+
+/** Whether a request for an app needs something from this person. */
+export const needsYou = (r: AppRequest, role: Role) =>
+  !r.app && (r.status === "asked" ? r.isYours : r.status === "waiting" && role !== "member");
+/** How many requests do, of either kind. */
+function useWaiting() {
+  const { org } = useMe();
+  const on = modulesOn("ai");
+  const { data: ai = [] } = useQuery({ ...queries.aiRequests, enabled: on });
+  const { data: apps = [] } = useQuery({ ...queries.requests, enabled: on });
+  return on ? ai.filter((r) => r.waitsForYou).length + apps.filter((r) => needsYou(r, org.role)).length : 0;
+}
+const Count = ({ n }: { n: number }) => (
+  <>
+    <span className="nav-count" aria-hidden="true">
+      {n > 99 ? "99+" : n}
+    </span>
+    <span className="sr-only">{n} waiting for you</span>
+  </>
+);
+
+/** The sidebar when a module is on. */
+const sidebarGroups = (role: Role): { label: string; items: Item[] }[] => [
+  { label: "Overview", items: [OVERVIEW, ...(modulesOn("ai") ? [REQUESTS] : [])] },
+  { label: "Development", items: [APPS, FINDINGS, { to: "/policies", icon: "policies", label: "Policies" }] },
+  {
+    label: "Catalog",
+    items: [
+      SYSTEMS,
+      ...(modulesOn("services") ? [{ to: "/services", icon: "services", label: "Services" } as const] : []),
+      ...(modulesOn("vendors") ? [{ to: "/vendors", icon: "vendors", label: "Vendors" } as const] : []),
+      ...(modulesOn("use_cases") ? [{ to: "/use-cases", icon: "use-cases", label: "Use cases" } as const] : []),
+      ...(modulesOn("artifacts") ? [{ to: "/artifacts", icon: "artifacts", label: "Artifacts" } as const] : []),
+      ...(modulesOn("incidents") ? [{ to: "/incidents", icon: "incidents", label: "Incidents" } as const] : []),
+      ...(modulesOn("ai") ? [{ to: "/ai-tools", icon: "ai-tools", label: "AI tools" } as const] : []),
+    ],
+  },
+  {
+    label: "Organization",
+    items: [
+      { to: "/people", icon: "people", label: "People" },
+      { to: "/teams", icon: "teams", label: "Teams" },
+      { to: "/members", icon: "members", label: "Members" },
+      ...(role === "member" ? [] : [{ to: "/activity", icon: "activity", label: "Activity" } as const]),
+    ],
+  },
+];
+/** What the phone bar has no room for, under the same headings. */
+export const moreGroups = (role: Role) =>
+  [
+    ...sidebarGroups(role).map((g) => ({ ...g, items: g.items.filter((i) => !inBar().includes(i)) })),
+    {
+      label: "You",
+      items: [ACCOUNT, { to: "/organization", icon: "members", label: "Organization settings" } as Item],
+    },
+  ].filter((g) => g.items.length > 0);
+
+/** Requests for apps live under "/apps", so that link can't claim everything below it. */
+const exact = (to: string) => (to === "/apps" ? { activeOptions: { exact: true } } : {});
+const NavLink = ({ item, current, waiting = 0 }: { item: Item; current?: boolean; waiting?: number }) => (
+  <Link to={item.to} className="nav" {...exact(item.to)} {...(current ? here : {})}>
+    <Icon name={item.icon} />
+    {item.label}
+    {waiting > 0 && <Count n={waiting} />}
+  </Link>
+);
+
 export function Shell() {
   const { user, org, organizations } = useMe();
   const path = useLocation({ select: (l) => l.pathname });
-  const inApps = /^\/(apps|scans)\//.test(path);
-  const inOrganization = /^\/(organization|security|ai-policy)$/.test(path);
+  const waiting = useWaiting();
+  const inRequests = modulesOn("ai") && path.startsWith("/apps/requests/");
+  const inApps = !inRequests && /^\/(apps|scans)\//.test(path);
+  const inOrganization = /^\/(organization|security|ai-policy|council)$/.test(path);
   /** App and scan pages belong to Apps, though their address doesn't start with its "/". */
   const current = (to: string) => ((to === "/" && inApps) || (to === "/account" && inOrganization) ? here : {});
-  const items: {
-    to: "/" | "/findings" | "/policies" | "/systems" | "/members" | "/activity" | "/account";
-    icon: IconName;
-    label: string;
-    /** Left out of the bar on phones, which only has room for six. The account page links to it there. */
-    wideOnly?: true;
-  }[] = [
+  const on = modulesOn();
+  const items: Item[] = [
     { to: "/", icon: "apps", label: "Apps" },
     { to: "/findings", icon: "findings", label: "Findings" },
     { to: "/policies", icon: "policies", label: "Policies", wideOnly: true },
     { to: "/systems", icon: "systems", label: "Systems" },
     { to: "/members", icon: "members", label: "Members" },
     ...(org.role === "member" ? [] : [{ to: "/activity", icon: "activity", label: "Activity" } as const]),
-    { to: "/account", icon: "account", label: "Account" },
+    ACCOUNT,
   ];
+  const groups = moreGroups(org.role);
+  const inMore = path === "/more" || groups.some((g) => g.items.some((i) => path.startsWith(i.to)));
+  const bar: Item[] = on
+    ? [...inBar(), { to: "/more", icon: "more", label: "More" }]
+    : items.filter((item) => !item.wideOnly);
+  /** With modules on, scan pages belong to Apps, and whatever isn't in the bar belongs to More. */
+  const currentInBar = (to: string) =>
+    on
+      ? (to === "/apps" && inApps) ||
+        (to === "/requests" && inRequests) ||
+        (to === "/more" && (inMore || inOrganization))
+        ? here
+        : {}
+      : to === "/account" && path === "/policies"
+        ? here
+        : current(to);
   return (
     <>
       <a href="#main" className="btn sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">
@@ -52,18 +172,33 @@ export function Shell() {
             <img src="/icon.svg" alt="" width="30" height="30" />
             <Wordmark />
           </div>
-          {items.map((item) => (
-            <Link key={item.to} to={item.to} className="nav" {...(item.to === "/account" ? {} : current(item.to))}>
-              <Icon name={item.icon} />
-              {item.label}
-            </Link>
-          ))}
+          {on
+            ? sidebarGroups(org.role).map((g) => (
+                // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form controls
+                <div key={g.label} role="group" aria-label={g.label} className="flex flex-col gap-0.5">
+                  {g.label !== "Overview" && (
+                    <p className="small px-3 pt-3 pb-1 text-(--onNightMuted)" aria-hidden="true">
+                      {g.label}
+                    </p>
+                  )}
+                  {g.items.map((item) => (
+                    <NavLink
+                      key={item.to}
+                      item={item}
+                      current={(item.to === "/apps" && inApps) || (item.to === "/requests" && inRequests)}
+                      waiting={item.to === "/requests" ? waiting : 0}
+                    />
+                  ))}
+                </div>
+              ))
+            : items.map((item) => <NavLink key={item.to} item={item} current={item.to === "/" && inApps} />)}
           <div className="mt-auto flex flex-col gap-2 pt-4">
             {organizations.length > 1 && (
               <div className="px-1">
                 <SwitchOrganization />
               </div>
             )}
+            {on && <NavLink item={ACCOUNT} />}
             <Link
               to="/organization"
               className="nav flex-col items-start! gap-0! py-2"
@@ -88,19 +223,13 @@ export function Shell() {
         aria-label="Main"
         className="night fixed inset-x-0 bottom-0 z-10 flex gap-0.5 border-t p-[5px] pb-[max(5px,env(safe-area-inset-bottom))] lg:hidden"
       >
-        {items
-          .filter((item) => !item.wideOnly)
-          .map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              className="tab"
-              {...(item.to === "/account" && path === "/policies" ? here : current(item.to))}
-            >
-              <Icon name={item.icon} size={18} />
-              {item.label}
-            </Link>
-          ))}
+        {bar.map((item) => (
+          <Link key={item.to} to={item.to} className="tab" {...exact(item.to)} {...currentInBar(item.to)}>
+            <Icon name={item.icon} size={18} />
+            {item.label}
+            {item.to === "/requests" && waiting > 0 && <Count n={waiting} />}
+          </Link>
+        ))}
       </nav>
     </>
   );
@@ -134,7 +263,12 @@ export function PageHeader({
         <h1 className="[overflow-wrap:anywhere]">{title}</h1>
         <p>{sub}</p>
       </div>
-      <div className="self-start lg:order-last lg:self-center">
+      <div className="flex gap-2 self-start lg:order-last lg:self-center">
+        {modulesOn() && (
+          <Link to="/search" className="btn bell" aria-label="Search">
+            <Icon name="search" size={18} />
+          </Link>
+        )}
         <Bell />
       </div>
       {children && <div className="flex flex-wrap gap-2 max-lg:basis-full">{children}</div>}

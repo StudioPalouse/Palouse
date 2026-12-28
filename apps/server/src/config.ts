@@ -39,6 +39,12 @@ function githubApp() {
   };
 }
 
+/** Palouse's own app at Microsoft, for finding the apps people sign in to. Both or neither, as with GitHub. */
+function entraApp() {
+  if (!env.PALOUSE_ENTRA_CLIENT_ID && !env.PALOUSE_ENTRA_CLIENT_SECRET) return undefined;
+  return { clientId: required("PALOUSE_ENTRA_CLIENT_ID"), clientSecret: required("PALOUSE_ENTRA_CLIENT_SECRET") };
+}
+
 /** Self-hosted scans go through a shared folder. Hosted ones each get a Fly machine. */
 function scanConfig(env: NodeJS.ProcessEnv): { folder: string } | { fly: FlyConfig } | null {
   if (env.PALOUSE_JOBS_DIR) return { folder: env.PALOUSE_JOBS_DIR };
@@ -75,6 +81,12 @@ export const config = {
     rawUrl: env.GITHUB_RAW_URL || undefined,
     webUrl: env.GITHUB_WEB_URL || undefined,
   },
+  entra: {
+    app: entraApp(),
+    // Only the browser tests change these, to use a stand-in for Microsoft.
+    loginUrl: env.PALOUSE_ENTRA_LOGIN_URL || undefined,
+    graphUrl: env.PALOUSE_ENTRA_GRAPH_URL || undefined,
+  },
   scan: scanConfig(env),
   /** The AI review. Without a key nobody can turn it on, and with one it's still off until an admin does. */
   review: env.ANTHROPIC_API_KEY
@@ -85,6 +97,8 @@ export const config = {
         baseUrl: env.PALOUSE_REVIEW_URL || undefined,
       }
     : null,
+  /** Whether to fetch the icons of the websites that systems link to. */
+  siteIcons: env.PALOUSE_SITE_ICONS !== "false",
   /** Stops after this long without visitors or scans. 0 keeps it running. */
   idleMinutes: Number(env.PALOUSE_STOP_WHEN_IDLE_MINUTES) || 0,
   ...mailConfig(env),

@@ -1,9 +1,20 @@
-import type { AuditEvent } from "@palouse/schemas";
+import {
+  type AuditEvent,
+  type IncidentImpactLevel,
+  type Module,
+  type OwnerKind,
+  READY_MODULES,
+  RISK_LEVEL_LABEL,
+  type RiskLevel,
+  ROLLOUT_STATUS_LABEL,
+  type RolloutStatus,
+  type SystemStatus,
+} from "@palouse/schemas";
 import { Alert, Icon } from "@palouse/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, queries } from "../api.ts";
-import { formatMoment, plural } from "../format.ts";
-import { PageHeader } from "../layout.tsx";
+import { formatMoment, formatPlainDay, IMPACT_LABEL, OWNER_LABEL, plural, SYSTEM_STATUS_LABEL } from "../format.ts";
+import { PageHeader, useMe } from "../layout.tsx";
 
 const ACTIONS: Record<string, string> = {
   "app.registered": "added",
@@ -19,12 +30,71 @@ const ACTIONS: Record<string, string> = {
   "request.added": "added an app for the request",
   "scan.requested": "started a scan of",
   "scan.finished": "finished scanning",
+  "system.created": "added the system",
+  "system.deleted": "deleted the system",
+  "system.owner_added": "named an owner of",
+  "system.status_posted": "posted an update on",
+  "system.status_removed": "removed an update on",
+  "system.logo_changed": "uploaded a logo for",
+  "system.logo_removed": "removed the logo of",
+  "vendor.created": "added the vendor",
+  "vendor.updated": "changed the vendor",
+  "vendor.deleted": "deleted the vendor",
+  "use_case.added": "added the use case",
+  "use_case.submitted": "sent in the use case",
+  "use_case.resent": "sent in a new version of the use case",
+  "use_case.updated": "changed the use case",
+  "use_case.approved": "approved the use case",
+  "use_case.declined": "declined a use case:",
+  "use_case.deleted": "deleted a use case:",
+  "artifact.added": "added the artifact",
+  "artifact.submitted": "sent in the artifact",
+  "artifact.resent": "sent in a new version of the artifact",
+  "artifact.updated": "changed the artifact",
+  "artifact.approved": "approved the artifact",
+  "artifact.declined": "declined an artifact:",
+  "artifact.deleted": "deleted an artifact:",
+  "artifact.registered": "made an app from the artifact",
+  "incident.created": "added the incident",
+  "incident.updated": "changed the incident",
+  "incident.deleted": "deleted an incident:",
+  "incident.impact_set": "recorded the impact of the incident",
+  "incident.impact_removed": "took a system off the incident",
+  "ai_request.submitted": "asked for the AI tool",
+  "ai_request.updated": "changed the request for the AI tool",
+  "ai_request.resubmitted": "sent in a new version of the request for the AI tool",
+  "ai_request.withdrawn": "withdrew the request for the AI tool",
+  "ai_request.commented": "commented on the request for the AI tool",
+  "ai_request.changes_requested": "asked for changes to the request for the AI tool",
+  "ai_request.stage_approved": "approved a stage of the request for the AI tool",
+  "ai_request.approved": "made the last approval for the AI tool",
+  "ai_request.rejected": "rejected the request for the AI tool",
+  "ai_tool.approved": "listed an approved AI tool:",
+  "ai_tool.added": "added an AI tool:",
+  "ai_tool.updated": "changed the AI details of",
+  "ai_tool.removed": "took off the list of AI tools:",
+  "ai_tool.capability_added": "added a use of",
+  "ai_tool.capability_updated": "changed a use of",
+  "ai_tool.capability_removed": "removed a use of",
+  "ai_tool.usage_recorded": "recorded the usage of",
+  "ai_tool.usage_removed": "removed usage numbers of",
+  "ai_tool.rollout_changed": "changed a team's progress with",
+  "ai_stage.created": "added the AI council stage",
+  "ai_stage.updated": "changed the AI council stage",
+  "ai_stage.deleted": "deleted an AI council stage:",
+  "ai_council.reordered": "changed the order of",
+  "system.updated": "changed the details of",
+  "system.owner_removed": "removed an owner from",
   "system.renamed": "renamed a system to",
   "system.combined": "combined a system into",
   "connection.added": "connected",
   "connection.removed": "disconnected",
   "person.created": "listed",
+  "person.updated": "changed the details of",
+  "person.deleted": "stopped listing",
   "team.created": "created the team",
+  "team.updated": "changed the team",
+  "team.deleted": "deleted the team",
   "member.invited": "invited",
   "member.joined": "joined as",
   "member.role_changed": "changed the role of",
@@ -40,11 +110,14 @@ const ACTIONS: Record<string, string> = {
   "organization.created": "created",
   "organization.set_up": "finished setting up",
   "organization.two_step_changed": "changed two-step sign-in for",
+  "organization.modules_changed": "changed the modules for",
   "organization.ai_review_changed": "changed the AI review for",
   "member.asked": "asked to join",
   "standard.created": "added the policy",
   "standard.updated": "changed the policy",
   "standard.deleted": "deleted the policy",
+  "agent.connected": "connected the agent",
+  "agent.disconnected": "disconnected the agent",
   "token.created": "made the API token",
   "token.removed": "removed the API token",
   "invitation.revoked": "canceled the invitation for",
@@ -60,16 +133,60 @@ const FIELDS: Record<string, string> = {
   requireTwoStep: "Required for everyone",
   domain: "Email domain",
   aiReview: "Send code to Anthropic",
+  title: "Job title",
+  businessValue: "Why it matters",
+  externalId: "ID in the system",
+  occurredOn: "Date",
+  sourceUrl: "Source",
+  vendorResponse: "What the vendor said",
+  vendorName: "Vendor",
+  url: "Link",
+  statusPageUrl: "Status page",
+  isPlatform: "People build on it",
+  supportKind: "Support by",
+  supportContact: "Support contact",
+  supportTeam: "Support team",
+  securityUrl: "Security page",
+  contactName: "Contact name",
+  contactEmail: "Contact email",
+  contactPhone: "Contact phone",
+  riskLevel: "Risk level",
+  lowestRisk: "Lowest risk level",
+  reviewDue: "Look again by",
+  expectedUsers: "Expected users",
+  capability: "Use",
+  ruling: "Allowed",
+  rule: "To pass",
+  members: "People",
+  businessCase: "Why",
+  dataDescription: "Data",
+  estimatedCost: "Cost",
+  personalData: "Personal data",
+  confidentialData: "Confidential data",
+  writeAccess: "Acts in other systems",
+  autonomous: "Acts on its own",
+  customerFacing: "Seen by customers",
+  peopleDecisions: "Decides about people",
+  trainsOnData: "Trains on your data",
   // Entries from before systems were records of their own.
   dataSources: "Data",
 };
-const label = (field: string) => FIELDS[field] ?? field.charAt(0).toUpperCase() + field.slice(1);
+const label = (field: string, type?: string) =>
+  (field === "title" && type !== "person" ? undefined : FIELDS[field]) ??
+  field.charAt(0).toUpperCase() + field.slice(1);
 
-function show(value: unknown): string {
+const itemName = (item: { name?: string } | string, field?: string) =>
+  typeof item === "object"
+    ? item?.name
+    : field === "modules"
+      ? (READY_MODULES[item as Module]?.label ?? item)
+      : String(item);
+
+function show(value: unknown, field?: string): string {
   if (value === null || value === undefined || value === "") return "nothing";
   if (value === true) return "yes";
   if (value === false) return "no";
-  if (Array.isArray(value)) return value.map((v) => v?.name ?? String(v)).join(", ") || "nothing";
+  if (Array.isArray(value)) return value.map((v) => itemName(v, field)).join(", ") || "nothing";
   const text = String(value);
   return text.length > 200 ? `${text.slice(0, 200)}...` : text;
 }
@@ -99,11 +216,7 @@ export function Activity() {
         </p>
       )}
       {error && <Alert>{error.message}</Alert>}
-      <ol className="card" aria-label="Activity">
-        {log.data?.pages.flat().map((e) => (
-          <Entry key={e.id} event={e} />
-        ))}
-      </ol>
+      <ActivityEntries events={log.data?.pages.flat() ?? []} />
       {log.hasNextPage && (
         <button type="button" className="btn self-center" disabled={log.isFetching} onClick={() => log.fetchNextPage()}>
           Show older
@@ -113,8 +226,59 @@ export function Activity() {
   );
 }
 
+export const ActivityEntries = ({ events }: { events: AuditEvent[] }) => (
+  <ol className="card" aria-label="Activity">
+    {events.map((e) => (
+      <Entry key={e.id} event={e} />
+    ))}
+  </ol>
+);
+
+/** The last few changes to one record, for the people who can read the log. */
+export function RecordActivity({ id }: { id: string }) {
+  const { org } = useMe();
+  const { data } = useQuery({ ...queries.auditAbout(id), enabled: org.role !== "member" });
+  if (!data?.length) return null;
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="px-1">Recent activity</h2>
+      <ActivityEntries events={data.slice(0, 8)} />
+    </section>
+  );
+}
+
+/** Entries that say what's so now, and not each value from before. */
+const WHOLE = new Set(["incident.impact_set", "ai_tool.rollout_changed", "ai_tool.usage_recorded"]);
+
+/** What one entry was about, when that isn't a change from one value to another. */
+function aboutEntry({ action, before, after }: AuditEvent) {
+  const about = after ?? before;
+  if (/^system\.owner_/.test(action) && about?.owner) return `${about.owner}, ${OWNER_LABEL[about.kind as OwnerKind]}`;
+  if (/^incident\.impact_/.test(action)) {
+    const impact = IMPACT_LABEL[about?.impact as IncidentImpactLevel];
+    return action === "incident.impact_set" ? `${about?.system}: ${impact}` : String(about?.system);
+  }
+  if (action === "ai_tool.rollout_changed") {
+    return `${about?.team}: ${ROLLOUT_STATUS_LABEL[about?.status as RolloutStatus]}`;
+  }
+  if (/^ai_tool\.usage_/.test(action)) return `${about?.activeUsers} using it on ${formatPlainDay(String(about?.day))}`;
+  if (/^ai_tool\.capability_/.test(action) && about?.capability) return String(about.capability);
+  if (/^ai_request\./.test(action)) {
+    if (about?.stage) return String(about.stage);
+    return action === "ai_request.submitted" ? `${RISK_LEVEL_LABEL[about?.riskLevel as RiskLevel]} risk` : null;
+  }
+  return /^system\.status_/.test(action) ? SYSTEM_STATUS_LABEL[about?.status as SystemStatus] : null;
+}
+
 function Entry({ event }: { event: AuditEvent }) {
-  const changes = event.before && event.after ? Object.keys(event.after).filter((field) => field !== "retired") : [];
+  const changes =
+    event.before && event.after && !WHOLE.has(event.action)
+      ? Object.keys(event.after).filter((field) => !["retired", "changed", "capability"].includes(field))
+      : [];
+  // What people typed isn't in the log, only that it changed.
+  const typed = Array.isArray(event.after?.changed)
+    ? event.after.changed.map((field) => label(String(field), event.entityType))
+    : [];
   return (
     <li className="flex flex-col gap-0.5 border-b border-(--line) px-4 py-3 last:border-0">
       <p className="[overflow-wrap:anywhere]">
@@ -125,9 +289,11 @@ function Entry({ event }: { event: AuditEvent }) {
       </p>
       {changes.map((field) => (
         <p key={field} className="small [overflow-wrap:anywhere]">
-          {label(field)}: {show(event.before?.[field])} to {show(event.after?.[field])}
+          {label(field, event.entityType)}: {show(event.before?.[field], field)} to {show(event.after?.[field], field)}
         </p>
       ))}
+      {aboutEntry(event) && <p className="small [overflow-wrap:anywhere]">{aboutEntry(event)}</p>}
+      {typed.length > 0 && <p className="small">Changed: {typed.join(", ")}</p>}
       {event.after?.ownRequest === true && <p className="small">Decided on their own request</p>}
       {event.action === "scan.finished" && event.after && (
         <p className="small [overflow-wrap:anywhere]">

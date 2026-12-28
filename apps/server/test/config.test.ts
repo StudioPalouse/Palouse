@@ -45,4 +45,14 @@ describe("the server", () => {
     vi.stubEnv("MIGRATION_DATABASE_URL", "");
     await expect(import("../src/config.ts")).resolves.toBeTruthy();
   });
+
+  it("won't start with half of the settings for Microsoft Entra", async () => {
+    vi.resetModules();
+    vi.stubEnv("PALOUSE_ENTRA_CLIENT_ID", "id");
+    await expect(import("../src/config.ts")).rejects.toThrow(/PALOUSE_ENTRA_CLIENT_SECRET/);
+    vi.resetModules();
+    vi.stubEnv("PALOUSE_ENTRA_CLIENT_SECRET", "secret");
+    const { config } = await import("../src/config.ts");
+    expect(config.entra.app).toEqual({ clientId: "id", clientSecret: "secret" });
+  });
 });

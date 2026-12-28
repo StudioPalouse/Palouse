@@ -13,7 +13,7 @@ import { Alert, Icon, type IconName, RequiredNote, SelectField, TextArea, TextFi
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { ApiError, api, queries, queryClient } from "../api.ts";
+import { ApiError, api, modulesOn, queries, queryClient } from "../api.ts";
 import { CLASS_LABEL, formatMoment, plural, TIER_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { rowsFrom, SystemsField, systemsIn } from "./app-form.tsx";
@@ -41,7 +41,7 @@ function statusOf(r: AppRequest): [tone: string, icon: IconName, label: string] 
       return ["muted", "block", "Declined"];
   }
 }
-function RequestStatus({ request }: { request: AppRequest }) {
+export function RequestStatus({ request }: { request: AppRequest }) {
   const [tone, icon, label] = statusOf(request);
   return (
     <span className={`pill pill-${tone} whitespace-normal`}>
@@ -50,6 +50,9 @@ function RequestStatus({ request }: { request: AppRequest }) {
     </span>
   );
 }
+
+/** Where a page about a request goes back to. Requests for apps are on the Apps page without AI governance. */
+const BackToRequests = () => (modulesOn("ai") ? <Back to="/requests">Requests</Back> : <Back to="/apps">Apps</Back>);
 
 export function RequestList({ requests }: { requests: AppRequest[] }) {
   return (
@@ -75,7 +78,7 @@ export function NewRequest() {
   return (
     <>
       <PageHeader
-        back={<Back to="/">Apps</Back>}
+        back={<BackToRequests />}
         title="Ask for a new app"
         sub="Takes about two minutes. Personal tools with no company data don't need a request."
       />
@@ -90,7 +93,7 @@ export function EditRequest() {
   return (
     <>
       <PageHeader
-        back={<Back to="/">Apps</Back>}
+        back={<BackToRequests />}
         title={`Change your request for ${request.name}`}
         sub="Saving sends it to the reviewers again."
       />
@@ -209,7 +212,7 @@ function RequestForm({ request }: { request?: AppRequestDetail }) {
               Cancel
             </Link>
           ) : (
-            <Link to="/" className="btn">
+            <Link to={modulesOn("ai") ? "/requests" : "/apps"} className="btn">
               Cancel
             </Link>
           )}
@@ -245,7 +248,7 @@ export function RequestDetail() {
   return (
     <>
       <PageHeader
-        back={<Back to="/">Apps</Back>}
+        back={<BackToRequests />}
         title={request.name}
         sub={`${request.isYours ? "You" : request.requestedBy} asked for this app on ${formatMoment(request.createdAt)}.`}
       >

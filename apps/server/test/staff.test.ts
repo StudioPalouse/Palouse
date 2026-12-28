@@ -4,7 +4,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createAdminServer, createStaffAuth } from "../src/admin-app.ts";
 import { config } from "../src/config.ts";
-import { client, db, join, newOrganization, ownerDb, PASSWORD, signIn, uniqueEmail } from "./helpers.ts";
+import { agentFor, client, db, join, newOrganization, ownerDb, PASSWORD, signIn, uniqueEmail } from "./helpers.ts";
 import { totp } from "./totp.ts";
 
 const url = process.env.TEST_STAFF_URL ?? "";
@@ -198,7 +198,32 @@ describe("the database", () => {
       "select 1 from app_source",
       "select 1 from repo_inspection",
       "select 1 from source_connection",
+      "select 1 from identity_connection",
       "select 1 from standard",
+      "select 1 from organization_settings",
+      "select 1 from system",
+      "select 1 from system_owner",
+      "select 1 from system_update",
+      "select 1 from system_logo",
+      "select 1 from site_icon",
+      "select 1 from vendor",
+      "select 1 from use_case",
+      "select 1 from use_case_system",
+      "select 1 from use_case_artifact",
+      "select 1 from artifact",
+      "select 1 from incident",
+      "select 1 from incident_impact",
+      "select 1 from ai_council_stage",
+      "select 1 from ai_council_member",
+      "select 1 from ai_request",
+      "select 1 from ai_request_step",
+      "select 1 from ai_request_event",
+      "select 1 from ai_profile",
+      "select 1 from ai_capability",
+      "select 1 from ai_usage",
+      "select 1 from ai_rollout",
+      "select 1 from person",
+      "select 1 from team",
       "select 1 from invitation",
       "select name from app",
       "select full_name from scan",
@@ -412,10 +437,17 @@ describe("people who can't sign in", () => {
     const member = await memberOf(org.id);
     const path = `/customers/${org.id}/members/${member.id}/changes`;
     expect((await org.admin.call("POST", "/tokens", { name: "Script" })).status).toBe(201);
-    // Staff can end tokens, but not look at them.
+    const other = await customer("Not signed out");
+    await Promise.all([agentFor(org.id, "Helper"), agentFor(other.id, "Helper")]);
+    // Staff can end tokens, but not look at them. Agents end by themselves, out of reach of staff.
     await expect(staffDb.execute(sql`select name from api_token`)).rejects.toThrow();
+    for (const what of [sql`select 1 from agent_connection`, sql`delete from agent_connection`]) {
+      await expect(staffDb.execute(what)).rejects.toThrow();
+    }
     expect((await call("POST", path, { change: "sign_out", reason })).status).toBe(204);
     expect(await ownerDb.select().from(schema.apiToken).where(eq(schema.apiToken.organizationId, org.id))).toEqual([]);
+    const agents = (await ownerDb.select().from(schema.agentConnection)).map((a) => a.organizationId);
+    expect([agents.includes(org.id), agents.includes(other.id)]).toEqual([false, true]);
     expect((await org.admin.call("GET", "/me")).status).toBe(401);
     expect((await memberOf(org.id)).twoStep).toBe(true);
   });

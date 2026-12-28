@@ -12,10 +12,43 @@ const READ = [
   "GET /findings",
   "GET /findings/:id",
   "GET /systems",
+  "GET /systems/:id",
+  "GET /systems/:id/updates",
+  "GET /systems/:id/logo",
+  "GET /starter-catalog",
+  "GET /vendors",
+  "GET /vendors/:id",
+  "GET /use-cases",
+  "GET /use-cases/:id",
+  "GET /artifacts",
+  "GET /artifacts/:id",
+  "GET /incidents",
+  "GET /incidents/:id",
+  "GET /ai/tools",
+  "GET /systems/:id/ai",
+  "GET /ai/requests",
+  "GET /ai/requests/:id",
   "GET /people",
+  "GET /people/:id",
   "GET /teams",
+  "GET /teams/:id",
+  "GET /search",
+  "GET /export/:dataset",
 ];
-const WRITE = [...READ, "POST /apps", "PATCH /apps/:id", "POST /apps/:id/scans", "POST /repo-inspections"];
+const WRITE = [
+  ...READ,
+  "POST /apps",
+  "PATCH /apps/:id",
+  "POST /apps/:id/scans",
+  "POST /repo-inspections",
+  "POST /systems",
+  "POST /systems/:id/updates",
+  // These wait for review, whoever's token it is.
+  "POST /use-cases",
+  "POST /artifacts",
+  "POST /ai/requests",
+  "POST /systems/:id/ai/usage",
+];
 
 /**
  * Every route that an API token can use. A route that isn't here is closed to them, so a new one stays closed

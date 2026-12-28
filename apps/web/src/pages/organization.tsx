@@ -1,11 +1,12 @@
-import { KEEP_DELETED_MONTHS, TWO_STEP_SKIP_DAYS } from "@palouse/schemas";
+import { KEEP_DELETED_MONTHS, type Module, READY_MODULES, TWO_STEP_SKIP_DAYS } from "@palouse/schemas";
 import { Alert, Icon, SelectField, TextField } from "@palouse/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { api, currentOrg, queries, queryClient } from "../api.ts";
+import { api, currentOrg, modulesOn, queries, queryClient } from "../api.ts";
 import { ROLE_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
+import { AllAgents } from "./agents.tsx";
 import { AllTokens } from "./tokens.tsx";
 
 /** For people in more than one organization. */
@@ -76,9 +77,11 @@ export function Organization() {
         <>
           <Rename key={org.id} name={org.name} slug={org.slug} />
           <TwoStepSetting key={`${org.id}${org.requireTwoStep}`} required={org.requireTwoStep} />
+          <ModuleSetting key={`modules${org.id}${org.modules}`} on={org.modules} />
           {(aiReviewAvailable || org.aiReview) && (
             <AiReviewSetting key={`ai${org.id}${org.aiReview}`} on={org.aiReview} />
           )}
+          <AllAgents />
           <AllTokens />
         </>
       ) : (
@@ -89,11 +92,35 @@ export function Organization() {
             <dt>Your role</dt>
             <dd>{ROLE_LABEL[org.role]}</dd>
             <dt>Two-step sign-in</dt>
-            <dd>{org.requireTwoStep ? "Required for everyone" : "Required for admins and reviewers"}</dd>
+            <dd>
+              {org.requireTwoStep
+                ? "Required for everyone"
+                : modulesOn("ai")
+                  ? "Required for admins, reviewers and the AI council"
+                  : "Required for admins and reviewers"}
+            </dd>
             <dt>AI review</dt>
             <dd>{org.aiReview ? "On. Scans send code to Anthropic" : "Off"}</dd>
           </dl>
           <p className="small muted pt-3">Only admins can change these.</p>
+        </section>
+      )}
+      {modulesOn("ai") && (
+        <section className="card flex max-w-[560px] flex-col gap-4 p-5">
+          <h2>AI council</h2>
+          <p>{isAdmin ? "Set up" : "See"} the stages a request for an AI tool goes through, and who decides.</p>
+          <Link to="/council" className="btn self-start">
+            AI council
+          </Link>
+        </section>
+      )}
+      {modulesOn() && (
+        <section className="card flex max-w-[560px] flex-col gap-4 p-5">
+          <h2>Import and export</h2>
+          <p>{isAdmin ? "Bring in lists you already keep, or download" : "Download"} what's here as CSV files.</p>
+          <Link to="/import" className="btn self-start">
+            Import and export
+          </Link>
         </section>
       )}
       <Policies />
@@ -137,7 +164,10 @@ function Rename({ name, slug }: { name: string; slug: string }) {
   );
 }
 
-/** Admins and reviewers need it either way, because they can change who gets in or see every finding. */
+/**
+ * Admins, reviewers and the AI council need it either way, because they can change who gets in, see every finding or
+ * decide what sees company data.
+ */
 export function TwoStepChoice({ value, onChange }: { value: boolean; onChange: (required: boolean) => void }) {
   return (
     <fieldset className="flex flex-col gap-3">
@@ -149,7 +179,7 @@ export function TwoStepChoice({ value, onChange }: { value: boolean; onChange: (
           [
             false,
             "Only admins and reviewers",
-            "Members can still turn it on. Palouse shows a warning until it's for everyone.",
+            "If you use AI governance, so do people on the AI council. Members can still turn it on. Palouse shows a warning until it's for everyone.",
           ],
         ] as const
       ).map(([required, label, about]) => (
@@ -196,6 +226,61 @@ function TwoStepSetting({ required }: { required: boolean }) {
       {save.error && <Alert>{save.error.message}</Alert>}
       <button type="submit" className="btn self-start" disabled={save.isPending || value === required}>
         Save choice
+      </button>
+    </form>
+  );
+}
+
+/** Only the ones that are ready. */
+export function ModuleList({ on, onChange }: { on: Module[]; onChange: (on: Module[]) => void }) {
+  return (
+    <ul className="flex flex-col rounded-(--radius-card) border border-(--line)">
+      {(Object.entries(READY_MODULES) as [Module, { label: string; about: string }][]).map(
+        ([key, { label, about }]) => (
+          <li key={key} className="border-b border-(--line) last:border-0">
+            <label className="flex cursor-pointer items-start gap-3 p-4">
+              <input
+                type="checkbox"
+                className="mt-1 size-4 shrink-0 accent-(--primary)"
+                checked={on.includes(key)}
+                onChange={(e) => onChange(e.target.checked ? [...on, key] : on.filter((k) => k !== key))}
+              />
+              <span>
+                <span className="font-semibold">{label}</span>
+                <span className="block">{about}</span>
+              </span>
+            </label>
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}
+
+function ModuleSetting({ on }: { on: Module[] }) {
+  const [value, setValue] = useState(on);
+  const changed = (Object.keys(READY_MODULES) as Module[]).filter((m) => value.includes(m) !== on.includes(m));
+  const save = useMutation({
+    mutationFn: () =>
+      api.updateOrganization({ modules: Object.fromEntries(changed.map((m) => [m, value.includes(m)])) }),
+    // What's in the menu and on most pages depends on it.
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+  return (
+    <form
+      id="modules"
+      className="card flex max-w-[560px] flex-col gap-4 p-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <h2>Modules</h2>
+      <p>Turn on the parts of Palouse you want to use. Turning one off hides it, and keeps what's in it.</p>
+      <ModuleList on={value} onChange={setValue} />
+      {save.error && <Alert>{save.error.message}</Alert>}
+      <button type="submit" className="btn self-start" disabled={save.isPending || !changed.length}>
+        Save modules
       </button>
     </form>
   );

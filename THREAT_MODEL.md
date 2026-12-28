@@ -1,0 +1,113 @@
+# Palouse threat model
+
+Use this file to review changes to Palouse itself. The optional AI review inside Palouse processes customer repositories. GitHub checks pull requests to Palouse. Any AI feedback on those changes is advisory. These have separate data flows and permissions.
+
+This model describes the protections changes must preserve. Check the implementation and tests for the affected path. [SPEC.md](SPEC.md) sections 2, 4, 7 and 14 define the intended behavior. [Milestones](docs/milestones.md) track delivery. [Customer policies](apps/web/src/pages/policies.tsx) describe the hosted service.
+
+## What needs protection
+
+- **Customer data** includes private source, excerpts, findings, app and system inventories, people, requests and even the existence of records in search results.
+- **Authority** comes from sessions, invitations, API tokens, GitHub installations, connected Microsoft tenants, staff access and deployment credentials. A customer admin controls one organization. Staff use a separate support portal.
+- **Decisions and evidence** depend on the right repository revision, accurate scan coverage, current permissions and a verifiable activity history.
+- **Availability** depends on bounded downloads, parsing, background work, scanner resources and paid model calls.
+
+Assume an unauthenticated caller, a member with limited rights, a former owner or a holder of a stolen token can choose request parameters directly. A repository author controls files and text even in a private repository. Treat scanner output, model responses and third-party data as untrusted.
+
+## Where trust changes
+
+### Browser or script to the API
+
+[HTTP handling](apps/server/src/http.ts) and [API entry points](apps/server/src/app.ts) enforce request limits, browser origin checks for changes, authentication and two-step sign-in. Preserve recent confirmation for sensitive operations. Bind invitations, account recovery and organization selection to the verified person. Check suspension, deletion and revocation on subsequent access.
+
+A bearer token replaces the cookie. Its authority is the intersection of its one organization, [allowed routes](apps/server/src/token-routes.ts) and the holder's current rights. Keep issuance read-only by default, store only the token hash and enforce expiry. Even an admin's write token cannot lower risk, approve, waive, publish, manage people or create tokens.
+
+### Agents over MCP
+
+- [The connection](packages/core/src/agent-connections.ts) decides what an agent reaches, and the token only names it. Look it up on every call, matched to the token's person, client and organization, along with membership, role, two-step sign-in, modules and whether the organization is open. Refuse fresh tokens on the same check.
+- `/mcp` takes a bearer token and never the cookie, and refuses other websites. An agent's token is no use on the rest of the API. An API token works at `/mcp` with what it already may do.
+- Reading is a [read-only transaction](packages/core/src/context.ts), for connections and for read tokens. Hiding a tool isn't the protection.
+- [The list of tools](apps/server/src/mcp-tools.ts) is fixed by a test. None may approve, decide, waive or change settings. Each calls core as the person, so it can't see more than they can.
+- Everything an agent says about itself is a claim. [Only its website](apps/server/src/agent-auth.ts) is checked, when its id is an address there. Read that page with the guarded client, and drop the fields of a registration that would have the sign-in library call an address by itself.
+- Connecting asks every time and needs a recent code. Open only the sign-in library's addresses that agents need, and keep its own consent address closed.
+- Answers carry text that people typed, so they say so, and keys are taken out. That lowers the risk of a planted instruction and doesn't remove it, which is why no tool can decide anything.
+- Support can end someone's agents by signing them out, without seeing them: the entry in the activity log triggers it.
+
+### API and workers to PostgreSQL
+
+Build [context](packages/core/src/context.ts) from checked membership. Enforce access in core. Scope transactions and joins by organization, with [database scope](packages/db/src/index.ts), forced row-level security, tenant-aware references and restricted grants as additional safeguards. Keep pre-membership lookups and worker queue access narrowly scoped. Re-enter the correct tenant for job data.
+
+- Members see findings only for apps they added or own, and only their own app requests. Admins and reviewers have broader access within the organization. Apply those rules to search, counts, links, notifications and exports. Token search must omit app requests.
+- Gate module-specific data even on direct requests. Disabling a module preserves its records. Preserve the base app-to-system links. Ownership applies only to the named system and ends on removal.
+- Keep `palouse_app` separate from migration credentials. The [staff portal](apps/server/src/admin.ts) uses separate accounts, two-step sign-in and `palouse_staff`. Check [column grants](packages/db/drizzle/0014_staff.sql) and later migrations. Staff may see operational status and limited failure details. Keep findings, code, app and repo names out of the portal.
+
+### Systems, owners and pictures
+
+- Ownership is checked again on every change, inside the transaction that makes it. An owner can name other owners and post updates that everyone reads, for that system only. Adding and deleting systems and managing vendors stay with admins. An admin who names a new vendor on a system adds it, and an owner can't.
+- Services are out of sight while their module is off, on lists, counts, search, people's pages and direct requests.
+- [Icons](packages/core/src/logos.ts) make the server open a website that a person named. Every such request goes through the [guarded client](packages/safe-fetch/src/index.ts): https on port 443, public addresses only, checked as each connection is made and again on each redirect, with limits on size and time. Icons come only from the starter catalog and from websites that the organization's systems and vendors already link to. Each organization has its own copy, so none can tell what another looked up.
+- Judge an image by its first bytes and never by what a browser or server calls it. Serve it with its own type, `nosniff` and a policy that lets it load, run and reach nothing. Uploads can't be SVG.
+- Image addresses name the organization in the query, because a page can't send a header with one. Only image routes read it, and membership is checked as it is for the header.
+
+### Submissions and incidents
+
+- Anyone can send in a use case or an artifact, so treat what they hold as untrusted text that everyone reads. An owner of the system or an admin decides, and that's checked in the transaction that saves the decision. The decision names the version that was read, so nobody approves something that changed since.
+- A declined one is only for its author. [One place](packages/core/src/submission-access.ts) says who sees what, and lists, counts, links, search, notifications, emails and the activity log all go through it. An admin gets the same answer as for one that doesn't exist.
+- A token never approves, and what an owner or an admin sends in with one waits for review. Nor can it register an artifact as an app.
+- Each person can have 50 waiting, and there's an hourly limit on adding and changing them, because each one emails its reviewers. The email is checked again as it goes out, so nobody hears about something they can't open anymore.
+- Only admins add, change or delete incidents. A system's owner can record what one means for that system and no other.
+
+### AI tool requests and the council
+
+- Everyone in the organization reads every request, comment and decision, and a read token can too. Treat all of it as untrusted text. Requests for apps stay members-see-own, including on the shared page.
+- [Who can decide](packages/core/src/ai-requests.ts) is worked out from the council as it is now, inside the transaction that saves the decision, and never from what the page showed. The person who asked is left out unless they're the only admin. An admin has no say in a stage that has its own people. Only when a stage has nobody else do admins decide.
+- A decision names the version that was read. Two people deciding at once take turns, and the second finds out. The history of a request can only be added to, in the database as well.
+- The last approval adds a system, and a vendor if it's new, for someone who may not be an admin. That path is only for an approval, and only for the names in the request. It never lowers a risk level that's there.
+- Only admins change the council, with a recent code and never with a token. A seat in a stage needs two-step sign-in while the module is on. A person can read their own seats before an organization is chosen, because that's when it's decided if they need it.
+- A token can read all of this, send in a request and record usage. It can't decide, comment, withdraw or change the council or what a tool may be used for.
+- Each person can have 50 open requests, and there's an hourly limit on what sends email. Emails and the activity log hold ids and fixed values, never what people typed.
+
+### Files in and out
+
+- [Imports](packages/core/src/import.ts) are for admins and closed to API tokens. They go through the same steps as the forms, so the same checks and activity log apply. A file is applied in one transaction or not at all. Bound its size, its rows and how many are read at once.
+- [Exports](packages/core/src/export.ts) read the same lists as the pages, for the same person, so a file never holds more than they could open. Services stay out while their module is off. Cells that a spreadsheet would run as a formula are written as text.
+
+### Microsoft Entra
+
+- The tenant id that comes back from Microsoft's consent page is part of an address that anyone can edit. [Connecting](apps/server/src/entra-state.ts) needs a second step: the admin signs in to that tenant, and Microsoft's answer has to name the same tenant, our app, this attempt and an administrator role. Each step's state is signed for its own purpose and tied to the person who started it. Role, membership and module are checked again at the end.
+- Palouse's one client secret can read the app list of every connected tenant. Which tenant an organization may ask about is decided only by its own saved row.
+- [The client](packages/ingest/src/entra.ts) talks only to Microsoft's addresses, follows no redirects, and refuses a next page anywhere else, because the token goes with it. App names and links come from outside: take out hidden characters, bound them and keep only https links.
+- Results on the address are fixed words. Never show Microsoft's own error text.
+
+### GitHub to the worker and scanner
+
+Bind [GitHub state](apps/server/src/github-state.ts) to the initiating user and verify installation ownership. Use short-lived, read-only access to selected repositories. Recheck access when work runs. Keep credentials out of archives, redirects to other hosts, scanner processes and logs.
+
+The [worker](apps/server/src/worker.ts) streams the archive. Bound input and expanded sizes, file counts, time and concurrency. [Extraction](scanner/src/extract.ts) must confine ordinary files to the work area. Never install, build, resolve or execute customer code.
+
+| Deployment | Required containment |
+| --- | --- |
+| [Self-hosted](docker-compose.yml) | Networkless, unprivileged scanner with resource limits, read-only root and no Docker socket. Use a fresh job ID, validate the shared result file and clean up on failure too. |
+| [Hosted](apps/server/src/scan-fly.ts) | One disposable machine per scan, authenticated handoff, verified egress policy and [process isolation](docs/scanner-isolation.md). Refuse work if either layer fails. Destroy machines and sweep abandoned jobs. |
+
+Keep networked vulnerability database refresh separate from customer source. Treat scanner releases, rules, dependencies and CI actions as trusted code changes. Review their sources, pins, permissions and access to credentials.
+
+### Scanner to worker, storage and optional AI
+
+1. [Scanner tools](scanner/src/job.ts) must remove detected secrets across results before truncation or export. Validate size, schema and paths in [SARIF processing](packages/sarif). Render excerpts and imported text as bounded text. Never retain full source after the job.
+2. Send source and findings to Anthropic only with admin opt-in and a configured reviewer. Withhold review source if Gitleaks fails. Strip known secrets and setting values inside the scanner. Undetected secrets can still reach the provider.
+3. Give the model no tools or approval authority. [Review validation](packages/review) checks cited locations and evidence. Preserve scanner severity. AI cannot dismiss leaked secrets or vulnerable packages. Keep ruled-out findings traceable.
+4. Bind results to the right app, revision and live job lease. Preserve valid findings on failure. Missing coverage, a failed tool or a failed requested review cannot establish a pass. Never infer a fix from an unread file or a stale worker result.
+
+### Stored records to people and services
+
+Commit governed writes and [audit events](packages/core/src/audit.ts) together. Preserve per-organization ordering, insert-only access and verification of historical entries. Attribute support and token actions. Record people by ID and omit sensitive free text. Check errors, telemetry, exports, email and backups as separate disclosure paths. Keep findings and code out of email. Preserve deletion, retention and backup disclosures.
+
+## As features ship
+
+Apply these requirements when the relevant paths are introduced. See [the port checklist](docs/port-checklist.md) for status.
+
+- Guard outbound URL checks and webhooks against internal destinations through DNS resolution and redirects, with the guarded client that icons use.
+- Verify external account ownership and webhook authenticity and freshness. Ticket changes must never resolve a finding or approve a release.
+- Keep agent tools within user scope. Reserve approvals, waivers and policy publication for people. Enforce reviewer eligibility, conflicts and commit binding for decisions.
+
+Runtime monitoring of customer apps, penetration testing, discovery of unregistered apps and compromise of the host or database superuser fall outside the v1 guarantees. Review changes to deployment privileges and backup access even within those limits.
