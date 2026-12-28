@@ -330,7 +330,7 @@ They all exist now. The number is the phase that added each one, from [docs/mile
 Pointing at the repository is the main way to add an app. Palouse reads a few files and fills in the details, and a person confirms them.
 
 1. **GitHub** (GitLab later in v1). Paste a link to a public repository, or connect the GitHub App for private ones. The app asks only to read contents, metadata and organization membership. Permission to write checks is asked for when status checks arrive. An admin or reviewer picks which private repositories become apps, and nothing is read or scanned until then.
-2. **CLI or zip.** `palouse push` packs the working tree, respects `.gitignore` and prints what it will send. `.env` files are excluded, but their presence is reported.
+2. **CLI or zip.** For code that isn't on GitHub. `palouse push` packs the working tree, respects `.gitignore` and prints what it will send. An app's page takes a zip too. `.env` files are excluded, but their presence is reported. The zip waits on disk until its scan has read it, then goes. Its SHA-256 stays on the scan. An app with a repo is scanned from there and takes no uploads.
 3. **Manual registration.** For apps with no exportable source, such as Power Apps, Retool or ServiceNow. Takes a URL, a builder, an owner and the systems it uses. These apps get the external check and a policy questionnaire, and the UI always labels them "URL only", so nobody mistakes that for a source scan.
 
 **What the repository fills in:**

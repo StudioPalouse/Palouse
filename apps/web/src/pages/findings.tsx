@@ -731,7 +731,7 @@ export function AppFindings({ app }: { app: App }) {
         <section className="card overflow-hidden" aria-labelledby="open-findings">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-(--line) px-4 py-3">
             <h2 id="open-findings">Open findings</h2>
-            {app.source && <CopyPrompt appId={app.id} end />}
+            {app.sourceKind !== "url" && <CopyPrompt appId={app.id} end />}
           </div>
           {findings.data.more && <p className="px-4 pt-3">Showing the 1,000 most serious.</p>}
           <ByReach findings={findings.data.findings} />
@@ -762,6 +762,7 @@ const scanLine = (s: ScanSummary) =>
   [
     s.counts && `${s.counts.opened} new, ${s.counts.resolved} fixed`,
     s.commit && `commit ${s.commit.slice(0, 7)}`,
+    s.uploadHash && "uploaded",
     s.requestedBy && `by ${s.requestedBy}`,
   ]
     .filter(Boolean)
@@ -826,28 +827,43 @@ export function ScanDetail() {
         <aside className="card flex flex-col gap-3.5 p-5">
           <h2>What was scanned</h2>
           <dl className="facts">
-            <dt>Repo</dt>
-            <dd>
-              <a href={s.repo.url} target="_blank" rel="noreferrer">
-                {s.repo.fullName}
-              </a>
-            </dd>
-            {s.repo.folder && (
+            {s.repo ? (
               <>
-                <dt>Folder</dt>
-                <dd>{s.repo.folder}</dd>
+                <dt>Repo</dt>
+                <dd>
+                  <a href={s.repo.url} target="_blank" rel="noreferrer">
+                    {s.repo.fullName}
+                  </a>
+                </dd>
+                {s.repo.folder && (
+                  <>
+                    <dt>Folder</dt>
+                    <dd>{s.repo.folder}</dd>
+                  </>
+                )}
+                <dt>Branch</dt>
+                <dd>{s.branch}</dd>
+                <dt>Commit</dt>
+                <dd className="font-mono text-[13px]">{s.commit?.slice(0, 12) ?? "Not read"}</dd>
+              </>
+            ) : (
+              <>
+                <dt>Code</dt>
+                <dd>Uploaded as a zip</dd>
+                <dt>SHA-256</dt>
+                <dd className="font-mono text-[13px] [overflow-wrap:anywhere]">{s.uploadHash}</dd>
               </>
             )}
-            <dt>Branch</dt>
-            <dd>{s.branch}</dd>
-            <dt>Commit</dt>
-            <dd className="font-mono text-[13px]">{s.commit?.slice(0, 12) ?? "Not read"}</dd>
             <dt>Files</dt>
             <dd>{s.files ?? "Not read"}</dd>
             <dt>Known flaws as of</dt>
             <dd>{s.vulnerabilityDataAt ? formatMoment(s.vulnerabilityDataAt) : "Not read"}</dd>
           </dl>
-          <p className="small muted">Only the newest code is scanned. Secrets deleted in older commits aren't found.</p>
+          <p className="small muted">
+            {s.repo
+              ? "Only the newest code is scanned. Secrets deleted in older commits aren't found."
+              : "The code itself wasn't kept. The SHA-256 of a zip shows if it's the same one."}
+          </p>
         </aside>
       </div>
     </>

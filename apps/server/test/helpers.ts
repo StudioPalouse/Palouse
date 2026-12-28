@@ -1,4 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { newInvitationToken } from "@palouse/core";
 import { createDb, schema } from "@palouse/db";
 import { createEntra, createGitHub } from "@palouse/ingest";
@@ -8,6 +11,7 @@ import { eq } from "drizzle-orm";
 import { createServer } from "../src/app.ts";
 import { createAuth } from "../src/auth.ts";
 import { config } from "../src/config.ts";
+import { createUploads } from "../src/uploads.ts";
 import { startFakeGitHub } from "./fake-github.ts";
 import { startFakeMicrosoft } from "./fake-microsoft.ts";
 
@@ -25,6 +29,8 @@ export const entraClient = createEntra(microsoft.config);
 export const scans: { onScan: () => void } = { onScan: () => {} };
 /** What the stand-in for GitHub signs its messages with. */
 export const HOOK_SECRET = "only-for-tests";
+export const uploadsDir = await mkdtemp(path.join(tmpdir(), "palouse-uploads-"));
+export const uploads = createUploads(uploadsDir);
 export const server = createServer({
   db,
   auth,
@@ -37,6 +43,7 @@ export const server = createServer({
   github: githubClient,
   entra: entraClient,
   onScan: () => scans.onScan(),
+  uploads,
   readPublic: (...args) => sites.get(...args),
 });
 

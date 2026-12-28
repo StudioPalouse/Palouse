@@ -5,6 +5,7 @@ RUN npm install -g pnpm@12.25.1
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/server/package.json apps/server/
+COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
@@ -41,7 +42,8 @@ COPY --from=build /app/apps/web/dist apps/web/dist
 # Only the admin portal serves this. See deploy/fly/admin.toml.
 COPY --from=build /app/apps/web/dist-admin apps/web/dist-admin
 # Shared with the scanner container when self-hosted.
-RUN mkdir -p /jobs/in /jobs/out && chown -R node:node /jobs
+# Uploaded code waits in the other one, which the scanner can't see.
+RUN mkdir -p /jobs/in /jobs/out /uploads && chown -R node:node /jobs /uploads
 USER node
 EXPOSE 8080
 # Node runs the TypeScript directly, so there's no compile step.

@@ -11,6 +11,7 @@ import { createJobs, handlers, SCHEDULES } from "./jobs.ts";
 import { run } from "./run.ts";
 import { flyScanner } from "./scan-fly.ts";
 import { folderScanner } from "./scan-folder.ts";
+import { createUploads } from "./uploads.ts";
 import { createWorker } from "./worker.ts";
 
 const db = createDb(config.databaseUrl);
@@ -21,7 +22,8 @@ const github = createGitHub(config.github);
 const scanner =
   config.scan && ("folder" in config.scan ? folderScanner(config.scan.folder) : flyScanner(config.scan.fly));
 const reviewer = config.review && { model: config.review.model, ask: claude(config.review) };
-const worker = scanner ? createWorker({ db, github, scanner, reviewer }) : null;
+const uploads = createUploads(config.uploadsDir);
+const worker = scanner ? createWorker({ db, github, scanner, uploads, reviewer }) : null;
 const jobs = createJobs({ db, handlers: handlers(db, config, github), schedules: SCHEDULES });
 const app = createServer({
   db,
@@ -29,7 +31,7 @@ const app = createServer({
   config,
   github,
   entra: createEntra(config.entra),
-  ...(worker ? { onScan: worker.wake } : {}),
+  ...(worker ? { onScan: worker.wake, uploads } : {}),
   onJob: jobs.wake,
   ...(existsSync(webRoot) ? { webRoot } : {}),
   ...(config.siteIcons ? { readPublic: safeGet } : {}),
@@ -38,7 +40,7 @@ worker?.start();
 jobs.start();
 run(app, {
   config,
-  busy: () => !!worker?.busy() || jobs.busy(),
+  busy: () => !!worker?.busy() || jobs.busy() || uploads.busy(),
   // Whatever is running goes back in the queue, for the next server.
   finish: () => Promise.all([worker?.stop(), jobs.stop()]),
   close: () => db.close(),

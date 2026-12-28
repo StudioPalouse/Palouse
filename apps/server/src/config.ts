@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DEFAULT_MODEL } from "@palouse/review";
 import { mailConfig } from "./mail.ts";
 import type { FlyConfig } from "./scan-fly.ts";
@@ -90,6 +92,8 @@ export const config = {
     graphUrl: env.PALOUSE_ENTRA_GRAPH_URL || undefined,
   },
   scan: scanConfig(env),
+  /** Where uploaded code waits for its scan. It needs room for 1 GB, and nothing else may use it. */
+  uploadsDir: env.PALOUSE_UPLOADS_DIR || join(tmpdir(), "palouse-uploads"),
   /** The AI review. Without a key nobody can turn it on, and with one it's still off until an admin does. */
   review: env.ANTHROPIC_API_KEY
     ? {

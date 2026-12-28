@@ -84,6 +84,8 @@ Bind [GitHub state](apps/server/src/github-state.ts) to the initiating user and 
 
 Anyone can call [the address that GitHub sends messages to](apps/server/src/github-hook.ts). Check the signature over the raw body, in constant time, before reading any of it, and bound its size. A message names an installation and never an organization, and several organizations can have connected the same one. The [database policy](packages/db/drizzle/0025_github_webhooks.sql) for finding them only allows reading connections with that id. Everything after that runs inside one organization. Take only ids from the message and [ask GitHub](packages/core/src/github-news.ts) for the rest, so an old, repeated or out-of-order message can't save something wrong. Do each delivery once. A repo that was public and is private now has to be linked again, and its new name isn't shown.
 
+People and scripts can also [upload a zip](apps/server/src/uploads.ts). Check that they may scan the app before reading any of it. Write it straight to a private folder the scanner can't see, with limits on its size and on how many can wait, and delete it once it's scanned, whatever happened. Never open it in the server. [Unpacking](scanner/src/unzip.ts) happens inside the scanner's isolation. A zip that holds something it can't read, or a name that points outside, fails the scan, so that nothing is passed over in silence. Settings files with values in them are named and not opened.
+
 The [worker](apps/server/src/worker.ts) streams the archive. Bound input and expanded sizes, file counts, time and concurrency. [Extraction](scanner/src/extract.ts) must confine ordinary files to the work area. Never install, build, resolve or execute customer code.
 
 | Deployment | Required containment |

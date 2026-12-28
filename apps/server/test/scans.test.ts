@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -13,10 +14,23 @@ import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { flyScanner } from "../src/scan-fly.ts";
 import { folderScanner } from "../src/scan-folder.ts";
-import { capped, ScanError, type Scanner } from "../src/scanner.ts";
+import { capped, MAX_ARCHIVE, ScanError, type Scanner } from "../src/scanner.ts";
+import { createUploads } from "../src/uploads.ts";
 import { createWorker } from "../src/worker.ts";
 import { repos } from "./fake-github.ts";
-import { type Client, db, github, githubClient, join, newOrganization, ownerDb, scans } from "./helpers.ts";
+import {
+  type Client,
+  db,
+  github,
+  githubClient,
+  join,
+  newOrganization,
+  ownerDb,
+  scans,
+  server,
+  uploads,
+  uploadsDir,
+} from "./helpers.ts";
 
 type Hit = { rule: string; path?: string; code?: string };
 /** What the scanner container sends back. */
@@ -72,7 +86,7 @@ const reviewer = {
   model: "test-model",
   ask: (async (question) => ({ data: answers(question), tokens: { input: 1, output: 1 } })) satisfies Ask,
 };
-const worker = createWorker({ db, github: githubClient, scanner: (job) => run(job), reviewer });
+const worker = createWorker({ db, github: githubClient, scanner: (job) => run(job), uploads, reviewer });
 const gives = (...args: Parameters<typeof answer>) => {
   run = async ({ archive }) => {
     for await (const _ of await archive());
@@ -642,6 +656,7 @@ describe("a worker that disappears", () => {
     const leaving = createWorker({
       db,
       github: githubClient,
+      uploads,
       scanner: ({ signal }) =>
         new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
     });
@@ -834,5 +849,210 @@ describe("scanning on a machine of its own", () => {
     await expect(fly.scanner(jobOf())).rejects.toThrow();
     expect(fly.machines.size).toBe(0);
     fly.close();
+  });
+});
+
+/** In this file because test files share a queue, and only one of them may have workers. */
+describe("code that was uploaded", () => {
+  const outer = worker.wake;
+  const nothing = {
+    version: 1,
+    error: null,
+    files: { files: 3, seen: 3 },
+    notes: ["Palouse didn't open these settings files: .env. Leave them out of the zip next time."],
+    vulnerabilityDataAt: new Date().toISOString(),
+    tools: TOOLS.map((name) => ({
+      name,
+      version: "1.0.0",
+      ok: true,
+      ms: 1,
+      error: null,
+      sarif: { version: "2.1.0", runs: [] },
+    })),
+  };
+  let got = Buffer.alloc(0);
+  let run: Scanner;
+  const reads: Scanner = async ({ archive }) => {
+    got = Buffer.alloc(0);
+    for await (const chunk of await archive()) got = Buffer.concat([got, chunk]);
+    return nothing;
+  };
+  const uploader = createWorker({ db, github: githubClient, scanner: (job) => run(job), uploads });
+
+  type Who = { call: Client; cookie: string };
+  let orgId: string;
+  let admin: Who;
+  let owner: Who;
+  let stranger: Who;
+  let elsewhere: Who;
+  beforeAll(async () => {
+    orgId = (await newOrganization("Uploads")).id;
+    [admin, owner, stranger] = [await join(orgId, "admin"), await join(orgId, "member"), await join(orgId, "member")];
+    elsewhere = await join((await newOrganization("Elsewhere")).id, "admin");
+    scans.onScan = uploader.wake;
+    run = reads;
+  });
+  afterAll(() => {
+    scans.onScan = outer;
+  });
+
+  const zip = (more = randomBytes(2_000)) => Buffer.concat([Buffer.from("PK\x03\x04", "latin1"), more]);
+  const send = async (who: Who, id: string, body: Buffer | ReadableStream, headers: Record<string, string> = {}) => {
+    const res = await server.request(`/api/v1/apps/${id}/source`, {
+      method: "POST",
+      headers: { cookie: who.cookie, origin: "http://localhost:3100", "palouse-organization": orgId, ...headers },
+      body: body as BodyInit,
+      ...{ duplex: "half" },
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  const newApp = async (who = owner) =>
+    (await who.call("POST", "/apps", { name: "Exported", riskTier: "team" })).body.id as string;
+  const waiting = () => readdir(uploadsDir);
+
+  describe("uploading code", () => {
+    it("scans exactly what was sent, records its hash, and keeps none of it", async () => {
+      const id = await newApp();
+      const code = zip();
+      const hash = createHash("sha256").update(code).digest("hex");
+      const { status, body } = await send(owner, id, code);
+      expect([status, body.uploadHash]).toEqual([202, hash]);
+      await uploader.idle();
+      expect(got.equals(code)).toBe(true);
+      expect(await waiting()).toEqual([]);
+      expect((await owner.call("GET", `/scans/${body.id}`)).body).toMatchObject({
+        status: "done",
+        repo: null,
+        branch: null,
+        commit: null,
+        uploadHash: hash,
+        files: 3,
+        notes: nothing.notes,
+      });
+      expect((await owner.call("GET", `/apps/${id}`)).body).toMatchObject({
+        sourceKind: "upload",
+        source: null,
+        status: "needs_review",
+        lastScan: { uploadHash: hash },
+      });
+      const log = (await admin.call("GET", "/audit")).body;
+      expect(log.filter((e: { action: string }) => e.action === "scan.uploaded")).toMatchObject([
+        { after: { uploadHash: hash } },
+      ]);
+      // Pressing Scan can't work, because the code is gone.
+      expect((await owner.call("POST", `/apps/${id}/scans`)).body.error).toMatch(/upload its code/);
+    });
+
+    it("is for people who can scan the app", async () => {
+      const id = await newApp();
+      expect((await send(stranger, id, zip())).status).toBe(403);
+      expect((await send(elsewhere, id, zip())).status).toBe(403);
+      expect((await send(elsewhere, id, zip(), { "palouse-organization": "" })).status).not.toBe(202);
+      expect((await send(owner, id, zip(), { origin: "https://evil.example" })).status).toBe(403);
+      expect((await send(admin, id, zip())).status).toBe(202);
+      await uploader.idle();
+      expect(await waiting()).toEqual([]);
+    });
+
+    it("refuses what isn't a zip or is too large, and leaves nothing behind", async () => {
+      const id = await newApp();
+      expect((await send(owner, id, Buffer.from("hello"))).body.error).toMatch(/Choose a zip/);
+      expect((await send(owner, id, Buffer.from("PK"))).status).toBe(400);
+      expect((await send(owner, id, zip(), { "content-length": String(MAX_ARCHIVE + 1) })).status).toBe(413);
+      // Without saying how long it is.
+      const block = zip(Buffer.alloc(4_000_000));
+      let sent = 0;
+      const endless = new ReadableStream({
+        pull(to) {
+          sent += block.length;
+          to.enqueue(new Uint8Array(block));
+        },
+      });
+      expect((await send(owner, id, endless)).status).toBe(413);
+      expect(sent).toBeLessThan(MAX_ARCHIVE + 40_000_000);
+      expect(await waiting()).toEqual([]);
+      expect((await owner.call("GET", `/apps/${id}`)).body.status).toBe("not_scanned");
+    });
+
+    it("deletes the code when the scan fails too", async () => {
+      const id = await newApp();
+      run = async () => ({ ...nothing, error: "The zip is damaged. Make it again, then upload it.", tools: [] });
+      const { body } = await send(owner, id, zip());
+      await uploader.idle();
+      run = reads;
+      expect((await owner.call("GET", `/scans/${body.id}`)).body).toMatchObject({
+        status: "failed",
+        error: expect.stringMatching(/damaged/),
+      });
+      expect(await waiting()).toEqual([]);
+    });
+
+    it("takes one at a time for each app, and says so before the second is sent", async () => {
+      const id = await newApp();
+      scans.onScan = () => {};
+      expect((await send(owner, id, zip())).status).toBe(202);
+      expect((await send(owner, id, zip())).body.error).toMatch(/being scanned/);
+      expect(await waiting()).toHaveLength(1);
+      scans.onScan = uploader.wake;
+      uploader.wake();
+      await uploader.idle();
+      expect(await waiting()).toEqual([]);
+    });
+
+    it("asks for it again when the server restarted before the scan", async () => {
+      const id = await newApp();
+      scans.onScan = () => {};
+      const { body } = await send(owner, id, zip());
+      scans.onScan = uploader.wake;
+      await uploads.drop(body.id);
+      uploader.wake();
+      await uploader.idle();
+      expect((await owner.call("GET", `/scans/${body.id}`)).body).toMatchObject({
+        status: "failed",
+        error: expect.stringMatching(/Upload it again/),
+      });
+    });
+
+    it("doesn't mix with a repo", async () => {
+      const id = await newApp(admin);
+      scans.onScan = () => {};
+      const { body } = await send(admin, id, zip());
+      const inspection = (await admin.call("POST", "/repo-inspections", { repo: "acme/public-app" })).body.id;
+      await admin.call("PATCH", `/apps/${id}`, { inspectionId: inspection });
+      scans.onScan = uploader.wake;
+      uploader.wake();
+      await uploader.idle();
+      expect((await admin.call("GET", `/scans/${body.id}`)).body.error).toMatch(/linked to another repo/);
+      expect((await admin.call("GET", `/apps/${id}`)).body).toMatchObject({ sourceKind: "github", lastScan: null });
+      expect((await send(admin, id, zip())).body.error).toMatch(/scan it from there/);
+      expect(github.requests.length).toBeGreaterThan(0);
+    });
+
+    it("never lets a scan say it had both, or neither", async () => {
+      const id = await newApp();
+      const row = { organizationId: orgId, appId: id, trigger: "manual", folder: "", status: "done" } as const;
+      await expect(ownerDb.insert(schema.scan).values(row)).rejects.toThrow();
+      const repo = { repoId: "1", fullName: "a/b", branch: "main" };
+      await expect(ownerDb.insert(schema.scan).values({ ...row, ...repo, uploadHash: "x" })).rejects.toThrow();
+      expect(await ownerDb.select().from(schema.scan).where(eq(schema.scan.appId, id))).toEqual([]);
+    });
+  });
+
+  it("empties the folder when it starts, and only holds so many", async () => {
+    const dir = await mkdtemp(path(tmpdir(), "palouse-uploads-"));
+    await writeFile(path(dir, "left.zip"), "old");
+    const mine = createUploads(dir);
+    const add = () => mine.receive(new Blob([new Uint8Array(zip())]).stream(), null, async ({ id }) => id);
+    const ids = [await add(), await add(), await add(), await add(), await add()];
+    expect((await readdir(dir)).sort()).toEqual(ids.map((id) => `${id}.zip`).sort());
+    await expect(add()).rejects.toThrow("Too much is waiting");
+    await mine.drop(ids[0] ?? "");
+    await add();
+    // Saving the scan went wrong.
+    await mine.drop(ids[1] ?? "");
+    await expect(
+      mine.receive(new Blob([new Uint8Array(zip())]).stream(), null, () => Promise.reject(new Error("no"))),
+    ).rejects.toThrow("no");
+    expect(await readdir(dir)).toHaveLength(4);
   });
 });

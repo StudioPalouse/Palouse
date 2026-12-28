@@ -829,8 +829,11 @@ export type ScanSummary = {
   step: ScanStep | null;
   /** Missing when the account is gone. */
   requestedBy: string | null;
-  branch: string;
+  /** Null when the code was uploaded. */
+  branch: string | null;
   commit: string | null;
+  /** SHA-256 of the zip that was uploaded. Null when the code came from a repo. */
+  uploadHash: string | null;
   error: string | null;
   /** What wasn't checked, and why. */
   notes: string[];
@@ -841,7 +844,8 @@ export type ScanSummary = {
 };
 export type Scan = ScanSummary & {
   app: PersonRef;
-  repo: { fullName: string; url: string; folder: string };
+  /** Null when the code was uploaded. */
+  repo: { fullName: string; url: string; folder: string } | null;
   files: number | null;
   /** Null when the AI review is off or didn't finish. */
   review: ScanReview | null;
