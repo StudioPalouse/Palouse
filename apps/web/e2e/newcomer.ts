@@ -1,6 +1,6 @@
 import type { Browser, Page } from "@playwright/test";
 import { totp } from "../../server/test/totp.ts";
-import { check, expect } from "./check.ts";
+import { check, expect, watch } from "./check.ts";
 import { emailedLink } from "./mail.ts";
 
 /** Signs up for an organization of its own, because modules change the menu for everyone in it. */
@@ -17,8 +17,7 @@ export async function newcomer(
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const page = await context.newPage();
   const errors: string[] = [];
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  page.on("pageerror", (e) => errors.push(e.message));
+  watch(page, errors);
   const shot = (name: string) => page.screenshot({ path: `test-results/shots/${size}-${name}.png`, fullPage: true });
   const menu = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
   /** On a phone, whatever isn't in the bar is on the More page. */
@@ -68,8 +67,7 @@ export async function colleague(browser: Browser, page: Page, name: string, emai
   const link = await page.getByLabel("Invitation link").inputValue();
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const theirs = await context.newPage();
-  theirs.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  theirs.on("pageerror", (e) => errors.push(e.message));
+  watch(theirs, errors);
   await theirs.goto(link);
   await theirs.getByLabel("Your name").fill(name);
   await theirs.getByLabel("Password", { exact: true }).fill("a long test password");

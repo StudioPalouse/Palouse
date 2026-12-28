@@ -1,9 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
 /**
  * Accessible, nothing off the side of the screen, and nothing blocked by the security policy. On a phone, also no
- * field that makes an iPhone zoom in and no button too short to tap.
+ * field that makes an iPhone zoom in and no control too short to tap.
  */
 export async function check(page: Page) {
   const { violations } = await new AxeBuilder({ page })
@@ -14,20 +14,55 @@ export async function check(page: Page) {
   const small = await page.evaluate(() => {
     if (!matchMedia("(pointer: coarse)").matches) return [];
     const fields = [...document.querySelectorAll("input:not([type=checkbox], [type=radio]), select, textarea")];
-    const buttons = [...document.querySelectorAll<HTMLElement>(".btn, .choices > button")];
+    // Links in a line of text can be shorter. Whatever stands on its own can't.
+    const controls = [
+      ...document.querySelectorAll(
+        "button, .btn, summary, select, textarea, [role=option], nav a, .finding-row, input:not([type=checkbox], [type=radio], [type=hidden], [type=file]), label:has(input[type=checkbox], input[type=radio])",
+      ),
+    ];
+    const height = (control: Element) => control.getBoundingClientRect().height;
     return [
       ...fields.filter((field) => Number.parseFloat(getComputedStyle(field).fontSize) < 16),
-      ...buttons.filter((button) => button.offsetHeight > 0 && button.offsetHeight < 44),
+      // Half a pixel is lost to rounding.
+      ...controls.filter((control) => height(control) > 1 && height(control) < 43.5),
     ].map((element) => element.outerHTML);
   });
   expect(small).toEqual([]);
 }
 
+/** Safari always lets a page copy after a tap, never lets a test read it back, and has no permission to ask for. */
+export async function allowCopying(context: BrowserContext): Promise<boolean> {
+  if (context.browser()?.browserType().name() === "webkit") return false;
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  return true;
+}
+
+const REFUSED = "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear";
+/**
+ * Adds what the browser complains about to a list. To take a picture, Playwright adds a stylesheet of its own. In
+ * Safari our security policy refuses it, once for each picture, and that many are left out.
+ */
+export function watch(page: Page, list: string[]) {
+  let pictures = 0;
+  if (page.context().browser()?.browserType().name() === "webkit") {
+    const take = page.screenshot.bind(page);
+    page.screenshot = (options) => {
+      pictures++;
+      return take(options);
+    };
+  }
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    if (m.text().startsWith(REFUSED) && pictures > 0) pictures--;
+    else list.push(m.text());
+  });
+  page.on("pageerror", (e) => list.push(e.message));
+}
+
 export const problems: string[] = [];
 test.beforeEach(({ page }) => {
   problems.length = 0;
-  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
-  page.on("pageerror", (e) => problems.push(e.message));
+  watch(page, problems);
 });
 test.afterEach(() => expect(problems).toEqual([]));
 

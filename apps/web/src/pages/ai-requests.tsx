@@ -556,7 +556,7 @@ export function AiRequestPage() {
             <Risk level={request.riskLevel} />
             <Reasons reasons={request.reasons} />
             <details className="w-full">
-              <summary className="min-h-6 cursor-pointer">Answers</summary>
+              <summary className="min-h-11 cursor-pointer py-2">Answers</summary>
               <ul className="flex list-disc flex-col gap-1 pt-2 pl-5">
                 {yes.map(([key, question]) => (
                   <li key={key}>{question} Yes.</li>

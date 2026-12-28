@@ -86,6 +86,7 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
 export function Bell() {
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
   const [failed, setFailed] = useState<string>();
   const { data } = useQuery({
     ...queries.notifications,
@@ -131,11 +132,15 @@ export function Bell() {
         role="dialog"
         aria-label="Notifications"
         className="news"
-        onToggle={(e) => e.newState === "open" && open()}
+        onToggle={(e) => {
+          if (e.newState !== "open") return;
+          close.current?.focus();
+          void open();
+        }}
       >
         <div className="flex items-center gap-3 border-b border-(--line) py-2 pr-2 pl-4">
           <h2 className="flex-1">Notifications</h2>
-          <button type="button" className="btn" popoverTarget={id} popoverTargetAction="hide">
+          <button ref={close} type="button" className="btn" popoverTarget={id} popoverTargetAction="hide">
             Close
           </button>
         </div>
