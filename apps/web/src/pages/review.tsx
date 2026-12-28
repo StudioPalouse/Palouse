@@ -151,12 +151,15 @@ export function PickMany({
   label: string;
   hint: string;
   none: string;
-  options: { id: string; name: string }[];
+  /** `about` is only shown when two of them have the same name. */
+  options: { id: string; name: string; about?: string | null }[];
   chosen: string[];
   onChange: (ids: string[]) => void;
 }) {
   const picked = options.filter((o) => chosen.includes(o.id));
   const left = options.filter((o) => !chosen.includes(o.id));
+  const called = ({ id, name, about }: (typeof options)[number]) =>
+    about && options.some((o) => o.id !== id && o.name === name) ? `${name} (${about})` : name;
   return (
     <div className="flex flex-col gap-2">
       <SelectField
@@ -169,7 +172,7 @@ export function PickMany({
         <option value="">{left.length ? "Choose one to add" : none}</option>
         {left.map((o) => (
           <option key={o.id} value={o.id}>
-            {o.name}
+            {called(o)}
           </option>
         ))}
       </SelectField>
@@ -177,11 +180,11 @@ export function PickMany({
         <ul aria-label={`${label}, chosen`}>
           {picked.map((o) => (
             <li key={o.id} className="flex items-center gap-3 border-b border-(--line) py-2 last:border-0">
-              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{o.name}</span>
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{called(o)}</span>
               <button
                 type="button"
                 className="btn"
-                aria-label={`Remove ${o.name}`}
+                aria-label={`Remove ${called(o)}`}
                 onClick={() => onChange(chosen.filter((id) => id !== o.id))}
               >
                 Remove

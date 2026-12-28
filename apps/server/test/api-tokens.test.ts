@@ -158,6 +158,21 @@ describe("what a token can reach", () => {
     expect((await script(token, headers)("POST", "/teams", { name: "x" })).status).toBe(403);
   });
 
+  it("works from any address, because there's no cookie for another site to use", async () => {
+    const { token } = await tokenOf(admin, { scope: "write" });
+    const call = script(token, { origin: "https://elsewhere.example" });
+    expect((await call("POST", "/apps", { name: "From elsewhere", riskTier: "team" })).status).toBe(201);
+  });
+
+  it("is in the activity log when it's made and removed, without the token", async () => {
+    const { id, token } = await tokenOf(admin);
+    await admin.call("DELETE", `/tokens/${id}`);
+    const { body } = await admin.call("GET", "/audit");
+    const actions = body.slice(0, 2).map((e: { action: string }) => e.action);
+    expect(actions).toEqual(["token.removed", "token.created"]);
+    expect(JSON.stringify(body)).not.toContain(token);
+  });
+
   it("says in the activity log that a token did it", async () => {
     const call = script((await tokenOf(admin, { scope: "write", name: "Nightly" })).token);
     await call("POST", "/apps", { name: "Made by a script", riskTier: "team" });

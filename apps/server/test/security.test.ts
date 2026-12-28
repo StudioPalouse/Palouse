@@ -18,6 +18,7 @@ import {
   newOrganization,
   ownerDb,
   PASSWORD,
+  server,
   signIn,
   uniqueEmail,
 } from "./helpers.ts";
@@ -64,6 +65,16 @@ describe("who did it", () => {
       const res = await anyone("POST", "/invitations/accept", { token, name, password: PASSWORD });
       expect([res.status, res.body.field]).toEqual([400, "name"]);
     }
+  });
+});
+
+describe("a page", () => {
+  it("only runs our own scripts, and can't be shown inside another site", async () => {
+    const policy = (await server.request("/healthz")).headers.get("content-security-policy") ?? "";
+    for (const rule of ["default-src 'none'", "script-src 'self'", "frame-ancestors 'none'", "base-uri 'none'"]) {
+      expect(policy).toContain(rule);
+    }
+    expect(policy).not.toContain("unsafe");
   });
 });
 
@@ -240,13 +251,15 @@ describe("sessions and passwords", () => {
         headers: { "content-type": "application/json", origin: config.baseUrl },
         body: JSON.stringify(body),
       });
-    const { email } = await join(org.id, "member");
+    const { email, call } = await join(org.id, "member");
     await post("request-password-reset", { email });
     await vi.waitFor(() => expect(link).not.toBe(""));
     const stored = await ownerDb.select().from(schema.verification);
     expect(JSON.stringify(stored)).not.toContain(link);
     const reset = { token: link, newPassword: "a brand new password" };
     expect((await post("reset-password", reset)).status).toBe(200);
+    // Whoever was signed in with the old one isn't anymore.
+    expect((await call("GET", "/me")).status).toBe(401);
     expect((await post("reset-password", reset)).status).toBe(400);
     expect((await signIn(email, "a brand new password")).status).toBe(200);
     // Reading someone's email isn't enough to get past the second step.

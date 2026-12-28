@@ -1,5 +1,5 @@
 import { check, expect, test } from "./check.ts";
-import { newcomer } from "./newcomer.ts";
+import { colleague, newcomer } from "./newcomer.ts";
 
 test("send in an artifact, decline it, send it again, and record an incident", async ({ browser }, info) => {
   test.setTimeout(120_000);
@@ -17,23 +17,9 @@ test("send in an artifact, decline it, send it again, and record an incident", a
   await expect(heading("Power Platform")).toBeVisible();
 
   // Someone who isn't an admin joins.
-  await page.goto("/members");
-  await page.getByLabel("Email").fill(`mia@${size}-reviews.example`);
-  await page.getByRole("button", { name: "Send invitation" }).click();
-  const link = await page.getByLabel("Invitation link").inputValue();
-  const theirs = await browser.newContext({ storageState: { cookies: [], origins: [] } });
-  const mia = await theirs.newPage();
   const herErrors: string[] = [];
-  mia.on("console", (m) => m.type() === "error" && herErrors.push(m.text()));
-  mia.on("pageerror", (e) => herErrors.push(e.message));
+  const mia = await colleague(browser, page, "Mia Tran", `mia@${size}-reviews.example`, herErrors);
   const miasShot = (name: string) => mia.screenshot({ path: `test-results/shots/${size}-${name}.png`, fullPage: true });
-  await mia.goto(link);
-  await mia.getByLabel("Your name").fill("Mia Tran");
-  await mia.getByLabel("Password", { exact: true }).fill("a long test password");
-  await mia.getByLabel("Confirm password").fill("a long test password");
-  await mia.getByRole("button", { name: "Create account" }).click();
-  await mia.getByRole("button", { name: "Skip for 7 days" }).click();
-  await expect(mia.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
 
   await mia.goto("/artifacts");
   await expect(mia.getByText("No artifacts yet.")).toBeVisible();
@@ -202,6 +188,6 @@ test("send in an artifact, decline it, send it again, and record an incident", a
   // The browser logs the answer from before signing in, the refused delete and the page that wasn't there.
   const expected = /status of 40[149]|doesn't use this part of Palouse/;
   expect([...errors, ...herErrors].filter((e) => !expected.test(e))).toEqual([]);
-  await theirs.close();
+  await mia.context().close();
   await context.close();
 });

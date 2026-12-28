@@ -36,7 +36,12 @@ beforeEach(async () => {
 
 const news = async (who: Person) =>
   (await who.call("GET", "/notifications")).body.notifications.map((n: { type: string }) => n.type);
-const stored = () => ownerDb.select().from(schema.auditEvent).where(eq(schema.auditEvent.organizationId, org.id));
+const stored = () =>
+  ownerDb
+    .select()
+    .from(schema.auditEvent)
+    .where(eq(schema.auditEvent.organizationId, org.id))
+    .orderBy(schema.auditEvent.seq);
 const jobs = () => ownerDb.select().from(schema.job).where(eq(schema.job.organizationId, org.id));
 const statuses = (path: string, people: Person[]) =>
   Promise.all(people.map(async (p) => (await p.call("GET", path)).status));
@@ -129,6 +134,11 @@ describe.each(KINDS)("$path", ({ path, make, field, type }) => {
     expect((await script("GET", "/submissions")).status).toBe(403);
     expect((await (await token(member, "read"))("GET", path)).body).toHaveLength(4);
     expect((await (await token(member, "read"))("POST", path, make("x"))).status).toBe(403);
+  });
+
+  it("tell nobody when whoever sent them could have approved them", async () => {
+    for (const who of [owner, admin]) await send(who);
+    for (const who of [owner, admin]) expect(await news(who)).toEqual([]);
   });
 
   it("wait for an admin when nobody who signs in owns the system", async () => {
@@ -226,6 +236,11 @@ describe("use cases", () => {
     expect(link.status).toBe(400);
   });
 
+  it("are approved at once for an owner of one of their systems", async () => {
+    const made = await owner.call("POST", "/use-cases", { title: "Invoices", systemIds: [other, system] });
+    expect(made.body.review).toBe("approved");
+  });
+
   it("tell the next owner when a waiting one moves to their system", async () => {
     await own(other, reviewer);
     const { id } = (await member.call("POST", "/use-cases", { title: "Invoices", systemIds: [system] })).body;
@@ -251,6 +266,21 @@ describe("use cases", () => {
 });
 
 describe("artifacts", () => {
+  it("are on their owner's page, and on the Overview while they have none", async () => {
+    const lena = (await admin.call("POST", "/people", { name: "Lena" })).body.id;
+    const make = async (name: string, more = {}) =>
+      (await admin.call("POST", "/artifacts", { name, systemId: system, ...more })).body.id;
+    await make("Hers", { ownerId: lena });
+    const nobodys = await make("Nobody's");
+    await make("Gone", { status: "retired" });
+    expect((await member.call("GET", `/people/${lena}`)).body.artifacts).toMatchObject([{ name: "Hers" }]);
+    const without = async () => (await member.call("GET", "/overview")).body.artifactsWithoutOwner;
+    expect(await without()).toEqual({ total: 1, first: [{ id: nobodys, name: "Nobody's" }] });
+    await turn({ artifacts: false });
+    expect(await without()).toEqual({ total: 0, first: [] });
+    expect((await member.call("GET", `/people/${lena}`)).body.artifacts).toBeNull();
+  });
+
   const add = async (who: Person, json: object = {}) =>
     (await who.call("POST", "/artifacts", { name: "Approvals", systemId: system, ...json })).body;
 
@@ -396,7 +426,7 @@ describe("incidents", () => {
     const log = (await stored()).filter((e) => e.action === "incident.impact_set");
     expect(log).toHaveLength(2);
     expect(log[1]).toMatchObject({ before: { impact: "affected" }, after: { impact: "mitigated" } });
-    expect(JSON.stringify(log)).not.toContain("Jo");
+    expect(JSON.stringify(log)).not.toContain("Call Jo");
     expect((await member.call("DELETE", `/incidents/${id}/impacts/${system}`)).status).toBe(403);
     expect((await owner.call("DELETE", `/incidents/${id}/impacts/${system}`)).status).toBe(204);
     expect((await owner.call("DELETE", `/incidents/${id}/impacts/${system}`)).status).toBe(404);

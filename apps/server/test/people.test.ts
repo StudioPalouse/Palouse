@@ -68,6 +68,7 @@ describe("people", () => {
       .select()
       .from(schema.auditEvent)
       .where(eq(schema.auditEvent.entityId, person.id))
+      .orderBy(schema.auditEvent.seq)
       .offset(1);
     expect(JSON.stringify(row)).not.toMatch(/Lena|Dispatcher|example\.com/);
     // The team is stored as an id and shown by its name.
@@ -82,6 +83,7 @@ describe("people", () => {
   it("can't share an email address", async () => {
     const email = uniqueEmail();
     await addPerson({ name: "One", email });
+    expect((await member.call("POST", "/people", { name: "Again", email })).status).toBe(409);
     const two = await addPerson({ name: "Two" });
     const res = await admin.call("PATCH", `/people/${two.id}`, { email });
     expect(res.status).toBe(409);

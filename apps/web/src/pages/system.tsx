@@ -20,8 +20,6 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { ApiError, api, modulesOn, queries, queryClient } from "../api.ts";
 import {
-  ARTIFACT_STATUS_LABEL,
-  ARTIFACT_TYPE_LABEL,
   CLASS_LABEL,
   CRITICALITY_LABEL,
   formatMoment,
@@ -30,7 +28,6 @@ import {
   LIFECYCLE_LABEL,
   OWNER_LABEL,
   plural,
-  REVIEW_LABEL,
   SYSTEM_STATUS_LABEL,
   TIER_LABEL,
 } from "../format.ts";
@@ -38,7 +35,7 @@ import { Back, PageHeader, useMe } from "../layout.tsx";
 import { SiteIcon, SystemLogo } from "../logo.tsx";
 import { RecordActivity } from "./activity.tsx";
 import { AiGovernance } from "./ai-tools.tsx";
-import { DeleteRecord, Linked, Row, textIn, useCaseRow } from "./directory.tsx";
+import { artifactRow, DeleteRecord, Linked, Row, textIn, useCaseRow } from "./directory.tsx";
 import { incidentRow } from "./incidents.tsx";
 import { Rename, SystemStatus } from "./systems.tsx";
 import { VendorField } from "./vendor-field.tsx";
@@ -208,17 +205,7 @@ export function SystemDetail() {
               empty="No flows, forms, bots or reports are listed yet."
               action={<AddTo to="/artifacts/new" system={id} label="Add artifact" />}
             >
-              {system.artifacts.map((a) => (
-                <Row
-                  key={a.id}
-                  to="/artifacts/$id"
-                  params={{ id: a.id }}
-                  name={a.name}
-                  about={[ARTIFACT_TYPE_LABEL[a.type], ARTIFACT_STATUS_LABEL[a.status], REVIEW_LABEL[a.review]]
-                    .filter(Boolean)
-                    .join(", ")}
-                />
-              ))}
+              {system.artifacts.map(artifactRow)}
             </Linked>
           )}
           {system.incidents && system.incidents.length > 0 && (
@@ -674,7 +661,9 @@ const EMPTY = {
   isPlatform: false,
 };
 
-function SystemForm({ kind, system }: { kind: SystemKind; system?: SystemPage }) {
+function SystemForm({ kind: first, system }: { kind: SystemKind; system?: SystemPage }) {
+  const [kind, setKind] = useState(first);
+  const services = modulesOn("services");
   const { org } = useMe();
   const navigate = useNavigate();
   const { data: starter } = useSuspenseQuery(queries.starterCatalog);
@@ -713,15 +702,14 @@ function SystemForm({ kind, system }: { kind: SystemKind; system?: SystemPage })
       if (!system) return api.createSystem({ ...input, kind });
       // An owner can't add a vendor, so one that was only ever a name stays as it is until an admin saves it.
       if (!admin && input.vendorName === system.details.vendorName) delete input.vendorName;
-      return api.updateSystem(system.id, input);
+      return api.updateSystem(system.id, services ? { ...input, kind } : input);
     },
     onSuccess: async ({ id }) => {
       await queryClient.invalidateQueries();
       await navigate({ to: KIND_PATH[kind], params: { id } });
     },
   });
-  const known =
-    kind === "system" ? starter.systems.find((s) => systemKey(s.name) === systemKey(value.name)) : undefined;
+  const known = starter.systems.find((s) => systemKey(s.name) === systemKey(value.name));
   const canFill = !system && known && (!value.vendorName || !value.category || !value.url);
   const taken = system && org.role !== "member" && save.error instanceof ApiError && save.error.status === 409;
   return (
@@ -754,6 +742,12 @@ function SystemForm({ kind, system }: { kind: SystemKind; system?: SystemPage })
             Fill in the details
           </button>
         </div>
+      )}
+      {services && (
+        <SelectField label="List it under" value={kind} onChange={(e) => setKind(e.target.value as SystemKind)}>
+          <option value="system">Systems</option>
+          <option value="service">Services</option>
+        </SelectField>
       )}
       <TextArea
         label="Description"
@@ -834,7 +828,7 @@ function SystemForm({ kind, system }: { kind: SystemKind; system?: SystemPage })
           {system ? "Save" : `Add ${kind}`}
         </button>
         <Link
-          {...(system ? { to: KIND_PATH[kind], params: { id: system.id } } : { to: LIST[kind].to })}
+          {...(system ? { to: KIND_PATH[first], params: { id: system.id } } : { to: LIST[first].to })}
           className="btn"
         >
           Cancel
@@ -889,8 +883,12 @@ export function StarterSystems() {
   );
 }
 
+/** The one category whose companies do the work themselves, so they're services where those are listed apart. */
+const PAID_OUTSIDE = "Payroll and benefits";
+
 /** Well-known systems to tick, so nobody has to type them all. */
 export function SystemPicker({ onAdded }: { onAdded: () => unknown }) {
+  const services = modulesOn("services");
   const { data: starter } = useSuspenseQuery(queries.starterCatalog);
   const [picked, setPicked] = useState<string[]>([]);
   const [search, setSearch] = useState("");
@@ -900,7 +898,13 @@ export function SystemPicker({ onAdded }: { onAdded: () => unknown }) {
       api.createSystems(
         starter.systems
           .filter((s) => picked.includes(s.name))
-          .map(({ name, vendor, category, url }) => ({ name, vendorName: vendor, category, url })),
+          .map(({ name, vendor, category, url }) => ({
+            name,
+            vendorName: vendor,
+            category,
+            url,
+            kind: services && category === PAID_OUTSIDE ? ("service" as const) : ("system" as const),
+          })),
       ),
     onSuccess: async () => {
       await queryClient.invalidateQueries();
@@ -958,7 +962,11 @@ export function SystemPicker({ onAdded }: { onAdded: () => unknown }) {
                 <SiteIcon url={s.url} name={s.name} />
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <span className="block font-semibold">{s.name}</span>
-                  <span className="small muted block">{s.listed ? "Already here" : `${s.vendor}, ${s.category}`}</span>
+                  <span className="small muted block">
+                    {s.listed
+                      ? "Already here"
+                      : `${s.vendor}, ${s.category}${services && s.category === PAID_OUTSIDE ? ", listed under Services" : ""}`}
+                  </span>
                 </span>
               </label>
             </li>

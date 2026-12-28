@@ -4,6 +4,8 @@ Everything in Patch, Studio Palouse's systems catalog, and what happens to it in
 
 Update this in every pull request that ports something: put the pull request's number under Done. If something changes on the way, say so on its line.
 
+Phase 7 compared all of this with Patch's code again. [What's different on purpose](#whats-different-on-purpose) lists what someone who used Patch might look for.
+
 - **Port:** comes over, in the phase shown.
 - **Have it:** Palouse has its own version, and that's the one we use.
 - **Drop:** doesn't come over, with the reason.
@@ -33,7 +35,7 @@ Update this in every pull request that ports something: put the pull request's n
 | Groups in the navigation, phone menu | Port, as the grouped sidebar and the More page | 2 | #126 |
 | Count of requests waiting for you, in the navigation | Port | 5 | #148 |
 | Turning features on and off | Port, as modules. Off to start with, where Patch's start on | 2 | #126 for Systems. Each of the others is offered when its phase ships |
-| Overview: counts, what needs attention | Port | 2 | #126 for what exists so far. Each phase adds its own part |
+| Overview: counts, what needs attention | Port | 2 | #126, and each later phase added its own part. #150 adds artifacts with no owner |
 | Overview: open problems | Port | 3a | #129 |
 | Overview: open incidents, waiting for your review | Port | 4 | #147 |
 | Search across records, with the keyboard | Port, and add apps, findings and requests | 2 | #126. Each phase adds its records |
@@ -46,27 +48,27 @@ Update this in every pull request that ports something: put the pull request's n
 |---|---|---|---|
 | Systems: list, filter, detail, add, edit, delete | Port onto Palouse's `system`. The fields and permissions come in phase 2, the screens in 3a | 2, 3a | #126 for the fields and permissions, #129 |
 | Kind, category, description, link, lifecycle, criticality, platform flag | Port | 2, 3a | #129 |
-| Services, listed apart | Port | 3a | #129 |
+| Services, listed apart | Port | 3a | #129, #150 for moving one between systems and services |
 | Owners: business, technical, admin, champion | Port | 2, 3a | #129 |
 | Naming an owner who has no login | Port. Palouse already lets anyone add a person by name while filling in a form | 3a | #129 |
 | An owner's access comes from the owners list | Port | 2 | #126 |
 | Someone who joins gets what their email address already owns | Have it, and the owners list builds on it | 2 | #126 |
-| People: job title, team, access (member, invited, none), what they own | Port | 2, 3a | #129 |
+| People: job title, team, access (member, invited, none), what they own | Port | 2, 3a | #129, #150 for the artifacts they own |
 | Inviting someone from their person page | Port, with Palouse's invitations | 2 | #126 |
 | Teams: description, people, use cases | Port | 2, 4 | #126, #147 |
 | Vendors: details, contact, status page, security page, their systems and incidents | Port. The incidents come in phase 4 | 3a, 4 | #129, #147 |
 | Matching vendor names, and "did you mean" for typos | Port | 3a | #129 |
 | Only admins add vendors, except through an approved AI tool request | Port | 3a, 5 | #129, #148 |
 | Renaming a vendor updates its systems, deleting one keeps them | Port | 3a | #129 |
-| Starter catalog, filling in details from it, adding many at once | Port | 3a | #129 |
+| Starter catalog, filling in details from it, adding many at once | Port | 3a | #129, #150 for services |
 | Support route, "Get help", naming the help desk from its link | Port | 3a | #129 |
 | Status updates, current status, status page falling back to the vendor's | Port | 3a | #129 |
 | Uploaded logos | Port | 3a | #129 |
 | Site icons, fetched and kept for 30 days, failures for one | Port, with a copy for each organization | 3a | #129 |
 | Guarded client for outside addresses | Port as `packages/safe-fetch`, and add Azure's metadata address | 3a | #129 |
 | Export to CSV, blank templates | Port | 3b | #146 |
-| Import with preview, all or nothing, for systems, people and vendors | Port | 3b | #146 |
-| Import and export of the AI inventory | Port | 5 | #148 |
+| Import with preview, all or nothing, for systems, people and vendors | Port | 3b | #146, #150 for owners written as Administrator |
+| Import and export of the AI inventory | Port | 5 | #148, #150 for numbers written as 1,200 |
 | Microsoft Entra: connect, check for apps, add as systems, disconnect | Port | 3b | #146 |
 
 ### Use cases, artifacts and incidents
@@ -77,7 +79,7 @@ Update this in every pull request that ports something: put the pull request's n
 | Artifacts with type, environment, link, outside id, owner | Port, except the type `app`, which is a Palouse app | 4 | #147 |
 | Submissions wait for the system's owner, or an admin if there's none | Port | 4 | #147 |
 | Approve, decline with a reason, change and send again | Port. Patch hides a declined one from lists only. Palouse hides it everywhere from everyone but its author | 4 | #147 |
-| Security incidents, references, vendor | Port | 4 | #147 |
+| Security incidents, references, vendor | Port | 4 | #147, #150 for adding one from the vendor's page |
 | An incident for a vendor adds that vendor's systems | Port | 4 | #147 |
 | Impact on each system and the vendor's response, by its owners | Port | 4 | #147 |
 
@@ -87,7 +89,7 @@ Update this in every pull request that ports something: put the pull request's n
 |---|---|---|---|
 | Council stages: order, any or all, lowest risk, members | Port | 5 | #148 |
 | Risk questions and computed tier | Port. Shown as risk level, because apps have risk tiers | 5 | #148 |
-| Requests: send, change, withdraw, comment, timeline | Port. Everyone sees all of them, as in Patch, so nobody asks for the same tool twice. The filters for status and "my requests" became one search box that looks at both | 5 | #148 |
+| Requests: send, change, withdraw, comment, timeline | Port. Everyone sees all of them, as in Patch, so nobody asks for the same tool twice. The filters for status and "my requests" became a search box and a button for what's waiting for you | 5 | #148 |
 | Decisions: approve with conditions, ask for changes, reject | Port | 5 | #148 |
 | Nobody reviews their own, and stages with nobody fall back to admins | Port | 5 | #148 |
 | Stages already passed stay passed | Port | 5 | #148 |
@@ -148,21 +150,21 @@ Update this in every pull request that ports something: put the pull request's n
 
 ## API routes
 
-Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses `PATCH` where Patch uses `PUT`.
+Under `/api/v1` in both. Patch's paths and tokens stop working. Palouse uses `PATCH` where Patch uses `PUT` to change a record. "Same" means the same path and purpose: names of fields and what comes back can differ.
 
 | Patch | Decision | In Palouse | Phase | Done |
 |---|---|---|---|---|
-| `GET /me` | Have it | Gains modules, and whether you're on the council | 2, 5 | #126, #148 |
-| `GET /activity` | Have it | `GET /audit` | | |
+| `GET /me` | Have it. It isn't open to tokens | Gains modules, and whether you're on the council | 2, 5 | #126, #148 |
+| `GET /activity` | Have it. It isn't open to tokens | `GET /audit` | | |
 | `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id` | Have it | Same | | |
 | `POST /members/:userId/password-reset` | Drop | See Features | | |
 | `GET /settings/features`, `PUT /settings/features` | Port | `GET /me`, `PATCH /organization` | 2 | #126 |
 | `GET /search` | Port | Same | 2 | #126 |
-| `GET /people`, `POST /people` | Have it | Same, with the new fields | 2 | #126 |
+| `GET /people`, `POST /people` | Have it | Same, with the new fields, without filters | 2 | #126 |
 | `GET /people/:id`, `PUT /people/:id`, `DELETE /people/:id` | Port | Same | 2 | #126 |
-| `GET /teams`, `POST /teams` | Have it | Same, with the new fields | 2 | #126 |
+| `GET /teams`, `POST /teams` | Have it | Same, with the new fields, without filters | 2 | #126 |
 | `GET /teams/:id`, `PUT /teams/:id`, `DELETE /teams/:id` | Port | Same | 2 | #126 |
-| `GET /systems` | Have it | Same, with the new fields and filters | 2, 3a | #129 |
+| `GET /systems` | Have it | Same, with the new fields, without filters | 2, 3a | #129 |
 | `POST /systems`, `POST /systems/bulk` | Port | Same | 3a | #129 |
 | `GET /systems/:id`, `DELETE /systems/:id` | Port | Same | 3a | #129 |
 | `PUT /systems/:id`, `PUT /systems/:id/support` | Port | `PATCH /systems/:id`, which also renames and combines | 2, 3a | #129 |
@@ -226,11 +228,11 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `search` | Port | 6 | #149 |
 | `list_systems` | Port | 6 | #149 |
 | `get_system` | Port | 6 | #149 |
-| `find_owner` | Port | 6 | #149 |
+| `find_owner` | Port | 6 | #149, #150 for finding a person by email address |
 | `get_vendor` | Port | 6 | #149 |
 | `list_incidents` | Port | 6 | #149 |
 | `list_use_cases` | Port | 6 | #149 |
-| `find_artifacts` | Port | 6 | #149 |
+| `find_artifacts` | Port | 6 | #149, #150 for ids from where it was built |
 | `list_ai_tools` | Port | 6 | #149 |
 | `request_ai_tool` (needs write access) | Port | 6 | #149 |
 
@@ -263,8 +265,45 @@ Rewritten for Palouse's helpers in the phase that ports what they cover.
 | `site-icons.test.ts` | Port | 3a | #129 |
 | `csv.test.ts` | Port | 3b, 5 | #146, #148 |
 | `identity.test.ts` | Port | 3b | #146 |
-| `security.test.ts` | Port the Entra part. Palouse tests the rest | 3b | #146 |
+| `security.test.ts` | Port the Entra part. Palouse tests the rest | 3b | #146, #150 for the page's security policy, resets that end sessions, and tokens |
 | `ai.test.ts` | Port | 5 | #148 |
-| `mcp.test.ts`, `mcp-oauth.test.ts` | Port | 6 | #149 |
+| `mcp.test.ts`, `mcp-oauth.test.ts` | Port | 6 | #149, #150 |
 | `token-scopes.test.ts` | Port the read-only part. Palouse tests the rest | 6 | #149 |
 | `api.test.ts`, `mail.test.ts`, `members.test.ts`, `org-urls.test.ts`, `platform.test.ts`, `rate-limit.test.ts`, `work-email.test.ts` | Have it | | |
+
+## What's different on purpose
+
+Found in phase 7, and left as it is. Nothing here loses a record or opens one to more people than Patch did, except where it says so.
+
+**API**
+
+- Lists come back whole. Patch could filter them with `q`, `kind`, `status` and so on. Palouse ignores those, so a script does its own filtering. The MCP tools do have filters.
+- Names can be 120 characters, use case and incident titles 200, and descriptions of systems and teams 2,000. Patch allowed 200, 300 and 5,000.
+- The list of AI requests stops at the newest 500.
+- Search needs two characters.
+
+**People and access**
+
+- Anyone in the organization can add a person with a name and an email address, as Palouse already allowed for app owners. Patch kept that for admins and owners of systems. Job title and team are still up to admins.
+- Only admins see who's been invited. To everyone else, that person can't sign in.
+- The email address of someone who can sign in can't be changed by an admin, because it's how they sign in.
+- Admins can see and end everyone's connected agents and API tokens. In Patch, people only had their own.
+- An owner can't take their last system off an approved use case. An admin can.
+- An agent that asks for write access only can't be connected without it.
+
+**Notifications**
+
+- People aren't told about something they did themselves. Someone in two council stages in a row finds the second one under Waiting for you.
+
+**Screens**
+
+- Lists of vendors, teams and systems leave out some counts, such as open incidents or use cases. Each record's own page lists them.
+- A system's page says how an incident affects it. What the vendor said is on the incident's page.
+- Lists of use cases and artifacts have one search box, which also finds a stage, in place of a filter for each.
+- The activity log names each record and doesn't link to it.
+- Tools due for another look show their date once it has passed.
+
+**MCP**
+
+- Long texts are cut to 300 characters in a list, and whole when only one record fits.
+- Lists inside one record stop at 50 and say how many there are.

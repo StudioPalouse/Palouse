@@ -62,11 +62,11 @@ export const useCasesOn = (tx: Tx, ctx: Context, systemId: string) =>
     ),
   );
 
-export const artifactsOn = (tx: Tx, ctx: Context, systemId: string): Promise<ArtifactRef[]> =>
+export const artifactRefs = (tx: Tx, ctx: Context, where: SQL): Promise<ArtifactRef[]> =>
   tx
     .select(artifactRef)
     .from(artifact)
-    .where(and(seenArtifacts(tx, ctx), eq(artifact.systemId, systemId)))
+    .where(and(seenArtifacts(tx, ctx), where))
     .orderBy(asc(artifact.name), asc(artifact.id));
 
 type Linked<T> = (T & { useCaseId: string })[];

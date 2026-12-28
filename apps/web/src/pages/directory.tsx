@@ -1,10 +1,27 @@
-import type { Person, PersonAccess, PersonDetail, PersonRef, Role, TeamDetail, UseCaseRef } from "@palouse/schemas";
+import type {
+  ArtifactRef,
+  Person,
+  PersonAccess,
+  PersonDetail,
+  PersonRef,
+  Role,
+  TeamDetail,
+  UseCaseRef,
+} from "@palouse/schemas";
 import { Alert, Icon, RequiredNote, SelectField, TextArea, TextField } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useId, useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
-import { KIND_PATH, OWNER_LABEL, plural, REVIEW_LABEL, USE_CASE_STATUS_LABEL } from "../format.ts";
+import {
+  ARTIFACT_STATUS_LABEL,
+  ARTIFACT_TYPE_LABEL,
+  KIND_PATH,
+  OWNER_LABEL,
+  plural,
+  REVIEW_LABEL,
+  USE_CASE_STATUS_LABEL,
+} from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { Invited, roleOptions } from "./people.tsx";
 
@@ -63,6 +80,17 @@ export function Linked({
     </section>
   );
 }
+export const artifactRow = (a: ArtifactRef) => (
+  <Row
+    key={a.id}
+    to="/artifacts/$id"
+    params={{ id: a.id }}
+    name={a.name}
+    about={[ARTIFACT_TYPE_LABEL[a.type], ARTIFACT_STATUS_LABEL[a.status], REVIEW_LABEL[a.review]]
+      .filter(Boolean)
+      .join(", ")}
+  />
+);
 export const useCaseRow = (u: UseCaseRef) => (
   <Row
     key={u.id}
@@ -228,6 +256,11 @@ export function PersonPage() {
           <Linked title="Apps they own" empty="They don't own any apps in use.">
             {person.apps.map(appRow)}
           </Linked>
+          {person.artifacts && (
+            <Linked title="Artifacts they own" empty="They don't own any flows, forms, bots or reports.">
+              {person.artifacts.map(artifactRow)}
+            </Linked>
+          )}
         </div>
         <aside className="flex min-w-0 flex-col gap-4">
           <section className="card flex flex-col gap-3.5 p-5">

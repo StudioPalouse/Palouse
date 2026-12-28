@@ -14,7 +14,7 @@ import { and, asc, count, eq, gt, inArray, isNotNull, isNull, type SQL } from "d
 import { audit, changesTo } from "./audit.ts";
 import { type Context, inTenant, requireModule, requireRole } from "./context.ts";
 import { AppError, isDuplicate, notFound } from "./errors.ts";
-import { useCaseRefs } from "./submission-access.ts";
+import { artifactRefs, useCaseRefs } from "./submission-access.ts";
 import { shownSystems } from "./system-access.ts";
 
 const { aiRequest, aiRollout, app, appRequest, artifact, invitation, person, system, systemOwner, team, useCase } =
@@ -92,7 +92,12 @@ export function getPerson(ctx: Context, id: string): Promise<PersonDetail> {
       )
       .where(and(shownSystems(ctx), eq(systemOwner.organizationId, ctx.organizationId), eq(systemOwner.personId, id)))
       .orderBy(asc(system.name), asc(systemOwner.kind));
-    return { ...found, systems, apps: await appsInUse(tx, ctx, eq(app.ownerId, id)) };
+    return {
+      ...found,
+      systems,
+      apps: await appsInUse(tx, ctx, eq(app.ownerId, id)),
+      artifacts: moduleOn(ctx.modules, "artifacts") ? await artifactRefs(tx, ctx, eq(artifact.ownerId, id)) : null,
+    };
   });
 }
 

@@ -37,6 +37,8 @@ export function Artifacts() {
             a.system.name,
             a.owner?.name,
             a.externalId,
+            a.environment,
+            ARTIFACT_STATUS_LABEL[a.status],
             ARTIFACT_TYPE_LABEL[a.type],
             REVIEW_LABEL[a.review],
           ].join(" ")
@@ -50,6 +52,7 @@ export function Artifacts() {
             about={[
               `${ARTIFACT_TYPE_LABEL[a.type]} on ${a.system.name}`,
               ARTIFACT_STATUS_LABEL[a.status],
+              a.owner?.name ?? "No owner",
               REVIEW_LABEL[a.review],
             ]
               .filter(Boolean)

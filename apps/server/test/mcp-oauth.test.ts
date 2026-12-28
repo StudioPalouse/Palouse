@@ -162,6 +162,15 @@ describe("connecting", () => {
     expect(await toolNames(c.tokens.access_token)).toContain("request_ai_tool");
     const audit = (await admin.call("GET", "/audit")).body;
     expect(audit[0]).toMatchObject({ action: "agent.connected" });
+    const no = ["personalData", "confidentialData", "writeAccess", "autonomous", "customerFacing", "peopleDecisions"];
+    const made = await tool(c.tokens.access_token, "request_ai_tool", {
+      ...Object.fromEntries(no.map((question) => [question, false])),
+      ...{ title: "Lane Screener", capability: "Rank carriers", businessCase: "Saves two hours a day" },
+    });
+    expect(made.isError, JSON.stringify(made.data)).toBe(false);
+    const [entry] = (await admin.call("GET", `/audit?about=${made.data.id}`)).body;
+    expect(entry.action).toBe("ai_request.submitted");
+    expect(entry.actorName).toMatch(/^Mel \(agent: .+\)$/);
   });
 
   it("asks again every time, and choosing less counts for tokens that are already out", async () => {

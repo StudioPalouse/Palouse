@@ -199,7 +199,7 @@ function StageForm({ stage, close }: { stage?: CouncilStage; close: () => void }
         label="People"
         hint="Anyone who can sign in here. They'll need two-step sign-in."
         none="Everyone is in it"
-        options={members ?? []}
+        options={members?.map((m) => ({ ...m, about: m.email })) ?? []}
         chosen={memberIds}
         onChange={setMemberIds}
       />

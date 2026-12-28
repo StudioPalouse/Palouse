@@ -451,7 +451,16 @@ function UsageForm({ id, close }: { id: string; close: () => void }) {
 
 function Rollout({ id, data }: { id: string; data: AiDetails }) {
   const started = data.rollouts.filter((r) => r.status !== "not_started");
-  if (!data.rollouts.length) return null;
+  if (!data.rollouts.length) {
+    if (!data.canEdit) return null;
+    return (
+      <Part title="Teams">
+        <p>
+          <Link to="/teams">Add your teams</Link> to keep track of who has started using it.
+        </p>
+      </Part>
+    );
+  }
   return (
     <Part title="Teams">
       {started.length === 0 && <p>No team has started using it yet.</p>}

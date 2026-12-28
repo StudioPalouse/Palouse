@@ -34,7 +34,7 @@ const errors = (body: { rows: Row[] }) => body.rows.map((r) => r.error);
 
 const FILE = [
   "Name,Kind,Vendor,Lifecycle,Criticality,Platform,Status page,Owners,Seat count",
-  "Teams,System,Microsoft,Active,High,No,,Jane Doe <jane@example.com> (Business owner); sam@example.com,300",
+  "Teams,System,Microsoft,Active,High,No,,Jane Doe <jane@example.com> (Business owner); sam@example.com; Lee Park (Administrator),300",
   "Microsoft Copilot,system,microsoft,pilot,medium,yes,,,",
   'Principal 401(k),Service,Principal,,critical,,https://status.principal.example,"Jane Doe <jane@example.com> (Technical)",',
 ].join("\n");
@@ -42,6 +42,8 @@ const FILE = [
 describe("importing systems", () => {
   it("previews without saving, then applies, linking vendors and adding owners", async () => {
     const before = (await log()).length;
+    // Whoever doesn't say gets the preview.
+    expect((await admin.call("POST", "/import/systems", { csv: FILE })).body.applied).toBe(false);
     expect(await preview("systems", FILE)).toMatchObject({
       applied: false,
       counts: { create: 3, error: 0 },
@@ -66,6 +68,7 @@ describe("importing systems", () => {
     const { owners } = all.find((s: Listed) => s.name === "Teams").details;
     expect(owners.map((o: { name: string; kind: string }) => [o.name, o.kind]).sort()).toEqual([
       ["Jane Doe", "business"],
+      ["Lee Park", "admin"],
       ["sam", "technical"],
     ]);
     // Jane is one person, named on two systems.
@@ -73,7 +76,7 @@ describe("importing systems", () => {
     expect(jane).toHaveLength(1);
     const actions = (await log()).map((e) => e.action);
     expect(actions.filter((a) => a === "system.created")).toHaveLength(3);
-    expect(actions.filter((a) => a === "system.owner_added")).toHaveLength(3);
+    expect(actions.filter((a) => a === "system.owner_added")).toHaveLength(4);
     // As everywhere, the log holds nobody's name or address.
     expect(JSON.stringify(await log())).not.toMatch(/jane/i);
   });
