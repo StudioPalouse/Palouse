@@ -52,6 +52,8 @@ const LARGER: [method: string, path: RegExp, bytes: number][] = [
   ["PUT", /^\/api\/v1\/systems\/[^/]+\/logo$/, 384 * 1024],
   // A 2 MB file, and room for the marks that go in front of its quotes and line endings.
   ["POST", /^\/api\/v1\/import\/[^/]+$/, 2 * IMPORT_MAX_CHARS + 64 * 1024],
+  // GitHub lists every repo that someone took away. If one is larger, a scan still finds out.
+  ["POST", /^\/api\/v1\/hooks\/github$/, 2 * 1024 * 1024],
 ];
 
 /** A server with its security headers and health check, and nothing else yet. */

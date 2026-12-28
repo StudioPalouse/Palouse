@@ -68,6 +68,12 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
       return { title: `${tool} was approved`, about: "Check if there are conditions.", to: aiRequest };
     case "ai_request_rejected":
       return { title: `${tool} was rejected`, about: "Read why.", to: aiRequest };
+    case "connection_removed":
+      return {
+        title: `Palouse lost access to ${n.detail} on GitHub`,
+        about: "It was uninstalled or paused there. Connect it again to go on scanning its private repos.",
+        to: { to: "/apps/new" },
+      };
     case "role_changed":
       return {
         title: `You're ${n.detail === "admin" ? "an" : "a"} ${n.detail} now`,

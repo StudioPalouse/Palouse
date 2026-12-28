@@ -962,7 +962,8 @@ export type Notification = {
     | "ai_request_comment"
     | "ai_request_changes"
     | "ai_request_approved"
-    | "ai_request_rejected";
+    | "ai_request_rejected"
+    | "connection_removed";
   app: PersonRef | null;
   request: PersonRef | null;
   useCase: PersonRef | null;
@@ -971,7 +972,7 @@ export type Notification = {
   scanId: string | null;
   /** For a finished scan. */
   counts: ScanCounts | null;
-  /** Who joined or asked to, or the new role. */
+  /** Who joined or asked to, the new role, or the GitHub account. */
   detail: string | null;
   read: boolean;
   createdAt: string;
@@ -1000,7 +1001,12 @@ export type RepoRef = {
   commit: string;
 };
 /** builderEvidence is empty when a person chose something other than what was found. */
-export type AppSource = RepoRef & { readAt: string; builderEvidence: string[] };
+export type AppSource = RepoRef & {
+  readAt: string;
+  builderEvidence: string[];
+  /** "gone" when GitHub doesn't show Palouse the repo anymore, "private" when it was public and has to be linked again. */
+  problem: "gone" | "private" | null;
+};
 export type Inspection = {
   id: string;
   repo: RepoRef;
@@ -1285,7 +1291,14 @@ export type GettingStarted = {
   steps: { systems: boolean; owners: boolean; team: boolean };
   withoutOwner: number;
 };
-export type Connection = { id: string; account: string; settingsUrl: string; createdAt: string };
+export type Connection = {
+  id: string;
+  account: string;
+  settingsUrl: string;
+  createdAt: string;
+  /** When GitHub stopped letting Palouse in. Null while it works. */
+  removedAt: string | null;
+};
 export type Connections = { available: boolean; connections: Connection[] };
 export type Repository = {
   id: string;

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { config } from "../src/config.ts";
 import { handlers } from "../src/jobs.ts";
 import { submissionMail } from "../src/mail.ts";
-import { type Client, db, join, newOrganization, ownerDb } from "./helpers.ts";
+import { type Client, db, githubClient, join, newOrganization, ownerDb } from "./helpers.ts";
 
 type Person = Awaited<ReturnType<typeof join>>;
 let org: { id: string };
@@ -204,7 +204,7 @@ describe.each(KINDS)("$path", ({ path, make, field, type }) => {
     // There's nothing to say once someone answered.
     await review(admin, id, { decision: "approve", version: 1 });
     expect(await submissionEmail(db, org.id, notificationId)).toBeNull();
-    const run = handlers(db, config).submission_email;
+    const run = handlers(db, config, githubClient).submission_email;
     await expect(run?.({ ...job, payload: { notificationId } } as never, {} as never)).resolves.toBeUndefined();
   });
 });

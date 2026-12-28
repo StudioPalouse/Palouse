@@ -1057,6 +1057,8 @@ export const sourceConnection = pgTable(
     installationId: text("installation_id").notNull(),
     accountLogin: text("account_login").notNull(),
     accountType: text("account_type", { enum: ["User", "Organization"] }).notNull(),
+    /** When GitHub stopped letting Palouse in, because it was uninstalled or paused there. */
+    removedAt: at("removed_at"),
     createdAt: createdAt(),
   },
   (t) => [unique().on(t.organizationId, t.provider, t.installationId)],
@@ -1105,7 +1107,14 @@ export const repoInspection = pgTable(
 
 export const appSource = pgTable(
   "app_source",
-  { appId: uuid("app_id").notNull(), organizationId: org(), ...repoColumns(), readAt: at("read_at").notNull() },
+  {
+    appId: uuid("app_id").notNull(),
+    organizationId: org(),
+    ...repoColumns(),
+    readAt: at("read_at").notNull(),
+    /** Why the repo can't be read now, as far as GitHub told us. */
+    problem: text("problem", { enum: ["gone", "private"] }),
+  },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.appId] }),
     unique().on(t.organizationId, t.provider, t.repoId, t.folder),
@@ -1332,6 +1341,7 @@ export const notification = pgTable(
         "ai_request_changes",
         "ai_request_approved",
         "ai_request_rejected",
+        "connection_removed",
       ],
     }).notNull(),
     appId: uuid("app_id"),
@@ -1340,7 +1350,7 @@ export const notification = pgTable(
     useCaseId: uuid("use_case_id"),
     artifactId: uuid("artifact_id"),
     aiRequestId: uuid("ai_request_id"),
-    /** Who joined or asked to, or the new role. */
+    /** Who joined or asked to, the new role, or the GitHub account. */
     detail: text("detail"),
     readAt: at("read_at"),
     createdAt: createdAt(),

@@ -318,6 +318,11 @@
     color: var(--critical);
     background: var(--criticalSoft);
   }
+  /* A link in an alert, which color alone would not set apart from the text around it. */
+  .pill-critical a {
+    color: inherit;
+    text-decoration: underline;
+  }
   .pill-medium {
     color: var(--medium);
     background: var(--mediumSoft);

@@ -215,7 +215,8 @@ function Repositories({
   onChoose: (repo: string) => void;
 }) {
   const { org } = useMe();
-  const { data, error } = useQuery(queries.repositories(connection.id));
+  const lost = connection.removedAt !== null;
+  const { data, error } = useQuery({ ...queries.repositories(connection.id), enabled: !lost });
   const [search, setSearch] = useState("");
   const [confirming, setConfirming] = useState(false);
   const disconnect = useMutation({
@@ -236,7 +237,13 @@ function Repositories({
         </a>
       </div>
       {problem && <Alert>{problem.message}</Alert>}
-      {!data && !error && <p className="muted">Loading repos...</p>}
+      {lost && (
+        <Alert>
+          GitHub doesn't let Palouse in anymore, because it was uninstalled or paused there. Turn it back on at GitHub,
+          or choose Connect GitHub below.
+        </Alert>
+      )}
+      {!lost && !data && !error && <p className="muted">Loading repos...</p>}
       {data && data.repositories.length > 5 && (
         <input
           type="search"

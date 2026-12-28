@@ -176,6 +176,13 @@
       "when": 1798418608566,
       "tag": "0024_connected_agents",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798471491025,
+      "tag": "0025_github_webhooks",
+      "breakpoints": true
     }
   ]
 }

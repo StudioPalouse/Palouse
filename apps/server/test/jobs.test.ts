@@ -4,7 +4,7 @@ import { eq, inArray } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { config } from "../src/config.ts";
 import { createJobs, type Handler, handlers, JobError, lastDue, SCHEDULES } from "../src/jobs.ts";
-import { db, newOrganization, ownerDb } from "./helpers.ts";
+import { db, githubClient, newOrganization, ownerDb } from "./helpers.ts";
 
 let org: { id: string };
 beforeAll(async () => {
@@ -272,7 +272,7 @@ describe("scheduled work", () => {
   });
 
   it("has something to run for every schedule", () => {
-    for (const { type } of SCHEDULES) expect(Object.keys(handlers(db, config))).toContain(type);
+    for (const { type } of SCHEDULES) expect(Object.keys(handlers(db, config, githubClient))).toContain(type);
   });
 
   it("cleans up, including old jobs", async () => {

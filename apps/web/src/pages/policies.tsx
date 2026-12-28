@@ -40,6 +40,11 @@ export function SecurityPolicy() {
           When we find a password or key, we remove it before anything is saved. We store where it is, not what it is.
         </li>
         <li>Palouse can only read the GitHub repos you choose. It can't change them.</li>
+        <li>
+          GitHub tells us when Palouse is uninstalled, and when a repo you chose is renamed, moved, deleted, made
+          private or taken away. We use that to keep your connection and your apps' repo names right, and don't keep the
+          message.
+        </li>
       </ul>
       <h2>Microsoft Entra ID</h2>
       <ul>
