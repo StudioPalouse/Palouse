@@ -269,6 +269,7 @@ export function changeMember(ctx: StaffContext, id: string, memberId: string, { 
       await tx
         .delete(apiToken)
         .where(and(eq(apiToken.organizationId, m.organizationId), eq(apiToken.userId, who.userId)));
+      // This entry also ends the agents they connected there, which staff can't see. See 0024_connected_agents.sql.
       await audit(
         tx,
         { organizationId: m.organizationId, user: US },

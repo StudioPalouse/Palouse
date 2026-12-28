@@ -1,3 +1,13 @@
+export {
+  agentAsking,
+  agentIdFor,
+  agentIsConnected,
+  connectAgent,
+  disconnectAgent,
+  listAgents,
+  openAgent,
+  writeAgentRef,
+} from "./agent-connections.ts";
 export { createStage, deleteStage, listCouncil, orderStages, updateStage } from "./ai-council.ts";
 export {
   AI_REQUEST_EMAIL,
@@ -91,6 +101,7 @@ export {
   setScanStep,
 } from "./scans.ts";
 export { search } from "./search.ts";
+export { withoutSecrets } from "./secrets.ts";
 export * from "./security.ts";
 export { askToJoin, createOrganization, previewSignUp } from "./sign-up.ts";
 export { claimAddress, slugify } from "./slug.ts";

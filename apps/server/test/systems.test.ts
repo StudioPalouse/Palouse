@@ -521,6 +521,21 @@ describe("icons from websites", () => {
     expect(await rows("asana.com")).toMatchObject([{ image: null }]);
   });
 
+  it("aren't looked for by a token that only reads, which gets the one that's there", async () => {
+    const id = await add({ name: "Dock tool", url: "https://dock.example" });
+    const { token } = (await admin.call("POST", "/tokens", { name: "Reader" })).body;
+    const withToken = async () => {
+      const headers = { authorization: `Bearer ${token}` };
+      return (await server.request(`/api/v1/systems/${id}/logo`, { headers })).status;
+    };
+    sites.get = answer({ "https://dock.example/favicon.ico": ["image/png", PNG] });
+    asked = [];
+    expect(await withToken()).toBe(204);
+    expect(asked).toEqual([]);
+    await image(`/systems/${id}/logo`);
+    expect(await withToken()).toBe(200);
+  });
+
   it("aren't fetched when that's turned off", async () => {
     const id = await add({ name: "Dock tool", url: "https://dock.example" });
     sites.get = answer({});

@@ -6,6 +6,7 @@ import { type FormEvent, useState } from "react";
 import { ApiError, api, currentOrg, queries, queryClient } from "../api.ts";
 import { ROLE_LABEL } from "../format.ts";
 import { Door } from "../layout.tsx";
+import { agentIsWaiting } from "./agents.tsx";
 import { CodeForm } from "./two-step.tsx";
 
 export const values = (event: FormEvent<HTMLFormElement>) => {
@@ -29,6 +30,8 @@ export function SignIn() {
     onSuccess: ({ twoStep }) => (twoStep ? undefined : finish()),
   });
   const finish = async () => {
+    // Read again from the start, because the address has to stay exactly as the agent sent it.
+    if (agentIsWaiting && location.search) return location.assign(agentIsWaiting);
     queryClient.clear();
     const waiting = (key: string) => sessionStorage.getItem(key);
     await navigate({ to: waiting(INVITE_KEY) ? "/invite" : waiting(SIGN_UP_KEY) ? "/sign-up" : "/" });
@@ -46,6 +49,7 @@ export function SignIn() {
   const status = signIn.error instanceof ApiError ? signIn.error.status : 0;
   return (
     <Door title="Sign in">
+      {agentIsWaiting && <p>An agent wants to connect to Palouse. Sign in first, then you decide.</p>}
       <form className="flex flex-col gap-4" onSubmit={(e) => signIn.mutate(values(e))}>
         <TextField label="Email" name="email" type="email" autoComplete="username" required />
         <TextField label="Password" name="password" type="password" autoComplete="current-password" required />

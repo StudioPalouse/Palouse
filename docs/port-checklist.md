@@ -108,12 +108,12 @@ Update this in every pull request that ports something: put the pull request's n
 
 | Feature | Decision | Phase | Done |
 |---|---|---|---|
-| MCP server at `/mcp`, without sessions | Port | 6 | |
-| OAuth sign-in, client metadata documents, dynamic registration | Port | 6 | |
-| Choosing the organization, consent with write access as a choice | Port, with a new design for how it's tied to an organization | 6 | |
-| Connected apps, and disconnecting one | Port, called Connected agents | 6 | |
-| API tokens work at `/mcp` | Port | 6 | |
-| Read-only callers can't write in core | Port, as a read-only database transaction | 6 | |
+| MCP server at `/mcp`, without sessions | Port | 6 | #149 |
+| OAuth sign-in, client metadata documents, dynamic registration | Port | 6 | #149 |
+| Choosing the organization, consent with write access as a choice | Port, with a new design for how it's tied to an organization, described in section 13 of SPEC.md | 6 | #149 |
+| Connected apps, and disconnecting one | Port, called Connected agents | 6 | #149 |
+| API tokens work at `/mcp` | Port | 6 | #149 |
+| Read-only callers can't write in core | Port, as a read-only database transaction | 6 | #149 |
 
 ## Tables
 
@@ -144,7 +144,7 @@ Update this in every pull request that ports something: put the pull request's n
 | `ai_capabilities` | Port | `ai_capability` | 5 | #148 |
 | `ai_usage_snapshots` | Port | `ai_usage` | 5 | #148 |
 | `ai_team_rollouts` | Port | `ai_rollout` | 5 | #148 |
-| `jwks`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion` | Port | Same names, plus `agent_connection` | 6 | |
+| `jwks`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion` | Port | Same names, plus `agent_connection` | 6 | #149 |
 
 ## API routes
 
@@ -190,8 +190,8 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `POST /systems/:id/ai/capabilities`, `PUT /systems/:id/ai/capabilities/:capabilityId`, `DELETE /systems/:id/ai/capabilities/:capabilityId` | Port | Same | 5 | #148 |
 | `POST /systems/:id/ai/usage`, `DELETE /systems/:id/ai/usage/:snapshotId` | Port | Same | 5 | #148 |
 | `PUT /systems/:id/ai/rollouts/:teamId` | Port | Same | 5 | #148 |
-| `GET /connected-apps`, `DELETE /connected-apps/:id` | Port | `/connected-agents` | 6 | |
-| `/mcp`, `/.well-known/*` for OAuth | Port | Same | 6 | |
+| `GET /connected-apps`, `DELETE /connected-apps/:id` | Port | `/connected-agents` | 6 | #149 |
+| `/mcp`, `/.well-known/*` for OAuth | Port | Same | 6 | #149 |
 | `/healthz`, `/api/config`, `/api/auth/*` | Have it | Palouse's own | | |
 | `/api/admin/*` (16 routes) | Have it | The admin portal's own routes | | |
 
@@ -217,22 +217,22 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `/incidents`, `/incidents/new`, `/incidents/$id`, `/incidents/$id/edit` | Port | Same | 4 | #147 |
 | `/ai` | Port | `/ai-tools` | 5 | #148 |
 | `/ai/requests`, `/ai/requests/new`, `/ai/requests/$id`, `/ai/requests/$id/edit` | Port | `/requests`, shared with requests for apps | 5 | #148 |
-| `/oauth/organization`, `/oauth/consent` | Port | Same | 6 | |
+| `/oauth/organization`, `/oauth/consent` | Port | `/oauth/consent`, where the organization is one of the choices. `/oauth/problem` when an agent can't be connected | 6 | #149 |
 
 ## MCP tools
 
 | Tool | Decision | Phase | Done |
 |---|---|---|---|
-| `search` | Port | 6 | |
-| `list_systems` | Port | 6 | |
-| `get_system` | Port | 6 | |
-| `find_owner` | Port | 6 | |
-| `get_vendor` | Port | 6 | |
-| `list_incidents` | Port | 6 | |
-| `list_use_cases` | Port | 6 | |
-| `find_artifacts` | Port | 6 | |
-| `list_ai_tools` | Port | 6 | |
-| `request_ai_tool` (needs write access) | Port | 6 | |
+| `search` | Port | 6 | #149 |
+| `list_systems` | Port | 6 | #149 |
+| `get_system` | Port | 6 | #149 |
+| `find_owner` | Port | 6 | #149 |
+| `get_vendor` | Port | 6 | #149 |
+| `list_incidents` | Port | 6 | #149 |
+| `list_use_cases` | Port | 6 | #149 |
+| `find_artifacts` | Port | 6 | #149 |
+| `list_ai_tools` | Port | 6 | #149 |
+| `request_ai_tool` (needs write access) | Port | 6 | #149 |
 
 ## Settings for whoever runs it
 
@@ -265,6 +265,6 @@ Rewritten for Palouse's helpers in the phase that ports what they cover.
 | `identity.test.ts` | Port | 3b | #146 |
 | `security.test.ts` | Port the Entra part. Palouse tests the rest | 3b | #146 |
 | `ai.test.ts` | Port | 5 | #148 |
-| `mcp.test.ts`, `mcp-oauth.test.ts` | Port | 6 | |
-| `token-scopes.test.ts` | Port the read-only part. Palouse tests the rest | 6 | |
+| `mcp.test.ts`, `mcp-oauth.test.ts` | Port | 6 | #149 |
+| `token-scopes.test.ts` | Port the read-only part. Palouse tests the rest | 6 | #149 |
 | `api.test.ts`, `mail.test.ts`, `members.test.ts`, `org-urls.test.ts`, `platform.test.ts`, `rate-limit.test.ts`, `work-email.test.ts` | Have it | | |

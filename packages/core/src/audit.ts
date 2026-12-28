@@ -33,7 +33,7 @@ type Entity =
       name?: never;
     }
   | {
-      type: "app" | "connection" | "organization" | "request" | "standard" | "system" | "team" | "token";
+      type: "agent" | "app" | "connection" | "organization" | "request" | "standard" | "system" | "team" | "token";
       id: string;
       name: string;
     };
@@ -298,7 +298,11 @@ function shown(row: Row, found: Awaited<ReturnType<typeof namesFor>>): AuditEven
   const actor = row.actorName || (asked ? nameOf(row.entityId) : nameOf(actorUserId ?? ""));
   return {
     ...rest,
-    actorName: actorToken === null ? actor : `${actor} (token: ${actorToken})`,
+    // An agent's name says that it's one. See openAgent.
+    actorName:
+      actorToken === null
+        ? actor
+        : `${actor} (${actorToken.startsWith("agent: ") ? actorToken : `token: ${actorToken}`})`,
     // Two people can share a name, so the address says which one it was.
     actorEmail: found.emails.get(actorUserId ?? "") ?? null,
     entityName: asked ? found.organization : row.entityName || nameOf(row.entityId, GONE_RECORD[row.entityType]),

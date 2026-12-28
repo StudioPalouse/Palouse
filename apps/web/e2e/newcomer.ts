@@ -55,5 +55,7 @@ export async function newcomer(
     await page.getByRole("button", { name: "Skip for now" }).click();
     await page.getByRole("button", { name: "Skip and finish" }).click();
   }
-  return { page, context, errors, shot, menu, open, phone };
+  /** For signing in again. The one from setup works only once, so this is the next. */
+  const code = () => totp(uri, 1);
+  return { page, context, code, errors, shot, menu, open, phone };
 }

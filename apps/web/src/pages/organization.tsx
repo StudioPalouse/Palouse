@@ -6,6 +6,7 @@ import { useState } from "react";
 import { api, currentOrg, modulesOn, queries, queryClient } from "../api.ts";
 import { ROLE_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
+import { AllAgents } from "./agents.tsx";
 import { AllTokens } from "./tokens.tsx";
 
 /** For people in more than one organization. */
@@ -80,6 +81,7 @@ export function Organization() {
           {(aiReviewAvailable || org.aiReview) && (
             <AiReviewSetting key={`ai${org.id}${org.aiReview}`} on={org.aiReview} />
           )}
+          <AllAgents />
           <AllTokens />
         </>
       ) : (

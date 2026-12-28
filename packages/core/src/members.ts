@@ -174,6 +174,7 @@ export function resetTwoStep(ctx: Context, id: string) {
     await tx
       .delete(apiToken)
       .where(and(eq(apiToken.organizationId, ctx.organizationId), eq(apiToken.userId, target.userId)));
+    // This entry also ends the agents they connected here. See 0024_connected_agents.sql.
     await audit(tx, ctx, { action: "member.two_step_reset", entity: { type: "user", id: target.userId } });
     return { name: target.name, email: target.email };
   });

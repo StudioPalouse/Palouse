@@ -169,6 +169,13 @@
       "when": 1798415547947,
       "tag": "0023_ai_governance",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798418608566,
+      "tag": "0024_connected_agents",
+      "breakpoints": true
     }
   ]
 }

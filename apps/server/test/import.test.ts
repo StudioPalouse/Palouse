@@ -149,7 +149,8 @@ describe("importing people and vendors", () => {
     expect((await list("/teams")).map((t: { name: string }) => t.name)).toEqual(["Finance"]);
     const avery = (await list("/people")).find((p: { email: string }) => p.email === "avery@example.com");
     expect(avery).toMatchObject({ name: "Avery Smith", title: "CFO", team: { name: "Finance" } });
-    expect(JSON.stringify(await log())).not.toMatch(/avery|CFO/i);
+    // Whole words, because a random id can have these letters in it.
+    expect(JSON.stringify(await log())).not.toMatch(/\b(avery|CFO)\b/i);
   });
 
   it("matches people without an email by name, and never makes a second one from an export", async () => {

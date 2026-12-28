@@ -5,6 +5,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { api, currentOrg, queryClient } from "../api.ts";
 import { ROLE_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
+import { YourAgents } from "./agents.tsx";
 import { Policies, SwitchOrganization } from "./organization.tsx";
 import { YourTokens } from "./tokens.tsx";
 import { TwoStep } from "./two-step.tsx";
@@ -49,6 +50,7 @@ export function Account() {
       </section>
       <TwoStep user={user} required={organizations.some((o) => needsTwoStep(o))} />
       <ChangePassword />
+      <YourAgents />
       <YourTokens />
       <Policies />
     </>
