@@ -12,6 +12,10 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
   const scan: LinkProps = n.scanId ? { to: "/scans/$id", params: { id: n.scanId } } : { to: "/apps" };
   const idea = n.request?.name ?? "an app";
   const request: LinkProps = n.request ? { to: "/apps/requests/$id", params: { id: n.request.id } } : { to: "/apps" };
+  const tool = n.aiRequest?.name ?? "an AI tool";
+  const aiRequest: LinkProps = n.aiRequest
+    ? { to: "/requests/ai/$id", params: { id: n.aiRequest.id } }
+    : { to: "/requests" };
   const [what, name, sent]: [string, string, LinkProps] = n.useCase
     ? ["use case", n.useCase.name, { to: "/use-cases/$id", params: { id: n.useCase.id } }]
     : ["artifact", n.artifact?.name ?? "It", n.artifact ? { to: "/artifacts/$id", params: { id: n.artifact.id } } : {}];
@@ -50,6 +54,20 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
       return { title: `${idea} was accepted`, about: "You can build it and add it to Palouse.", to: request };
     case "request_declined":
       return { title: `${idea} was declined`, about: "Read why. You can change it and send it again.", to: request };
+    case "ai_request_received":
+      return {
+        title: `${tool} needs your decision`,
+        about: "Someone asked for this AI tool. Approve it, ask for changes or reject it.",
+        to: aiRequest,
+      };
+    case "ai_request_comment":
+      return { title: `There's a comment on ${tool}`, about: "Read it, and answer if it's a question.", to: aiRequest };
+    case "ai_request_changes":
+      return { title: `${tool} needs changes`, about: "Read what to change, then send it again.", to: aiRequest };
+    case "ai_request_approved":
+      return { title: `${tool} was approved`, about: "Check if there are conditions.", to: aiRequest };
+    case "ai_request_rejected":
+      return { title: `${tool} was rejected`, about: "Read why.", to: aiRequest };
     case "role_changed":
       return {
         title: `You're ${n.detail === "admin" ? "an" : "a"} ${n.detail} now`,

@@ -161,7 +161,19 @@
   :is(.nav, .tab)[aria-current="page"] svg {
     color: var(--wheat);
   }
+  .nav-count {
+    margin-left: auto;
+    min-width: 20px;
+    padding: 0 5px;
+    border-radius: var(--radius-control);
+    background: var(--wheat);
+    color: var(--night);
+    font-size: 12px;
+    line-height: 20px;
+    text-align: center;
+  }
   .tab {
+    position: relative;
     flex: 1;
     min-height: 52px;
     display: flex;
@@ -177,6 +189,15 @@
   }
   .tab {
     color: var(--onNightMuted);
+  }
+  .tab .nav-count {
+    position: absolute;
+    top: 2px;
+    left: calc(50% + 6px);
+    min-width: 16px;
+    padding: 0 4px;
+    font-size: 11px;
+    line-height: 16px;
   }
   .tab:hover,
   .tab[aria-current="page"] {

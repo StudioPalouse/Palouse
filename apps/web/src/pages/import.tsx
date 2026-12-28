@@ -5,6 +5,7 @@ import {
   type ImportAction,
   type ImportResult,
   type Integrations,
+  type Module,
 } from "@palouse/schemas";
 import { Alert, Icon, SelectField, TextField } from "@palouse/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -33,9 +34,19 @@ const DATASETS: Record<Dataset, { title: string; about: string; matches: string 
     about: "Website, status page, security page and who to contact",
     matches: "Rows match by name.",
   },
+  "ai-inventory": {
+    title: "AI tools",
+    about: "Risk level, conditions, expected users and when to look again",
+    matches: "Rows match a system or service by name, so add those first. Blank cells change nothing.",
+  },
 };
-const useDatasets = () =>
-  (Object.keys(DATASETS) as Dataset[]).filter((d) => modulesOn(d === "vendors" ? "vendors" : "systems"));
+const MODULE: Record<Dataset, Module> = {
+  systems: "systems",
+  people: "systems",
+  vendors: "vendors",
+  "ai-inventory": "ai",
+};
+const useDatasets = () => (Object.keys(DATASETS) as Dataset[]).filter((d) => modulesOn(MODULE[d]));
 
 export function ImportExport() {
   const { org } = useMe();

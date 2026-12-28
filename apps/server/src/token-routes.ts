@@ -24,6 +24,10 @@ const READ = [
   "GET /artifacts/:id",
   "GET /incidents",
   "GET /incidents/:id",
+  "GET /ai/tools",
+  "GET /systems/:id/ai",
+  "GET /ai/requests",
+  "GET /ai/requests/:id",
   "GET /people",
   "GET /people/:id",
   "GET /teams",
@@ -42,6 +46,8 @@ const WRITE = [
   // These wait for review, whoever's token it is.
   "POST /use-cases",
   "POST /artifacts",
+  "POST /ai/requests",
+  "POST /systems/:id/ai/usage",
 ];
 
 /**

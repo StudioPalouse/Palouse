@@ -7,6 +7,8 @@ import { TENANT } from "./fake-microsoft.ts";
 import { type Client, db, github, join, microsoft, newOrganization, ownerDb, server, uniqueEmail } from "./helpers.ts";
 
 const idea = (name: string) => ({ name, purpose: "p", audience: "x", ownerId: null, systems: [], ticketUrl: null });
+/** The smallest AI tool request. */
+const tool = { title: "Ours", capability: "Write", businessCase: "Faster" };
 type Side = { id: string; call: Client; raw: Raw };
 type Raw = (path: string, headers?: Record<string, string>) => Response | Promise<Response>;
 let a: Side;
@@ -19,7 +21,15 @@ const rawFor =
 /** Pages that only exist with a module on have to be on for both, or a 404 would prove nothing. */
 const useSystems = (call: Client) =>
   call("PATCH", "/organization", {
-    modules: { systems: true, services: true, vendors: true, use_cases: true, artifacts: true, incidents: true },
+    modules: {
+      systems: true,
+      services: true,
+      vendors: true,
+      use_cases: true,
+      artifacts: true,
+      incidents: true,
+      ai: true,
+    },
   });
 /** The smallest thing that passes for an image. */
 const PNG = `data:image/png;base64,${Buffer.from("\x89PNG\r\n\x1a\nSecret B", "latin1").toString("base64")}`;
@@ -124,6 +134,15 @@ beforeAll(async () => {
   const breach = { title: "Secret B breach", vendorId: ids.vendor };
   ids.incident = (await b.call("POST", "/incidents", breach)).body.id;
   ids.member = (await b.call("GET", "/members")).body[0].id;
+  await b.call("PUT", `/systems/${ids.system}/ai`, { notes: "Secret B notes" });
+  const usage = { day: "2026-11-01", activeUsers: 5 };
+  ids.usage = (await b.call("POST", `/systems/${ids.system}/ai/usage`, usage)).body.usage[0].id;
+  const allowed = await b.call("POST", `/systems/${ids.system}/ai/capabilities`, { name: "Secret B purpose" });
+  ids.capability = allowed.body.capabilities[0].id;
+  const seat = { name: "Secret B stage", memberIds: [ids.member] };
+  ids.stage = (await b.call("POST", "/ai/council/stages", seat)).body.id;
+  const wish = { ...tool, title: "Secret B tool", systemId: ids.system, teamId: ids.team };
+  ids.aiRequest = (await b.call("POST", "/ai/requests", wish)).body.id;
   ids.standard = (await b.call("POST", "/standards", { title: "Secret B policy", guidance: "Ask first." })).body.id;
   ids.request = (await b.call("POST", "/requests", idea("Secret B request"))).body.id;
   ids.token = (await b.call("POST", "/tokens", { name: "Secret B token" })).body.id;
@@ -276,7 +295,12 @@ const cases: Record<string, () => Promise<void>> = {
     const types = (await b.call("GET", "/search?q=secret")).body.map((h: { type: string }) => h.type);
     expect(new Set(types)).toEqual(
       new Set(
-        ["app", "system", "vendor", "person", "team", "request", "finding"].concat("use_case", "artifact", "incident"),
+        ["app", "system", "vendor", "person", "team", "request", "finding"].concat(
+          "use_case",
+          "artifact",
+          "incident",
+          "ai_request",
+        ),
       ),
     );
     await seesNothing("/search?q=secret");
@@ -490,6 +514,111 @@ const cases: Record<string, () => Promise<void>> = {
     await seesNothing("/submissions");
     await ownerDb.delete(schema.useCase).where(eq(schema.useCase.id, made?.id ?? ""));
   },
+  "GET /ai/tools": async () => {
+    expect((await b.call("GET", "/ai/tools")).body.tools).toHaveLength(1);
+    expect((await a.call("GET", "/ai/tools")).body).toMatchObject({ tools: [], summary: { openRequests: 0 } });
+  },
+  "GET /systems/:id/ai": async () => {
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.profile.notes).toBe("Secret B notes");
+    expect((await a.call("GET", `/systems/${ids.system}/ai`)).status).toBe(404);
+  },
+  "PUT /systems/:id/ai": async () => {
+    expect((await a.call("PUT", `/systems/${ids.system}/ai`, { notes: "Taken" })).status).toBe(404);
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.profile.notes).toBe("Secret B notes");
+  },
+  "DELETE /systems/:id/ai": async () => {
+    expect((await a.call("DELETE", `/systems/${ids.system}/ai`)).status).toBe(404);
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.profile).not.toBeNull();
+  },
+  "POST /systems/:id/ai/capabilities": async () => {
+    expect((await a.call("POST", `/systems/${ids.system}/ai/capabilities`, { name: "X" })).status).toBe(404);
+  },
+  "PATCH /systems/:id/ai/capabilities/:capabilityId": async () => {
+    for (const system of [ids.system, await ourTool()]) {
+      const path = `/systems/${system}/ai/capabilities/${ids.capability}`;
+      expect((await a.call("PATCH", path, { ruling: "prohibited" })).status).toBe(404);
+    }
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.capabilities).toMatchObject([
+      { ruling: "approved" },
+    ]);
+  },
+  "DELETE /systems/:id/ai/capabilities/:capabilityId": async () => {
+    for (const system of [ids.system, await ourTool()]) {
+      expect((await a.call("DELETE", `/systems/${system}/ai/capabilities/${ids.capability}`)).status).toBe(404);
+    }
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.capabilities).toHaveLength(1);
+  },
+  "POST /systems/:id/ai/usage": async () => {
+    const usage = { day: "2026-11-01", activeUsers: 1 };
+    expect((await a.call("POST", `/systems/${ids.system}/ai/usage`, usage)).status).toBe(404);
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.usage).toMatchObject([{ activeUsers: 5 }]);
+  },
+  "DELETE /systems/:id/ai/usage/:usageId": async () => {
+    for (const system of [ids.system, await ourTool()]) {
+      expect((await a.call("DELETE", `/systems/${system}/ai/usage/${ids.usage}`)).status).toBe(404);
+    }
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.usage).toHaveLength(1);
+  },
+  "PUT /systems/:id/ai/rollouts/:teamId": async () => {
+    const set = (system: string | undefined, team: string | undefined) =>
+      a.call("PUT", `/systems/${system}/ai/rollouts/${team}`, { status: "adopted" });
+    const ourTeam = (await a.call("POST", "/teams", { name: "Our rollout team" })).body.id;
+    expect((await set(await ourTool(), ids.team)).status).toBe(404);
+    expect((await set(ids.system, ourTeam)).status).toBe(404);
+    expect((await b.call("GET", `/systems/${ids.system}/ai`)).body.rollouts).toMatchObject([{ status: "not_started" }]);
+  },
+  "GET /ai/requests": async () => {
+    expect((await b.call("GET", "/ai/requests")).body).toHaveLength(1);
+    await seesNothing("/ai/requests");
+  },
+  "POST /ai/requests": async () => {
+    await staysHome("/ai/requests", tool);
+    for (const ref of [{ systemId: ids.system }, { teamId: ids.team }]) {
+      expect((await a.call("POST", "/ai/requests", { ...tool, ...ref })).status).toBe(400);
+    }
+  },
+  "GET /ai/requests/:id": async () => {
+    expect((await b.call("GET", `/ai/requests/${ids.aiRequest}`)).body.title).toBe("Secret B tool");
+    expect((await a.call("GET", `/ai/requests/${ids.aiRequest}`)).status).toBe(404);
+  },
+  "PATCH /ai/requests/:id": async () => {
+    expect((await a.call("PATCH", `/ai/requests/${ids.aiRequest}`, { ...tool, version: 1 })).status).toBe(404);
+  },
+  "POST /ai/requests/:id/decision": async () => {
+    const input = { decision: "approve", version: 1 };
+    expect((await a.call("POST", `/ai/requests/${ids.aiRequest}/decision`, input)).status).toBe(404);
+    expect((await b.call("GET", `/ai/requests/${ids.aiRequest}`)).body.status).toBe("in_review");
+  },
+  "POST /ai/requests/:id/comments": async () => {
+    expect((await a.call("POST", `/ai/requests/${ids.aiRequest}/comments`, { comment: "x" })).status).toBe(404);
+    expect((await b.call("GET", `/ai/requests/${ids.aiRequest}`)).body.events).toHaveLength(1);
+  },
+  "POST /ai/requests/:id/withdraw": async () => {
+    expect((await a.call("POST", `/ai/requests/${ids.aiRequest}/withdraw`, { version: 1 })).status).toBe(404);
+  },
+  "GET /ai/council": async () => {
+    expect((await b.call("GET", "/ai/council")).body).toHaveLength(1);
+    await seesNothing("/ai/council");
+  },
+  "POST /ai/council/stages": async () => {
+    const theirs = { name: "X", memberIds: [ids.member] };
+    expect((await a.call("POST", "/ai/council/stages", theirs)).status).toBe(400);
+    expect((await a.call("POST", "/ai/council/stages", { name: "Ours" })).status).toBe(201);
+    expect((await b.call("GET", "/ai/council")).body).toHaveLength(1);
+  },
+  "PATCH /ai/council/stages/:id": async () => {
+    expect((await a.call("PATCH", `/ai/council/stages/${ids.stage}`, { name: "Taken" })).status).toBe(404);
+    const ours = (await a.call("GET", "/ai/council")).body[0].id;
+    const borrowed = { memberIds: [ids.member] };
+    expect((await a.call("PATCH", `/ai/council/stages/${ours}`, borrowed)).status).toBe(400);
+  },
+  "PUT /ai/council/order": async () => {
+    expect((await a.call("PUT", "/ai/council/order", { ids: [ids.stage] })).status).toBe(409);
+  },
+  "DELETE /ai/council/stages/:id": async () => {
+    expect((await a.call("DELETE", `/ai/council/stages/${ids.stage}`)).status).toBe(404);
+    expect((await b.call("GET", "/ai/council")).body[0].members).toHaveLength(1);
+  },
   "GET /incidents": async () => {
     expect((await b.call("GET", "/incidents")).body).toHaveLength(1);
     await seesNothing("/incidents");
@@ -566,7 +695,7 @@ const cases: Record<string, () => Promise<void>> = {
   "DELETE /invitations/:id": async () =>
     expect((await a.call("DELETE", `/invitations/${ids.invitation}`)).status).toBe(404),
   "GET /export/:dataset": async () => {
-    for (const dataset of ["systems", "people", "vendors"]) {
+    for (const dataset of ["systems", "people", "vendors", "ai-inventory"]) {
       expect(await (await b.raw(`/export/${dataset}`)).text()).toContain("Secret B");
       const ours = await a.raw(`/export/${dataset}`);
       expect(ours.status).toBe(200);
@@ -574,12 +703,15 @@ const cases: Record<string, () => Promise<void>> = {
     }
   },
   "POST /import/:dataset": async () => {
-    const before = await Promise.all(["/systems", "/people", "/vendors"].map((path) => b.call("GET", path)));
+    const before = await Promise.all(
+      ["/systems", "/people", "/vendors", "/ai/tools"].map((path) => b.call("GET", path)),
+    );
     // The same names as B's, which are new here and never reach B's records.
     const files = {
       systems: "Name,Vendor,Category,Owners\nSecret B system,Secret B vendor,Taken,Secret B person",
       people: "Name,Job title,Team\nSecret B person,Taken,Secret B team",
       vendors: "Name,Notes\nSecret B vendor,Taken",
+      "ai-inventory": "System,Notes\nSecret B system,Taken",
     };
     for (const [dataset, csv] of Object.entries(files)) {
       const input = { csv, apply: true };
@@ -588,7 +720,9 @@ const cases: Record<string, () => Promise<void>> = {
       expect((await a.call("POST", `/import/${dataset}`, { csv })).body.rows[0].error).toBeNull();
       expect((await a.call("POST", `/import/${dataset}`, input)).body.applied).toBe(true);
     }
-    const after = await Promise.all(["/systems", "/people", "/vendors"].map((path) => b.call("GET", path)));
+    const after = await Promise.all(
+      ["/systems", "/people", "/vendors", "/ai/tools"].map((path) => b.call("GET", path)),
+    );
     expect(after.map((r) => r.body)).toEqual(before.map((r) => r.body));
   },
   "GET /integrations": async () => {
@@ -651,6 +785,14 @@ const outside = [
   "POST /sign-up/ask",
 ];
 
+/** One of A's own systems, on its list of AI tools. */
+async function ourTool(): Promise<string> {
+  const name = "Our AI tool";
+  await a.call("POST", "/systems", { name });
+  const { id } = (await a.call("GET", "/systems")).body.find((s: { name: string }) => s.name === name);
+  await a.call("PUT", `/systems/${id}/ai`, {});
+  return id;
+}
 async function seesNothing(path: string) {
   const res = await a.call("GET", path);
   expect(res.status).toBe(200);
@@ -790,7 +932,7 @@ describe("the database enforces it without the app's help", () => {
     );
     const theirs = {
       organizationId: a.id,
-      modules: ["systems", "services", "vendors", "use_cases", "artifacts", "incidents"],
+      modules: ["systems", "services", "vendors", "use_cases", "artifacts", "incidents", "ai"],
     };
     expect(rows).toEqual([{ ...theirs, checklistDismissedAt: expect.any(Date) }]);
     expect(await db.select().from(schema.organizationSettings)).toEqual([]);

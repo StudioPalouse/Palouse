@@ -8,7 +8,18 @@ import { AppError, notFound } from "./errors.ts";
 import { notify } from "./notifications.ts";
 import { endTwoStepSkip } from "./security.ts";
 
-const { apiToken, invitation, member, organization, organizationSettings, person, session, twoFactor, user } = schema;
+const {
+  aiCouncilMember,
+  apiToken,
+  invitation,
+  member,
+  organization,
+  organizationSettings,
+  person,
+  session,
+  twoFactor,
+  user,
+} = schema;
 const INVITE_DAYS = 7;
 /** Sent and not used yet, or asked for and not answered. */
 const waiting = inArray(invitation.status, ["pending", "requested"]);
@@ -31,6 +42,9 @@ export function listOrganizations(db: Db, userId: string): Promise<Organization[
         requireTwoStep: organization.requireTwoStep,
         aiReview: organization.aiReview,
         modules: sql<Module[]>`coalesce(${organizationSettings.modules}, '{}')`,
+        onCouncil: sql<boolean>`coalesce(${organizationSettings.modules} @> '{systems,ai}', false) and exists (
+          select 1 from ${aiCouncilMember} seat
+          where seat.organization_id = ${organization.id} and seat.user_id = ${userId})`,
         onboarded: sql<boolean>`${organization.onboardedAt} is not null`,
       })
       .from(member)

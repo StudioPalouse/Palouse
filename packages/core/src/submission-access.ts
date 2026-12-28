@@ -8,7 +8,7 @@ import { ownedSystemIds, shownSystems } from "./system-access.ts";
 const { artifact, incident, system, useCase, useCaseArtifact, useCaseSystem } = schema;
 
 /** Nothing at all while the module is off, so no query can bring it back by mistake. */
-const ifOn = (ctx: Context, module: Module) => (moduleOn(ctx.modules, module) ? undefined : sql`false`);
+export const ifOn = (ctx: Context, module: Module) => (moduleOn(ctx.modules, module) ? undefined : sql`false`);
 
 /**
  * The use cases this person may know about. A declined one is only there for whoever sent it in. Every query that

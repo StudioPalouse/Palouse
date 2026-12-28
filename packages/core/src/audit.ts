@@ -2,20 +2,33 @@ import { createHash, randomUUID } from "node:crypto";
 import { schema, type Tx } from "@palouse/db";
 import type { AuditCheck, AuditEvent } from "@palouse/schemas";
 import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { seenAiRequests } from "./ai-access.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { seenArtifacts, seenIncidents, seenUseCases } from "./submission-access.ts";
 
-const { artifact, auditEvent, incident, invitation, organization, person, team, useCase, user, vendor } = schema;
+const { aiCapability, aiCouncilStage, aiRequest, artifact, auditEvent, incident, invitation, organization } = schema;
+const { person, system, team, useCase, user, vendor } = schema;
 type Row = typeof auditEvent.$inferSelect;
 type Values = Record<string, unknown>;
 /**
  * Entries can't be changed, so a name or an address in one could never be taken out. For people they hold only an id.
- * So they do for vendors, use cases, artifacts and incidents, whose names are whatever someone typed. The types keep it
- * that way. Put ids in `before` and `after` too: see `ownerId` in listAudit.
+ * So they do for vendors, use cases, artifacts, incidents and AI tool requests, whose names are whatever someone typed.
+ * The types keep it that way. Put ids in `before` and `after` too: see `LINKS`.
  */
 type Entity =
   | {
-      type: "user" | "person" | "invitation" | "vendor" | "use_case" | "artifact" | "incident";
+      type:
+        | "user"
+        | "person"
+        | "invitation"
+        | "vendor"
+        | "use_case"
+        | "artifact"
+        | "incident"
+        | "ai_request"
+        | "ai_stage"
+        | "ai_council";
       id: string;
       name?: never;
     }
@@ -27,14 +40,29 @@ type Entity =
 type Actor = { id: string } | { id: null; name: string };
 /** Shown when the record that held the name is gone. */
 const GONE = "Someone who left";
-const GONE_TEAM = "A team that was deleted";
-const GONE_VENDOR = "A vendor that was deleted";
+/** Values that hold ids, what they're shown as, and what to say when the record is gone. */
+const LINKS: Record<string, { as: string; gone: string }> = {
+  ownerId: { as: "owner", gone: GONE },
+  vendorId: { as: "vendor", gone: "A vendor that was deleted" },
+  teamId: { as: "team", gone: "A team that was deleted" },
+  supportTeamId: { as: "supportTeam", gone: "A team that was deleted" },
+  systemId: { as: "system", gone: "A system that was deleted" },
+  resultSystemId: { as: "system", gone: "A system that was deleted" },
+  requestId: { as: "request", gone: "A request that isn't shown now" },
+  capabilityId: { as: "capability", gone: "One that was removed" },
+  stageId: { as: "stage", gone: "A stage that was deleted" },
+  stageIds: { as: "stages", gone: "A stage that was deleted" },
+  memberUserIds: { as: "members", gone: GONE },
+};
 /** Deleted, declined, or part of a module that's off. */
 const GONE_RECORD: Record<string, string> = {
-  vendor: GONE_VENDOR,
+  vendor: "A vendor that was deleted",
   use_case: "A use case that isn't shown now",
   artifact: "An artifact that isn't shown now",
   incident: "An incident that isn't shown now",
+  ai_request: "An AI tool request that isn't shown now",
+  ai_stage: "A stage that was deleted",
+  ai_council: "the AI council",
 };
 
 const FIRST = "0".repeat(64);
@@ -163,54 +191,88 @@ export async function listAudit(
 async function namesFor(tx: Tx, ctx: Context, rows: Row[]) {
   const about = (type: string) => rows.filter((r) => r.entityType === type).map((r) => r.entityId);
   const inValues = (...keys: string[]) =>
-    rows.flatMap((r) => keys.flatMap((k) => [r.before?.[k], r.after?.[k]])).filter((id) => typeof id === "string");
+    rows
+      .flatMap((r) => keys.flatMap((k) => [r.before?.[k], r.after?.[k]].flat()))
+      .filter((id) => typeof id === "string");
   const owners = inValues("ownerId");
-  const [users, people, teams, vendors, useCases, artifacts, incidents, invitations, [org]] = await Promise.all([
-    tx
-      .select({ id: user.id, name: user.name, email: user.email })
-      .from(user)
-      .where(inArray(user.id, [...rows.flatMap((r) => r.actorUserId ?? []), ...about("user")])),
-    tx
-      .select({ id: person.id, name: person.name })
-      .from(person)
-      .where(and(eq(person.organizationId, ctx.organizationId), inArray(person.id, [...about("person"), ...owners]))),
-    tx
-      .select({ id: team.id, name: team.name })
-      .from(team)
-      .where(and(eq(team.organizationId, ctx.organizationId), inArray(team.id, inValues("teamId", "supportTeamId")))),
-    tx
-      .select({ id: vendor.id, name: vendor.name })
-      .from(vendor)
-      .where(
-        and(
-          eq(vendor.organizationId, ctx.organizationId),
-          inArray(vendor.id, [...about("vendor"), ...inValues("vendorId")]),
+  const here = <T extends { organizationId: AnyPgColumn; id: AnyPgColumn }>(table: T, ids: string[]) =>
+    and(eq(table.organizationId, ctx.organizationId), inArray(table.id, ids));
+  const [users, people, teams, vendors, useCases, artifacts, incidents, invitations, [org], ...others] =
+    await Promise.all([
+      tx
+        .select({ id: user.id, name: user.name, email: user.email })
+        .from(user)
+        .where(
+          inArray(user.id, [
+            ...rows.flatMap((r) => r.actorUserId ?? []),
+            ...about("user"),
+            ...inValues("memberUserIds"),
+          ]),
         ),
-      ),
-    tx
-      .select({ id: useCase.id, name: useCase.title })
-      .from(useCase)
-      .where(and(seenUseCases(ctx), inArray(useCase.id, about("use_case")))),
-    tx
-      .select({ id: artifact.id, name: artifact.name })
-      .from(artifact)
-      .where(and(seenArtifacts(tx, ctx), inArray(artifact.id, about("artifact")))),
-    tx
-      .select({ id: incident.id, name: incident.title })
-      .from(incident)
-      .where(and(seenIncidents(ctx), inArray(incident.id, about("incident")))),
-    tx
-      .select({ id: invitation.id, name: invitation.email })
-      .from(invitation)
-      .where(and(eq(invitation.organizationId, ctx.organizationId), inArray(invitation.id, about("invitation")))),
-    tx.select({ name: organization.name }).from(organization).where(eq(organization.id, ctx.organizationId)),
-  ]);
+      tx
+        .select({ id: person.id, name: person.name })
+        .from(person)
+        .where(and(eq(person.organizationId, ctx.organizationId), inArray(person.id, [...about("person"), ...owners]))),
+      tx
+        .select({ id: team.id, name: team.name })
+        .from(team)
+        .where(and(eq(team.organizationId, ctx.organizationId), inArray(team.id, inValues("teamId", "supportTeamId")))),
+      tx
+        .select({ id: vendor.id, name: vendor.name })
+        .from(vendor)
+        .where(
+          and(
+            eq(vendor.organizationId, ctx.organizationId),
+            inArray(vendor.id, [...about("vendor"), ...inValues("vendorId")]),
+          ),
+        ),
+      tx
+        .select({ id: useCase.id, name: useCase.title })
+        .from(useCase)
+        .where(and(seenUseCases(ctx), inArray(useCase.id, about("use_case")))),
+      tx
+        .select({ id: artifact.id, name: artifact.name })
+        .from(artifact)
+        .where(and(seenArtifacts(tx, ctx), inArray(artifact.id, about("artifact")))),
+      tx
+        .select({ id: incident.id, name: incident.title })
+        .from(incident)
+        .where(and(seenIncidents(ctx), inArray(incident.id, about("incident")))),
+      tx
+        .select({ id: invitation.id, name: invitation.email })
+        .from(invitation)
+        .where(and(eq(invitation.organizationId, ctx.organizationId), inArray(invitation.id, about("invitation")))),
+      tx.select({ name: organization.name }).from(organization).where(eq(organization.id, ctx.organizationId)),
+      tx
+        .select({ id: aiRequest.id, name: aiRequest.title })
+        .from(aiRequest)
+        .where(and(seenAiRequests(ctx), inArray(aiRequest.id, [...about("ai_request"), ...inValues("requestId")]))),
+      tx
+        .select({ id: aiCouncilStage.id, name: aiCouncilStage.name })
+        .from(aiCouncilStage)
+        .where(here(aiCouncilStage, [...about("ai_stage"), ...inValues("stageId", "stageIds")])),
+      tx
+        .select({ id: aiCapability.id, name: aiCapability.name })
+        .from(aiCapability)
+        .where(here(aiCapability, inValues("capabilityId"))),
+      tx
+        .select({ id: system.id, name: system.name })
+        .from(system)
+        .where(here(system, inValues("systemId", "resultSystemId"))),
+    ]);
   return {
     names: new Map(
-      [...users, ...people, ...teams, ...vendors, ...useCases, ...artifacts, ...incidents, ...invitations].map((r) => [
-        r.id,
-        r.name,
-      ]),
+      [
+        ...users,
+        ...people,
+        ...teams,
+        ...vendors,
+        ...useCases,
+        ...artifacts,
+        ...incidents,
+        ...invitations,
+        ...others.flat(),
+      ].map((r) => [r.id, r.name]),
     ),
     emails: new Map(users.map((r) => [r.id, r.email])),
     organization: org?.name ?? "",
@@ -225,10 +287,10 @@ function shown(row: Row, found: Awaited<ReturnType<typeof namesFor>>): AuditEven
     values &&
     Object.fromEntries(
       Object.entries(values).map(([key, value]) => {
-        if (key === "ownerId") return ["owner", value ? nameOf(String(value)) : null];
-        const gone = key === "vendorId" ? GONE_VENDOR : key === "teamId" || key === "supportTeamId" ? GONE_TEAM : null;
-        if (!gone) return [key, value];
-        return [key.slice(0, -2), value ? (found.names.get(String(value)) ?? gone) : null];
+        const link = LINKS[key];
+        if (!link) return [key, value];
+        const named = (id: unknown) => nameOf(String(id), link.gone);
+        return [link.as, Array.isArray(value) ? value.map(named) : value ? named(value) : null];
       }),
     );
   // Someone who asks to join has no account yet, only the address they asked with.

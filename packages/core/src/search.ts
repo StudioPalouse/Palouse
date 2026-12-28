@@ -1,5 +1,6 @@
 import { schema } from "@palouse/db";
 import {
+  AI_REQUEST_STATUS_LABEL,
   ARTIFACT_TYPE_LABEL,
   INCIDENT_STATUS_LABEL,
   moduleOn,
@@ -9,13 +10,14 @@ import {
 } from "@palouse/schemas";
 import { and, asc, desc, eq, ilike, isNull, or } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { seenAiRequests } from "./ai-access.ts";
 import { type Context, inTenant, requireModule } from "./context.ts";
 import { visible as visibleRequests } from "./requests.ts";
 import { mostUrgent, ownerJoin, visibleTo } from "./scans.ts";
 import { seenArtifacts, seenIncidents, seenUseCases } from "./submission-access.ts";
 import { shownSystems } from "./system-access.ts";
 
-const { app, appRequest, artifact, finding, incident, person, system, team, useCase, vendor } = schema;
+const { aiRequest, app, appRequest, artifact, finding, incident, person, system, team, useCase, vendor } = schema;
 /** Of each kind. */
 const LIMIT = 10;
 const DETAIL_MAX = 140;
@@ -84,6 +86,13 @@ export async function search(ctx: Context, q: string): Promise<SearchHit[]> {
       .where(and(seenIncidents(ctx), has(incident.title, incident.description, incident.references)))
       .orderBy(desc(incident.createdAt))
       .limit(LIMIT);
+    // Open to tokens, unlike requests for apps, because everyone can read all of them.
+    const aiRequests = await tx
+      .select({ id: aiRequest.id, name: aiRequest.title, status: aiRequest.status, vendor: aiRequest.vendor })
+      .from(aiRequest)
+      .where(and(seenAiRequests(ctx), has(aiRequest.title, aiRequest.vendor, aiRequest.capability)))
+      .orderBy(desc(aiRequest.createdAt))
+      .limit(LIMIT);
     const people = await tx
       .select({ id: person.id, name: person.name, title: person.title, email: person.email })
       .from(person)
@@ -138,6 +147,11 @@ export async function search(ctx: Context, q: string): Promise<SearchHit[]> {
         type: "incident" as const,
         ...r,
         detail: [INCIDENT_STATUS_LABEL[status], references].filter(Boolean).join(", "),
+      })),
+      ...aiRequests.map(({ status, vendor: by, ...r }) => ({
+        type: "ai_request" as const,
+        ...r,
+        detail: [AI_REQUEST_STATUS_LABEL[status], by].filter(Boolean).join(", "),
       })),
       ...people.map(({ title, email, ...r }) => ({ type: "person" as const, ...r, detail: title ?? email ?? "" })),
       ...teams.map((r) => ({ type: "team" as const, ...r })),

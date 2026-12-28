@@ -1,5 +1,6 @@
 import { schema, type Tx } from "@palouse/db";
 import {
+  aiProfileInput,
   CRITICALITIES,
   CRITICALITY_LABEL,
   createPersonInput,
@@ -17,21 +18,24 @@ import {
   OWNER_LABEL,
   type OwnerKind,
   parseCsv,
+  RISK_LEVEL_LABEL,
+  RISK_LEVELS,
   SYSTEM_KINDS,
   systemKey,
   unguarded,
   vendorKey,
 } from "@palouse/schemas";
 import { asc, eq } from "drizzle-orm";
+import { writeProfile } from "./ai-tools.ts";
 import { auditAll, type Entry } from "./audit.ts";
 import { type Context, inTenant, requireModule, requireRole } from "./context.ts";
 import { addPerson, addTeam, changePerson, type PersonRow, type TeamRow } from "./directory.ts";
 import { AppError } from "./errors.ts";
-import { inOwnerCell, KIND_LABEL } from "./export.ts";
+import { DATASET_MODULE, inOwnerCell, KIND_LABEL } from "./export.ts";
 import { addOwner, addSystem, holdSystems, updateDetails } from "./systems.ts";
 import { addVendor, changeVendor } from "./vendors.ts";
 
-const { person, systemOwner, team, vendor } = schema;
+const { aiProfile, person, systemOwner, team, vendor } = schema;
 
 type Cells = Partial<Record<string, string>>;
 /** What a row did, with the keys of the columns that changed something. */
@@ -292,7 +296,48 @@ const vendors: Importer = async (tx, ctx) => {
   };
 };
 
-const IMPORTERS: Record<Dataset, Importer> = { systems, people, vendors };
+/** Only for systems that are listed already. */
+const aiTools: Importer = async (tx, ctx) => {
+  const showsServices = moduleOn(ctx.modules, "services");
+  const listed = (await holdSystems(tx, ctx)).filter((s) => showsServices || s.kind === "system");
+  const rows = await tx.select().from(aiProfile).where(eq(aiProfile.organizationId, ctx.organizationId));
+  const known = new Map(rows.map((p) => [p.systemId, p]));
+  return async (cells) => {
+    const on = listed.find((s) => s.nameKey === systemKey(cells.name ?? ""));
+    if (!on) throw bad(`There's no system called "${short(cells.name ?? "")}". Add it to Systems first.`);
+    const current = known.get(on.id);
+    const { riskLevel, expectedUsers, ...texts } = filled(
+      cells,
+      "riskLevel",
+      "reviewDue",
+      "expectedUsers",
+      "conditions",
+      "notes",
+    );
+    if (expectedUsers !== undefined && !/^\d+$/.test(expectedUsers)) throw bad("Expected users: Enter a whole number");
+    const wanted = {
+      ...texts,
+      ...(riskLevel ? { riskLevel: oneOf("Risk level", riskLevel, RISK_LEVELS, RISK_LEVEL_LABEL) } : {}),
+      ...(expectedUsers ? { expectedUsers: Number(expectedUsers) } : {}),
+    };
+    const kept = current && {
+      riskLevel: current.riskLevel,
+      reviewDue: current.reviewDue,
+      expectedUsers: current.expectedUsers,
+      conditions: current.conditions,
+      notes: current.notes,
+    };
+    const input = read("ai-inventory", aiProfileInput, { ...kept, ...wanted });
+    const changed = Object.keys(wanted).filter(
+      (k) => !kept || input[k as keyof typeof input] !== kept[k as keyof typeof kept],
+    );
+    if (kept && !changed.length) return { action: "unchanged", changed };
+    known.set(on.id, await writeProfile(tx, ctx, on, input));
+    return { action: current ? "update" : "create", changed: current ? changed : Object.keys(cells) };
+  };
+};
+
+const IMPORTERS: Record<Dataset, Importer> = { systems, people, vendors, "ai-inventory": aiTools };
 
 /** Which cell of a row holds what. Headings match without spaces, punctuation or capitals. */
 function findColumns(dataset: Dataset, headings: string[]) {
@@ -305,7 +350,9 @@ function findColumns(dataset: Dataset, headings: string[]) {
     else if (heading.trim()) ignored.push(short(heading.trim()));
   });
   if (![...places.values()].some((c) => c.key === "name")) {
-    throw bad('The first line needs a column called "Name". Download the template to see every column.');
+    throw bad(
+      `The first line needs a column called "${columns[0]?.header}". Download the template to see every column.`,
+    );
   }
   return { places, ignored };
 }
@@ -323,7 +370,7 @@ export async function importCsv(
   dataset: Dataset,
   { csv, apply }: { csv: string; apply: boolean },
 ): Promise<ImportResult> {
-  requireModule(ctx, dataset === "vendors" ? "vendors" : "systems");
+  requireModule(ctx, DATASET_MODULE[dataset]);
   requireRole(ctx, "admin");
   if (csv.includes("\0")) throw bad("That isn't a CSV file. In your spreadsheet, choose to save or download as CSV.");
   const [headings = [], ...lines] = parseCsv(csv);

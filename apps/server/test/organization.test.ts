@@ -20,6 +20,7 @@ const MODULES = {
   use_cases: true,
   artifacts: true,
   incidents: true,
+  ai: true,
 };
 
 describe("organization settings", () => {
@@ -127,6 +128,25 @@ describe("deleting an organization", () => {
     await both.call("POST", "/use-cases", { title: "Expenses" });
     const { vendor } = (await admin.call("GET", `/systems/${system}`)).body;
     await admin.call("POST", "/incidents", { title: "Breach", vendorId: vendor.id });
+    const seat = (await admin.call("GET", "/members")).body[0].id;
+    await admin.call("POST", "/ai/council/stages", { name: "Security", memberIds: [seat] });
+    const wish = { title: "Helper", capability: "Write", businessCase: "Faster", systemId: system, teamId: team };
+    await admin.call("POST", "/ai/requests", wish);
+    await admin.call("PUT", `/systems/${system}/ai`, {});
+    await admin.call("POST", `/systems/${system}/ai/capabilities`, { name: "Write drafts" });
+    await admin.call("POST", `/systems/${system}/ai/usage`, { day: "2026-11-01", activeUsers: 1 });
+    await admin.call("PUT", `/systems/${system}/ai/rollouts/${team}`, { status: "adopted" });
+    const ai = [
+      schema.aiCouncilStage,
+      schema.aiCouncilMember,
+      schema.aiRequest,
+      schema.aiRequestStep,
+      schema.aiRequestEvent,
+      schema.aiProfile,
+      schema.aiCapability,
+      schema.aiUsage,
+      schema.aiRollout,
+    ];
     const filled = [schema.vendor, schema.systemOwner, schema.systemUpdate, schema.systemLogo, schema.siteIcon];
     const newer = [
       schema.artifact,
@@ -135,7 +155,7 @@ describe("deleting an organization", () => {
       schema.incident,
       schema.incidentImpact,
     ];
-    for (const table of [...filled, ...newer, schema.identityConnection, schema.organizationSettings]) {
+    for (const table of [...filled, ...newer, ...ai, schema.identityConnection, schema.organizationSettings]) {
       expect(await ownerDb.select().from(table).where(eq(table.organizationId, gone.id))).toHaveLength(1);
     }
     const base = { organizationId: gone.id, appId: app };

@@ -123,8 +123,12 @@ describe("what a token can reach", () => {
     const open = Object.values(TOKEN_ROUTES).flat().join("\n");
     expect(open).not.toMatch(/token|member|invitation|organization|connection|approv|waive|publish|audit|DELETE/i);
     expect(open).not.toMatch(/(POST|PATCH|PUT) \/(standards|vendors|people|teams)/);
-    // Adding a system and saying how it's doing are open. Changing one, naming owners and adding many aren't.
-    expect(open.match(/(POST|PATCH|PUT) \/systems.*/g)).toEqual(["POST /systems", "POST /systems/:id/updates"]);
+    // Adding a system, saying how it's doing and counting who uses it are open. Changing one, naming owners and adding many aren't.
+    expect(open.match(/(POST|PATCH|PUT) \/systems.*/g)).toEqual([
+      "POST /systems",
+      "POST /systems/:id/updates",
+      "POST /systems/:id/ai/usage",
+    ]);
   });
 
   it("has no more rights than the person", async () => {

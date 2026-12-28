@@ -4,13 +4,16 @@ import {
   DATASET_COLUMNS,
   type Dataset,
   LIFECYCLE_LABEL,
+  type Module,
   OWNER_LABEL,
   type PersonAccess,
+  RISK_LEVEL_LABEL,
   SYSTEM_STATUS_LABEL,
   type SystemKind,
   toCsv,
 } from "@palouse/schemas";
 import { eq } from "drizzle-orm";
+import { loadTools } from "./ai-tools.ts";
 import { type Context, inTenant, requireModule } from "./context.ts";
 import { listPeople } from "./directory.ts";
 import { listSystems } from "./systems.ts";
@@ -70,10 +73,31 @@ const LISTS: Record<Dataset, (ctx: Context) => Promise<Values[]>> = {
       access: ACCESS_LABEL[p.access],
     })),
   vendors: listVendors,
+  "ai-inventory": async (ctx) =>
+    (await inTenant(ctx, (tx) => loadTools(tx, ctx))).map(({ tool, profile }) => ({
+      name: tool.name,
+      vendor: tool.vendorName,
+      riskLevel: RISK_LEVEL_LABEL[tool.riskLevel],
+      reviewDue: tool.reviewDue,
+      expectedUsers: profile.expectedUsers,
+      conditions: profile.conditions,
+      notes: profile.notes,
+      activeUsers: tool.usage?.activeUsers,
+      licensedSeats: tool.usage?.licensedSeats,
+      usageDay: tool.usage?.day,
+      adoption: tool.adoption === null ? null : `${Math.round(tool.adoption * 100)}%`,
+    })),
+};
+/** The part of Palouse that each list belongs to. */
+export const DATASET_MODULE: Record<Dataset, Module> = {
+  systems: "systems",
+  people: "systems",
+  vendors: "vendors",
+  "ai-inventory": "ai",
 };
 
 export async function exportCsv(ctx: Context, dataset: Dataset): Promise<string> {
-  requireModule(ctx, dataset === "vendors" ? "vendors" : "systems");
+  requireModule(ctx, DATASET_MODULE[dataset]);
   const columns = DATASET_COLUMNS[dataset];
   const rows = await LISTS[dataset](ctx);
   return toCsv([columns.map((c) => c.header), ...rows.map((row) => columns.map((c) => row[c.key]))]);
@@ -81,6 +105,6 @@ export async function exportCsv(ctx: Context, dataset: Dataset): Promise<string>
 
 /** Only the headings that an import reads. */
 export function templateCsv(ctx: Context, dataset: Dataset): string {
-  requireModule(ctx, dataset === "vendors" ? "vendors" : "systems");
+  requireModule(ctx, DATASET_MODULE[dataset]);
   return toCsv([DATASET_COLUMNS[dataset].filter((c) => !c.exportOnly).map((c) => c.header)]);
 }

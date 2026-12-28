@@ -1,6 +1,6 @@
-import type { Role } from "@palouse/schemas";
+import type { AppRequest, Role } from "@palouse/schemas";
 import { Icon, type IconName, Wordmark } from "@palouse/ui";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, Outlet, useLocation } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext } from "react";
 import { currentOrg, modulesOn, queries } from "./api.ts";
@@ -21,6 +21,7 @@ type Item = {
   to:
     | "/"
     | "/apps"
+    | "/requests"
     | "/findings"
     | "/policies"
     | "/systems"
@@ -29,6 +30,7 @@ type Item = {
     | "/use-cases"
     | "/artifacts"
     | "/incidents"
+    | "/ai-tools"
     | "/people"
     | "/teams"
     | "/members"
@@ -51,9 +53,33 @@ const MAIN: Item[] = [
 ];
 const [OVERVIEW, APPS, FINDINGS, SYSTEMS] = MAIN as [Item, Item, Item, Item];
 
+/** In the phone bar as well when AI governance is on. Otherwise requests for apps are on the Apps page. */
+const REQUESTS: Item = { to: "/requests", icon: "requests", label: "Requests" };
+const inBar = () => (modulesOn("ai") ? [...MAIN, REQUESTS] : MAIN);
+
+/** Whether a request for an app needs something from this person. */
+export const needsYou = (r: AppRequest, role: Role) =>
+  !r.app && (r.status === "asked" ? r.isYours : r.status === "waiting" && role !== "member");
+/** How many requests do, of either kind. */
+function useWaiting() {
+  const { org } = useMe();
+  const on = modulesOn("ai");
+  const { data: ai = [] } = useQuery({ ...queries.aiRequests, enabled: on });
+  const { data: apps = [] } = useQuery({ ...queries.requests, enabled: on });
+  return on ? ai.filter((r) => r.waitsForYou).length + apps.filter((r) => needsYou(r, org.role)).length : 0;
+}
+const Count = ({ n }: { n: number }) => (
+  <>
+    <span className="nav-count" aria-hidden="true">
+      {n > 99 ? "99+" : n}
+    </span>
+    <span className="sr-only">{n} waiting for you</span>
+  </>
+);
+
 /** The sidebar when a module is on. */
 const sidebarGroups = (role: Role): { label: string; items: Item[] }[] => [
-  { label: "Overview", items: [OVERVIEW] },
+  { label: "Overview", items: [OVERVIEW, ...(modulesOn("ai") ? [REQUESTS] : [])] },
   { label: "Development", items: [APPS, FINDINGS, { to: "/policies", icon: "policies", label: "Policies" }] },
   {
     label: "Catalog",
@@ -64,6 +90,7 @@ const sidebarGroups = (role: Role): { label: string; items: Item[] }[] => [
       ...(modulesOn("use_cases") ? [{ to: "/use-cases", icon: "use-cases", label: "Use cases" } as const] : []),
       ...(modulesOn("artifacts") ? [{ to: "/artifacts", icon: "artifacts", label: "Artifacts" } as const] : []),
       ...(modulesOn("incidents") ? [{ to: "/incidents", icon: "incidents", label: "Incidents" } as const] : []),
+      ...(modulesOn("ai") ? [{ to: "/ai-tools", icon: "ai-tools", label: "AI tools" } as const] : []),
     ],
   },
   {
@@ -79,25 +106,30 @@ const sidebarGroups = (role: Role): { label: string; items: Item[] }[] => [
 /** What the phone bar has no room for, under the same headings. */
 export const moreGroups = (role: Role) =>
   [
-    ...sidebarGroups(role).map((g) => ({ ...g, items: g.items.filter((i) => !MAIN.includes(i)) })),
+    ...sidebarGroups(role).map((g) => ({ ...g, items: g.items.filter((i) => !inBar().includes(i)) })),
     {
       label: "You",
       items: [ACCOUNT, { to: "/organization", icon: "members", label: "Organization settings" } as Item],
     },
   ].filter((g) => g.items.length > 0);
 
-const NavLink = ({ item, current }: { item: Item; current?: boolean }) => (
-  <Link to={item.to} className="nav" {...(current ? here : {})}>
+/** Requests for apps live under "/apps", so that link can't claim everything below it. */
+const exact = (to: string) => (to === "/apps" ? { activeOptions: { exact: true } } : {});
+const NavLink = ({ item, current, waiting = 0 }: { item: Item; current?: boolean; waiting?: number }) => (
+  <Link to={item.to} className="nav" {...exact(item.to)} {...(current ? here : {})}>
     <Icon name={item.icon} />
     {item.label}
+    {waiting > 0 && <Count n={waiting} />}
   </Link>
 );
 
 export function Shell() {
   const { user, org, organizations } = useMe();
   const path = useLocation({ select: (l) => l.pathname });
-  const inApps = /^\/(apps|scans)\//.test(path);
-  const inOrganization = /^\/(organization|security|ai-policy)$/.test(path);
+  const waiting = useWaiting();
+  const inRequests = modulesOn("ai") && path.startsWith("/apps/requests/");
+  const inApps = !inRequests && /^\/(apps|scans)\//.test(path);
+  const inOrganization = /^\/(organization|security|ai-policy|council)$/.test(path);
   /** App and scan pages belong to Apps, though their address doesn't start with its "/". */
   const current = (to: string) => ((to === "/" && inApps) || (to === "/account" && inOrganization) ? here : {});
   const on = modulesOn();
@@ -113,12 +145,14 @@ export function Shell() {
   const groups = moreGroups(org.role);
   const inMore = path === "/more" || groups.some((g) => g.items.some((i) => path.startsWith(i.to)));
   const bar: Item[] = on
-    ? [...MAIN, { to: "/more", icon: "more", label: "More" }]
+    ? [...inBar(), { to: "/more", icon: "more", label: "More" }]
     : items.filter((item) => !item.wideOnly);
   /** With modules on, scan pages belong to Apps, and whatever isn't in the bar belongs to More. */
   const currentInBar = (to: string) =>
     on
-      ? (to === "/apps" && inApps) || (to === "/more" && (inMore || inOrganization))
+      ? (to === "/apps" && inApps) ||
+        (to === "/requests" && inRequests) ||
+        (to === "/more" && (inMore || inOrganization))
         ? here
         : {}
       : to === "/account" && path === "/policies"
@@ -148,7 +182,12 @@ export function Shell() {
                     </p>
                   )}
                   {g.items.map((item) => (
-                    <NavLink key={item.to} item={item} current={item.to === "/apps" && inApps} />
+                    <NavLink
+                      key={item.to}
+                      item={item}
+                      current={(item.to === "/apps" && inApps) || (item.to === "/requests" && inRequests)}
+                      waiting={item.to === "/requests" ? waiting : 0}
+                    />
                   ))}
                 </div>
               ))
@@ -185,9 +224,10 @@ export function Shell() {
         className="night fixed inset-x-0 bottom-0 z-10 flex gap-0.5 border-t p-[5px] pb-[max(5px,env(safe-area-inset-bottom))] lg:hidden"
       >
         {bar.map((item) => (
-          <Link key={item.to} to={item.to} className="tab" {...currentInBar(item.to)}>
+          <Link key={item.to} to={item.to} className="tab" {...exact(item.to)} {...currentInBar(item.to)}>
             <Icon name={item.icon} size={18} />
             {item.label}
+            {item.to === "/requests" && waiting > 0 && <Count n={waiting} />}
           </Link>
         ))}
       </nav>

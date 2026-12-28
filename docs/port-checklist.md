@@ -31,7 +31,7 @@ Update this in every pull request that ports something: put the pull request's n
 | Dark mode | Have it. It follows the device. The switch to override it is dropped with Patch's page frame | | |
 | Sidebar that shrinks to icons, groups that fold | Drop. Part of Patch's page frame | | |
 | Groups in the navigation, phone menu | Port, as the grouped sidebar and the More page | 2 | #126 |
-| Count of requests waiting for you, in the navigation | Port | 5 | |
+| Count of requests waiting for you, in the navigation | Port | 5 | #148 |
 | Turning features on and off | Port, as modules. Off to start with, where Patch's start on | 2 | #126 for Systems. Each of the others is offered when its phase ships |
 | Overview: counts, what needs attention | Port | 2 | #126 for what exists so far. Each phase adds its own part |
 | Overview: open problems | Port | 3a | #129 |
@@ -56,7 +56,7 @@ Update this in every pull request that ports something: put the pull request's n
 | Teams: description, people, use cases | Port | 2, 4 | #126, #147 |
 | Vendors: details, contact, status page, security page, their systems and incidents | Port. The incidents come in phase 4 | 3a, 4 | #129, #147 |
 | Matching vendor names, and "did you mean" for typos | Port | 3a | #129 |
-| Only admins add vendors, except through an approved AI tool request | Port | 3a, 5 | #129 for what's in 3a |
+| Only admins add vendors, except through an approved AI tool request | Port | 3a, 5 | #129, #148 |
 | Renaming a vendor updates its systems, deleting one keeps them | Port | 3a | #129 |
 | Starter catalog, filling in details from it, adding many at once | Port | 3a | #129 |
 | Support route, "Get help", naming the help desk from its link | Port | 3a | #129 |
@@ -66,7 +66,7 @@ Update this in every pull request that ports something: put the pull request's n
 | Guarded client for outside addresses | Port as `packages/safe-fetch`, and add Azure's metadata address | 3a | #129 |
 | Export to CSV, blank templates | Port | 3b | #146 |
 | Import with preview, all or nothing, for systems, people and vendors | Port | 3b | #146 |
-| Import and export of the AI inventory | Port | 5 | |
+| Import and export of the AI inventory | Port | 5 | #148 |
 | Microsoft Entra: connect, check for apps, add as systems, disconnect | Port | 3b | #146 |
 
 ### Use cases, artifacts and incidents
@@ -85,15 +85,15 @@ Update this in every pull request that ports something: put the pull request's n
 
 | Feature | Decision | Phase | Done |
 |---|---|---|---|
-| Council stages: order, any or all, lowest risk, members | Port | 5 | |
-| Risk questions and computed tier | Port. Shown as risk level, because apps have risk tiers | 5 | |
-| Requests: send, change, withdraw, comment, timeline | Port. Everyone sees all of them, as in Patch, so nobody asks for the same tool twice | 5 | |
-| Decisions: approve with conditions, ask for changes, reject | Port | 5 | |
-| Nobody reviews their own, and stages with nobody fall back to admins | Port | 5 | |
-| Stages already passed stay passed | Port | 5 | |
-| Approval adds the tool, its profile and the capability | Port | 5 | |
-| AI inventory: profile, review date, conditions | Port | 5 | |
-| Capability rulings, usage snapshots, team rollout | Port. Patch doesn't log it when usage is deleted. Palouse will | 5 | |
+| Council stages: order, any or all, lowest risk, members | Port | 5 | #148 |
+| Risk questions and computed tier | Port. Shown as risk level, because apps have risk tiers | 5 | #148 |
+| Requests: send, change, withdraw, comment, timeline | Port. Everyone sees all of them, as in Patch, so nobody asks for the same tool twice. The filters for status and "my requests" became one search box that looks at both | 5 | #148 |
+| Decisions: approve with conditions, ask for changes, reject | Port | 5 | #148 |
+| Nobody reviews their own, and stages with nobody fall back to admins | Port | 5 | #148 |
+| Stages already passed stay passed | Port | 5 | #148 |
+| Approval adds the tool, its profile and the capability | Port | 5 | #148 |
+| AI inventory: profile, review date, conditions | Port | 5 | #148 |
+| Capability rulings, usage snapshots, team rollout | Port. Patch doesn't log it when usage is deleted. Palouse does | 5 | #148 |
 
 ### Email
 
@@ -102,7 +102,7 @@ Update this in every pull request that ports something: put the pull request's n
 | Invitation, password reset | Have it | | |
 | Verify your address (admin center) | Drop. The admin portal has its own sign-in | | |
 | A use case or artifact waits for you, or yours was decided | Port, with a notification. No titles or notes in the email | 4 | #147 |
-| An AI tool request waits for you, was commented on, or was decided | Port, with a notification. No titles, comments or conditions in the email | 5 | |
+| An AI tool request waits for you, was commented on, or was decided | Port, with a notification. No titles, comments or conditions in the email | 5 | #148 |
 
 ### Agents
 
@@ -138,12 +138,12 @@ Update this in every pull request that ports something: put the pull request's n
 | `artifacts` | Port | `artifact` | 4 | #147 |
 | `security_incidents` | Port | `incident` | 4 | #147 |
 | `incident_impacts` | Port | `incident_impact` | 4 | #147 |
-| `ai_review_stages`, `ai_review_stage_members` | Port | `ai_council_stage`, `ai_council_member` | 5 | |
-| `ai_requests`, `ai_request_steps`, `ai_request_events` | Port | `ai_request`, `ai_request_step`, `ai_request_event` | 5 | |
-| `ai_profiles` | Port | `ai_profile` | 5 | |
-| `ai_capabilities` | Port | `ai_capability` | 5 | |
-| `ai_usage_snapshots` | Port | `ai_usage` | 5 | |
-| `ai_team_rollouts` | Port | `ai_rollout` | 5 | |
+| `ai_review_stages`, `ai_review_stage_members` | Port | `ai_council_stage`, `ai_council_member` | 5 | #148 |
+| `ai_requests`, `ai_request_steps`, `ai_request_events` | Port | `ai_request`, `ai_request_step`, `ai_request_event` | 5 | #148 |
+| `ai_profiles` | Port | `ai_profile` | 5 | #148 |
+| `ai_capabilities` | Port | `ai_capability` | 5 | #148 |
+| `ai_usage_snapshots` | Port | `ai_usage` | 5 | #148 |
+| `ai_team_rollouts` | Port | `ai_rollout` | 5 | #148 |
 | `jwks`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion` | Port | Same names, plus `agent_connection` | 6 | |
 
 ## API routes
@@ -152,7 +152,7 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 
 | Patch | Decision | In Palouse | Phase | Done |
 |---|---|---|---|---|
-| `GET /me` | Have it | Gains modules, and whether you're on the council | 2, 5 | |
+| `GET /me` | Have it | Gains modules, and whether you're on the council | 2, 5 | #126, #148 |
 | `GET /activity` | Have it | `GET /audit` | | |
 | `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id` | Have it | Same | | |
 | `POST /members/:userId/password-reset` | Drop | See Features | | |
@@ -172,8 +172,8 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `GET /icons` | Port | Same | 3a | #129 |
 | `GET /catalog` | Port | `GET /starter-catalog` | 3a | #129 |
 | `GET /vendors`, `POST /vendors`, `GET /vendors/:id`, `PUT /vendors/:id`, `DELETE /vendors/:id` | Port | Same | 3a | #129 |
-| `GET /export/:file` | Port | `GET /export/:dataset` | 3b, 5 | #146 for what's in 3b |
-| `POST /import/:dataset` | Port | Same | 3b, 5 | #146 for what's in 3b |
+| `GET /export/:file` | Port | `GET /export/:dataset` | 3b, 5 | #146, #148 |
+| `POST /import/:dataset` | Port | Same | 3b, 5 | #146, #148 |
 | `GET /integrations`, `POST /integrations/entra/connect`, `GET /integrations/:provider/apps`, `DELETE /integrations/:provider` | Port | Same, for `entra` | 3b | #146 |
 | `GET /api/integrations/entra/callback` | Port | `GET /integrations/entra/callback` | 3b | #146 |
 | `GET /getting-started`, `POST /getting-started/dismiss` | Port | Same | 3b | #146 |
@@ -182,14 +182,14 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `GET /artifacts`, `POST /artifacts`, `GET /artifacts/:id`, `PUT /artifacts/:id`, `DELETE /artifacts/:id`, `POST /artifacts/:id/review` | Port | Same, with `PATCH` in place of `PUT` | 4 | #147 |
 | `GET /incidents`, `POST /incidents`, `GET /incidents/:id`, `PUT /incidents/:id`, `DELETE /incidents/:id` | Port | Same, with `PATCH` in place of `PUT` | 4 | #147 |
 | `PUT /incidents/:id/impacts/:systemId`, `DELETE /incidents/:id/impacts/:systemId` | Port | Same | 4 | #147 |
-| `GET /ai/council`, `POST /ai/council/stages`, `PUT /ai/council/order`, `PUT /ai/council/stages/:id`, `DELETE /ai/council/stages/:id` | Port | Same | 5 | |
-| `GET /ai/requests`, `POST /ai/requests`, `GET /ai/requests/:id`, `PUT /ai/requests/:id` | Port | Same | 5 | |
-| `POST /ai/requests/:id/decision`, `POST /ai/requests/:id/comments`, `POST /ai/requests/:id/withdraw` | Port | Same | 5 | |
-| `GET /ai/inventory` | Port | `GET /ai/tools` | 5 | |
-| `GET /systems/:id/ai`, `PUT /systems/:id/ai`, `DELETE /systems/:id/ai` | Port | Same | 5 | |
-| `POST /systems/:id/ai/capabilities`, `PUT /systems/:id/ai/capabilities/:capabilityId`, `DELETE /systems/:id/ai/capabilities/:capabilityId` | Port | Same | 5 | |
-| `POST /systems/:id/ai/usage`, `DELETE /systems/:id/ai/usage/:snapshotId` | Port | Same | 5 | |
-| `PUT /systems/:id/ai/rollouts/:teamId` | Port | Same | 5 | |
+| `GET /ai/council`, `POST /ai/council/stages`, `PUT /ai/council/order`, `PUT /ai/council/stages/:id`, `DELETE /ai/council/stages/:id` | Port | Same | 5 | #148 |
+| `GET /ai/requests`, `POST /ai/requests`, `GET /ai/requests/:id`, `PUT /ai/requests/:id` | Port | Same | 5 | #148 |
+| `POST /ai/requests/:id/decision`, `POST /ai/requests/:id/comments`, `POST /ai/requests/:id/withdraw` | Port | Same | 5 | #148 |
+| `GET /ai/inventory` | Port | `GET /ai/tools` | 5 | #148 |
+| `GET /systems/:id/ai`, `PUT /systems/:id/ai`, `DELETE /systems/:id/ai` | Port | Same | 5 | #148 |
+| `POST /systems/:id/ai/capabilities`, `PUT /systems/:id/ai/capabilities/:capabilityId`, `DELETE /systems/:id/ai/capabilities/:capabilityId` | Port | Same | 5 | #148 |
+| `POST /systems/:id/ai/usage`, `DELETE /systems/:id/ai/usage/:snapshotId` | Port | Same | 5 | #148 |
+| `PUT /systems/:id/ai/rollouts/:teamId` | Port | Same | 5 | #148 |
 | `GET /connected-apps`, `DELETE /connected-apps/:id` | Port | `/connected-agents` | 6 | |
 | `/mcp`, `/.well-known/*` for OAuth | Port | Same | 6 | |
 | `/healthz`, `/api/config`, `/api/auth/*` | Have it | Palouse's own | | |
@@ -215,8 +215,8 @@ Under `/api/v1` in both. Patch's paths and tokens stop working, and Palouse uses
 | `/use-cases`, `/use-cases/new`, `/use-cases/$id`, `/use-cases/$id/edit` | Port | Same | 4 | #147 |
 | `/artifacts`, `/artifacts/new`, `/artifacts/$id`, `/artifacts/$id/edit` | Port | Same | 4 | #147 |
 | `/incidents`, `/incidents/new`, `/incidents/$id`, `/incidents/$id/edit` | Port | Same | 4 | #147 |
-| `/ai` | Port | `/ai-tools` | 5 | |
-| `/ai/requests`, `/ai/requests/new`, `/ai/requests/$id`, `/ai/requests/$id/edit` | Port | `/requests`, shared with requests for apps | 5 | |
+| `/ai` | Port | `/ai-tools` | 5 | #148 |
+| `/ai/requests`, `/ai/requests/new`, `/ai/requests/$id`, `/ai/requests/$id/edit` | Port | `/requests`, shared with requests for apps | 5 | #148 |
 | `/oauth/organization`, `/oauth/consent` | Port | Same | 6 | |
 
 ## MCP tools
@@ -261,10 +261,10 @@ Rewritten for Palouse's helpers in the phase that ports what they cover.
 | `services.test.ts` | Port | 3a, 4 | #129, #147 |
 | `support.test.ts` | Port | 3a | #129 |
 | `site-icons.test.ts` | Port | 3a | #129 |
-| `csv.test.ts` | Port | 3b, 5 | #146 for what's in 3b |
+| `csv.test.ts` | Port | 3b, 5 | #146, #148 |
 | `identity.test.ts` | Port | 3b | #146 |
 | `security.test.ts` | Port the Entra part. Palouse tests the rest | 3b | #146 |
-| `ai.test.ts` | Port | 5 | |
+| `ai.test.ts` | Port | 5 | #148 |
 | `mcp.test.ts`, `mcp-oauth.test.ts` | Port | 6 | |
 | `token-scopes.test.ts` | Port the read-only part. Palouse tests the rest | 6 | |
 | `api.test.ts`, `mail.test.ts`, `members.test.ts`, `org-urls.test.ts`, `platform.test.ts`, `rate-limit.test.ts`, `work-email.test.ts` | Have it | | |

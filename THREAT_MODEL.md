@@ -45,6 +45,16 @@ Build [context](packages/core/src/context.ts) from checked membership. Enforce a
 - Each person can have 50 waiting, and there's an hourly limit on adding and changing them, because each one emails its reviewers. The email is checked again as it goes out, so nobody hears about something they can't open anymore.
 - Only admins add, change or delete incidents. A system's owner can record what one means for that system and no other.
 
+### AI tool requests and the council
+
+- Everyone in the organization reads every request, comment and decision, and a read token can too. Treat all of it as untrusted text. Requests for apps stay members-see-own, including on the shared page.
+- [Who can decide](packages/core/src/ai-requests.ts) is worked out from the council as it is now, inside the transaction that saves the decision, and never from what the page showed. The person who asked is left out unless they're the only admin. An admin has no say in a stage that has its own people. Only when a stage has nobody else do admins decide.
+- A decision names the version that was read. Two people deciding at once take turns, and the second finds out. The history of a request can only be added to, in the database as well.
+- The last approval adds a system, and a vendor if it's new, for someone who may not be an admin. That path is only for an approval, and only for the names in the request. It never lowers a risk level that's there.
+- Only admins change the council, with a recent code and never with a token. A seat in a stage needs two-step sign-in while the module is on. A person can read their own seats before an organization is chosen, because that's when it's decided if they need it.
+- A token can read all of this, send in a request and record usage. It can't decide, comment, withdraw or change the council or what a tool may be used for.
+- Each person can have 50 open requests, and there's an hourly limit on what sends email. Emails and the activity log hold ids and fixed values, never what people typed.
+
 ### Files in and out
 
 - [Imports](packages/core/src/import.ts) are for admins and closed to API tokens. They go through the same steps as the forms, so the same checks and activity log apply. A file is applied in one transaction or not at all. Bound its size, its rows and how many are read at once.

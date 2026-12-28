@@ -1,14 +1,15 @@
 import { schema, type Tx } from "@palouse/db";
 import type { Notifications } from "@palouse/schemas";
 import { and, count, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { seenAiRequests } from "./ai-access.ts";
 import { type Context, inTenant } from "./context.ts";
 import { visibleTo } from "./scans.ts";
 import { seenArtifacts, seenUseCases } from "./submission-access.ts";
 
-const { app, appRequest, artifact, member, notification, person, scan, useCase } = schema;
+const { aiRequest, app, appRequest, artifact, member, notification, person, scan, useCase } = schema;
 type News = Pick<
   typeof notification.$inferInsert,
-  "type" | "appId" | "scanId" | "requestId" | "useCaseId" | "artifactId" | "detail"
+  "type" | "appId" | "scanId" | "requestId" | "useCaseId" | "artifactId" | "aiRequestId" | "detail"
 >;
 const LIST = 50;
 
@@ -56,6 +57,10 @@ function mine(tx: Tx, ctx: Context) {
       isNull(notification.artifactId),
       inArray(notification.artifactId, tx.select({ id: artifact.id }).from(artifact).where(seenArtifacts(tx, ctx))),
     ),
+    or(
+      isNull(notification.aiRequestId),
+      inArray(notification.aiRequestId, tx.select({ id: aiRequest.id }).from(aiRequest).where(seenAiRequests(ctx))),
+    ),
   );
 }
 
@@ -68,6 +73,7 @@ export function listNotifications(ctx: Context): Promise<Notifications> {
         request: { id: appRequest.id, name: appRequest.name },
         useCase: { id: useCase.id, name: useCase.title },
         artifact: { id: artifact.id, name: artifact.name },
+        aiRequest: { id: aiRequest.id, name: aiRequest.title },
         counts: scan.counts,
       })
       .from(notification)
@@ -81,6 +87,10 @@ export function listNotifications(ctx: Context): Promise<Notifications> {
       .leftJoin(
         artifact,
         and(eq(artifact.organizationId, notification.organizationId), eq(artifact.id, notification.artifactId)),
+      )
+      .leftJoin(
+        aiRequest,
+        and(eq(aiRequest.organizationId, notification.organizationId), eq(aiRequest.id, notification.aiRequestId)),
       )
       .leftJoin(scan, and(eq(scan.organizationId, notification.organizationId), eq(scan.id, notification.scanId)))
       .where(mine(tx, ctx))
@@ -107,19 +117,22 @@ export function listNotifications(ctx: Context): Promise<Notifications> {
       )
       .limit(1);
     return {
-      notifications: rows.map(({ notification: n, app: about, request, useCase: used, artifact: made, counts }) => ({
-        id: n.id,
-        type: n.type,
-        app: about,
-        request,
-        useCase: used,
-        artifact: made,
-        scanId: n.scanId,
-        counts,
-        detail: n.detail,
-        read: n.readAt !== null,
-        createdAt: n.createdAt.toISOString(),
-      })),
+      notifications: rows.map(
+        ({ notification: n, app: about, request, useCase: used, artifact: made, aiRequest: asked, counts }) => ({
+          id: n.id,
+          type: n.type,
+          app: about,
+          request,
+          useCase: used,
+          artifact: made,
+          aiRequest: asked,
+          scanId: n.scanId,
+          counts,
+          detail: n.detail,
+          read: n.readAt !== null,
+          createdAt: n.createdAt.toISOString(),
+        }),
+      ),
       unread: unread?.n ?? 0,
       waiting: !!active,
     };

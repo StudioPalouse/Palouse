@@ -10,11 +10,11 @@ import { useMe } from "../layout.tsx";
 const SCOPES: Record<TokenScope, [label: string, about: string]> = {
   read: [
     "Read",
-    "Can see what you can in apps, findings, policies and the catalog, including vendor contacts and incidents",
+    "Can see what you can in apps, findings, policies and the catalog, including vendor contacts, incidents and AI tools",
   ],
   write: [
     "Read and write",
-    "Can also add and change apps, start scans, and send in use cases and artifacts for review",
+    "Can also add and change apps, start scans, send in use cases and artifacts for review, ask for AI tools, and record how much one is used",
   ],
   "build-context": ["Policies only", "Can read your policies, and no apps or findings"],
 };
