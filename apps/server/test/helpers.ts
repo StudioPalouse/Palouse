@@ -87,7 +87,7 @@ export async function join(organizationId: string, role: Role, name = "Test Pers
   if (accepted.status !== 200) throw new Error(`Could not join: ${JSON.stringify(accepted.body)}`);
   const { cookie } = await signIn(email);
   // A shortcut to keep the tests quick. two-step.test.ts sets it up the real way.
-  if (needsTwoStep({ role, requireTwoStep: false }))
+  if (needsTwoStep({ role, requireTwoStep: false, onCouncil: false }))
     await ownerDb.update(schema.user).set({ twoFactorEnabled: true }).where(eq(schema.user.email, email));
   return { email, cookie, call: client(cookie, organizationId) };
 }

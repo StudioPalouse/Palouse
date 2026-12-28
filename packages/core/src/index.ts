@@ -1,3 +1,28 @@
+export { createStage, deleteStage, listCouncil, orderStages, updateStage } from "./ai-council.ts";
+export {
+  AI_REQUEST_EMAIL,
+  type AiRequestEmail,
+  aiRequestEmail,
+  commentOnAiRequest,
+  createAiRequest,
+  decideAiRequest,
+  getAiRequest,
+  listAiRequests,
+  updateAiRequest,
+  withdrawAiRequest,
+} from "./ai-requests.ts";
+export {
+  addCapability,
+  getAiDetails,
+  listAiTools,
+  recordAiUsage,
+  removeAiProfile,
+  removeAiUsage,
+  removeCapability,
+  saveAiProfile,
+  setAiRollout,
+  updateCapability,
+} from "./ai-tools.ts";
 export { createToken, deleteToken, listTokens, openToken } from "./api-tokens.ts";
 export * from "./apps.ts";
 export {

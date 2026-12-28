@@ -4,15 +4,22 @@ import { detect, type Entra, EntraError, type GitHub, GitHubError, mainAuthor, p
 import type { SafeGet } from "@palouse/safe-fetch";
 import {
   acceptInvitationInput,
+  aiProfileInput,
+  aiRolloutInput,
+  aiUsageInput,
   answerRequestInput,
   auditQuery,
   type Connections,
+  commentInput,
+  createAiRequestInput,
   createAppInput,
   createArtifactInput,
+  createCapabilityInput,
   createIncidentInput,
   createInvitationInput,
   createPersonInput,
   createRequestInput,
+  createStageInput,
   createSystemInput,
   createSystemsInput,
   createTeamInput,
@@ -20,6 +27,7 @@ import {
   createUseCaseInput,
   createVendorInput,
   DATASETS,
+  decideAiRequestInput,
   decideRequestInput,
   deleteOrganizationInput,
   exportQuery,
@@ -38,22 +46,27 @@ import {
   readNotificationsInput,
   reviewInput,
   searchQuery,
+  stageOrderInput,
   standardInput,
   systemLogoInput,
   systemOwnerInput,
   systemUpdateInput,
   systemUpdatesQuery,
+  updateAiRequestInput,
   updateAppInput,
   updateArtifactInput,
+  updateCapabilityInput,
   updateIncidentInput,
   updateMemberInput,
   updateOrganizationInput,
   updatePersonInput,
   updateRequestInput,
+  updateStageInput,
   updateSystemInput,
   updateTeamInput,
   updateUseCaseInput,
   updateVendorInput,
+  withdrawInput,
 } from "@palouse/schemas";
 import { Hono, type Context as HonoContext } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -529,6 +542,88 @@ export function createServer(deps: {
     return c.body(null, 204);
   });
   api.get("/submissions", async (c) => c.json(await core.listSubmissions(c.get("ctx"))));
+
+  // AI governance. No token decides on a request or changes the council.
+  api.get("/ai/tools", async (c) => c.json(await core.listAiTools(c.get("ctx"))));
+  api.get("/systems/:id/ai", async (c) => c.json(await core.getAiDetails(c.get("ctx"), idParam(c))));
+  api.put("/systems/:id/ai", async (c) =>
+    c.json(await core.saveAiProfile(c.get("ctx"), idParam(c), await body(c, aiProfileInput))),
+  );
+  api.delete("/systems/:id/ai", async (c) => {
+    await core.removeAiProfile(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+  api.post("/systems/:id/ai/capabilities", async (c) =>
+    c.json(await core.addCapability(c.get("ctx"), idParam(c), await body(c, createCapabilityInput)), 201),
+  );
+  api.patch("/systems/:id/ai/capabilities/:capabilityId", async (c) => {
+    const input = await body(c, updateCapabilityInput);
+    return c.json(await core.updateCapability(c.get("ctx"), idParam(c), idParam(c, "capabilityId"), input));
+  });
+  api.delete("/systems/:id/ai/capabilities/:capabilityId", async (c) => {
+    await core.removeCapability(c.get("ctx"), idParam(c), idParam(c, "capabilityId"));
+    return c.body(null, 204);
+  });
+  api.post("/systems/:id/ai/usage", async (c) =>
+    c.json(await core.recordAiUsage(c.get("ctx"), idParam(c), await body(c, aiUsageInput)), 201),
+  );
+  api.delete("/systems/:id/ai/usage/:usageId", async (c) => {
+    await core.removeAiUsage(c.get("ctx"), idParam(c), idParam(c, "usageId"));
+    return c.body(null, 204);
+  });
+  api.put("/systems/:id/ai/rollouts/:teamId", async (c) => {
+    const { status } = await body(c, aiRolloutInput);
+    return c.json(await core.setAiRollout(c.get("ctx"), idParam(c), idParam(c, "teamId"), status));
+  });
+
+  api.get("/ai/requests", async (c) => c.json(await core.listAiRequests(c.get("ctx"))));
+  api.get("/ai/requests/:id", async (c) => c.json(await core.getAiRequest(c.get("ctx"), idParam(c))));
+  api.post("/ai/requests", async (c) => {
+    const input = await body(c, createAiRequestInput);
+    await mayTell(c.get("ctx"));
+    const made = await core.createAiRequest(c.get("ctx"), input);
+    deps.onJob?.();
+    return c.json(made, 201);
+  });
+  api.patch("/ai/requests/:id", async (c) => {
+    const input = await body(c, updateAiRequestInput);
+    await mayTell(c.get("ctx"));
+    const sent = await core.updateAiRequest(c.get("ctx"), idParam(c), input);
+    deps.onJob?.();
+    return c.json(sent);
+  });
+  api.post("/ai/requests/:id/decision", async (c) => {
+    const decided = await core.decideAiRequest(c.get("ctx"), idParam(c), await body(c, decideAiRequestInput));
+    deps.onJob?.();
+    return c.json(decided);
+  });
+  api.post("/ai/requests/:id/comments", async (c) => {
+    const { comment } = await body(c, commentInput);
+    await mayTell(c.get("ctx"));
+    const said = await core.commentOnAiRequest(c.get("ctx"), idParam(c), comment);
+    deps.onJob?.();
+    return c.json(said, 201);
+  });
+  api.post("/ai/requests/:id/withdraw", async (c) => {
+    const { version } = await body(c, withdrawInput);
+    return c.json(await core.withdrawAiRequest(c.get("ctx"), idParam(c), version));
+  });
+
+  api.get("/ai/council", async (c) => c.json(await core.listCouncil(c.get("ctx"))));
+  api.post("/ai/council/stages", confirmed, async (c) =>
+    c.json(await core.createStage(c.get("ctx"), await body(c, createStageInput)), 201),
+  );
+  api.put("/ai/council/order", confirmed, async (c) => {
+    await core.orderStages(c.get("ctx"), (await body(c, stageOrderInput)).ids);
+    return c.body(null, 204);
+  });
+  api.patch("/ai/council/stages/:id", confirmed, async (c) =>
+    c.json(await core.updateStage(c.get("ctx"), idParam(c), await body(c, updateStageInput))),
+  );
+  api.delete("/ai/council/stages/:id", confirmed, async (c) => {
+    await core.deleteStage(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
 
   api.get("/incidents", async (c) => c.json(await core.listIncidents(c.get("ctx"))));
   api.post("/incidents", async (c) =>

@@ -90,11 +90,26 @@ export function Organization() {
             <dt>Your role</dt>
             <dd>{ROLE_LABEL[org.role]}</dd>
             <dt>Two-step sign-in</dt>
-            <dd>{org.requireTwoStep ? "Required for everyone" : "Required for admins and reviewers"}</dd>
+            <dd>
+              {org.requireTwoStep
+                ? "Required for everyone"
+                : modulesOn("ai")
+                  ? "Required for admins, reviewers and the AI council"
+                  : "Required for admins and reviewers"}
+            </dd>
             <dt>AI review</dt>
             <dd>{org.aiReview ? "On. Scans send code to Anthropic" : "Off"}</dd>
           </dl>
           <p className="small muted pt-3">Only admins can change these.</p>
+        </section>
+      )}
+      {modulesOn("ai") && (
+        <section className="card flex max-w-[560px] flex-col gap-4 p-5">
+          <h2>AI council</h2>
+          <p>{isAdmin ? "Set up" : "See"} the stages a request for an AI tool goes through, and who decides.</p>
+          <Link to="/council" className="btn self-start">
+            AI council
+          </Link>
         </section>
       )}
       {modulesOn() && (
@@ -147,7 +162,10 @@ function Rename({ name, slug }: { name: string; slug: string }) {
   );
 }
 
-/** Admins and reviewers need it either way, because they can change who gets in or see every finding. */
+/**
+ * Admins, reviewers and the AI council need it either way, because they can change who gets in, see every finding or
+ * decide what sees company data.
+ */
 export function TwoStepChoice({ value, onChange }: { value: boolean; onChange: (required: boolean) => void }) {
   return (
     <fieldset className="flex flex-col gap-3">
@@ -159,7 +177,7 @@ export function TwoStepChoice({ value, onChange }: { value: boolean; onChange: (
           [
             false,
             "Only admins and reviewers",
-            "Members can still turn it on. Palouse shows a warning until it's for everyone.",
+            "If you use AI governance, so do people on the AI council. Members can still turn it on. Palouse shows a warning until it's for everyone.",
           ],
         ] as const
       ).map(([required, label, about]) => (

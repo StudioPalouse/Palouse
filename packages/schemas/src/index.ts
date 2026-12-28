@@ -1,7 +1,25 @@
 import { z } from "zod";
+import {
+  AI_REQUEST_KINDS,
+  type AiEventType,
+  type AiRequestKind,
+  type AiRequestStatus,
+  type AiStepStatus,
+  CAPABILITY_RULINGS,
+  type CapabilityRuling,
+  RISK_LEVELS,
+  type RiskAnswers,
+  type RiskLevel,
+  ROLLOUT_STATUSES,
+  type RolloutStatus,
+  STAGE_RULES,
+  type StageRule,
+  TRAINING_ANSWERS,
+} from "./ai.ts";
 import { IMPORT_MAX_CHARS } from "./csv.ts";
 import { vendorKey } from "./vendor-match.ts";
 
+export * from "./ai.ts";
 export * from "./csv.ts";
 export { STARTER_STANDARDS } from "./starters.ts";
 export { matchVendor, vendorKey } from "./vendor-match.ts";
@@ -111,6 +129,11 @@ export const READY_MODULES: Partial<Record<Module, { label: string; about: strin
     label: "Security incidents",
     about:
       "Record security incidents at your vendors, which of your systems they affect and what the vendor said. Needs Systems.",
+  },
+  ai: {
+    label: "AI governance",
+    about:
+      "Decide which AI tools your company may use. People ask for one, your AI council decides, and the ones it approves are listed with what each may be used for. Needs Systems.",
   },
 };
 /** Every module builds on Systems, so with that off they're all off. What was chosen for them is kept. */
@@ -480,6 +503,106 @@ export const incidentImpactInput = z.strictObject({
 });
 export type IncidentImpactInput = z.input<typeof incidentImpactInput>;
 
+const whole = z
+  .number("Enter a whole number")
+  .int("Enter a whole number")
+  .min(0, "Enter zero or more")
+  .max(10_000_000, "Enter a smaller number")
+  .nullable();
+const aiRequestFields = z.strictObject({
+  /** What the tool is called. An approval lists it under this name. */
+  title: systemName,
+  vendor: z
+    .union([z.literal("").transform(() => null), vendorName])
+    .nullable()
+    .default(null),
+  url: webUrl.nullable().default(null),
+  kind: z.enum(AI_REQUEST_KINDS).default("new_tool"),
+  /** The system it runs in. For a new tool, one that's listed already. */
+  systemId: z.uuid().nullable().default(null),
+  teamId: z.uuid().nullable().default(null),
+  /** What it would be allowed to do, in a line. An approval records it. */
+  capability: written(300, "Say what you want to use it for"),
+  businessCase: written(5_000, "Say why you need it"),
+  dataDescription: long.default(""),
+  expectedUsers: whole.default(null),
+  estimatedCost: optionalText(200).default(null),
+  personalData: z.boolean().default(false),
+  confidentialData: z.boolean().default(false),
+  writeAccess: z.boolean().default(false),
+  autonomous: z.boolean().default(false),
+  customerFacing: z.boolean().default(false),
+  peopleDecisions: z.boolean().default(false),
+  trainsOnData: z.enum(TRAINING_ANSWERS).default("unknown"),
+});
+const hasSystem = (v: { kind: AiRequestKind; systemId: string | null }) => v.kind === "new_tool" || !!v.systemId;
+const NEEDS_SYSTEM = { error: "Choose the system it runs in", path: ["systemId"] };
+export const createAiRequestInput = aiRequestFields.refine(hasSystem, NEEDS_SYSTEM);
+export type CreateAiRequestInput = z.infer<typeof createAiRequestInput>;
+/** Changes everything at once, and sends it again. */
+export const updateAiRequestInput = aiRequestFields.extend({ version }).refine(hasSystem, NEEDS_SYSTEM);
+export type UpdateAiRequestInput = z.infer<typeof updateAiRequestInput>;
+export const decideAiRequestInput = z.discriminatedUnion("decision", [
+  z.strictObject({
+    decision: z.literal("approve"),
+    version,
+    comment: long.default(""),
+    /** What people have to keep to. */
+    conditions: long.default(""),
+  }),
+  z.strictObject({
+    decision: z.literal("request_changes"),
+    version,
+    comment: written(5_000, "Say what to change first"),
+  }),
+  z.strictObject({ decision: z.literal("reject"), version, comment: written(5_000, "Write a reason first") }),
+]);
+export type DecideAiRequestInput = z.infer<typeof decideAiRequestInput>;
+export const commentInput = z.strictObject({ comment: written(5_000, "Write a comment first") });
+export const withdrawInput = z.strictObject({ version });
+
+const stageFields = z.strictObject({
+  name,
+  description: z.string().trim().max(1_000, "Use 1,000 characters or fewer"),
+  rule: z.enum(STAGE_RULES),
+  /** Requests with less risk than this skip the stage. */
+  lowestRisk: z.enum(RISK_LEVELS),
+  /** Ids from the Members page. */
+  memberIds: ids(50),
+});
+export const createStageInput = stageFields.partial().required({ name: true });
+export type CreateStageInput = z.infer<typeof createStageInput>;
+export const updateStageInput = stageFields.partial().refine((v) => Object.keys(v).length > 0, NOTHING);
+export type UpdateStageInput = z.infer<typeof updateStageInput>;
+export const STAGES_MAX = 20;
+export const stageOrderInput = z.strictObject({ ids: ids(STAGES_MAX) });
+
+/** Saves all of them at once. */
+export const aiProfileInput = z.strictObject({
+  riskLevel: z.enum(RISK_LEVELS).default("medium"),
+  reviewDue: z.iso.date("Enter a date").nullable().default(null),
+  expectedUsers: whole.default(null),
+  conditions: long.default(""),
+  notes: long.default(""),
+});
+export type AiProfileInput = z.infer<typeof aiProfileInput>;
+const capabilityFields = z.strictObject({
+  name: written(300, "Say what it's used for"),
+  ruling: z.enum(CAPABILITY_RULINGS),
+  notes: long,
+});
+export const createCapabilityInput = capabilityFields.partial().required({ name: true });
+export type CreateCapabilityInput = z.infer<typeof createCapabilityInput>;
+export const updateCapabilityInput = capabilityFields.partial().refine((v) => Object.keys(v).length > 0, NOTHING);
+export type UpdateCapabilityInput = z.infer<typeof updateCapabilityInput>;
+export const aiUsageInput = z.strictObject({
+  day: z.iso.date("Enter a date"),
+  activeUsers: whole.unwrap(),
+  licensedSeats: whole.default(null),
+});
+export type AiUsageInput = z.infer<typeof aiUsageInput>;
+export const aiRolloutInput = z.strictObject({ status: z.enum(ROLLOUT_STATUSES) });
+
 export const SEARCH_MIN = 2;
 /** `about` keeps the entries about one record. */
 export const auditQuery = z.strictObject({
@@ -815,11 +938,17 @@ export type Notification = {
     | "request_declined"
     | "submission_received"
     | "submission_approved"
-    | "submission_declined";
+    | "submission_declined"
+    | "ai_request_received"
+    | "ai_request_comment"
+    | "ai_request_changes"
+    | "ai_request_approved"
+    | "ai_request_rejected";
   app: PersonRef | null;
   request: PersonRef | null;
   useCase: PersonRef | null;
   artifact: PersonRef | null;
+  aiRequest: PersonRef | null;
   scanId: string | null;
   /** For a finished scan. */
   counts: ScanCounts | null;
@@ -972,6 +1101,121 @@ export type IncidentPage = Incident & {
     canEdit: boolean;
   }[];
 };
+export type AiRequest = {
+  id: string;
+  title: string;
+  vendor: string | null;
+  kind: AiRequestKind;
+  system: PersonRef | null;
+  team: PersonRef | null;
+  capability: string;
+  riskLevel: RiskLevel;
+  status: AiRequestStatus;
+  /** The stage that's deciding now. */
+  stage: string | null;
+  requestedBy: string;
+  isYours: boolean;
+  /** This person can decide now, or it's theirs and needs changes. */
+  waitsForYou: boolean;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  decidedAt: string | null;
+};
+export type AiRequestDetail = AiRequest & {
+  url: string | null;
+  businessCase: string;
+  dataDescription: string;
+  expectedUsers: number | null;
+  estimatedCost: string | null;
+  answers: RiskAnswers;
+  /** Why it has its risk level. */
+  reasons: string[];
+  conditions: string;
+  /** The tool it became, once it's approved. */
+  result: PersonRef | null;
+  steps: {
+    id: string;
+    name: string;
+    rule: StageRule;
+    status: AiStepStatus;
+    /** Who can decide. Empty once it's done. */
+    reviewers: string[];
+    approvedBy: string[];
+  }[];
+  events: {
+    id: string;
+    type: AiEventType;
+    stage: string | null;
+    by: string;
+    comment: string;
+    conditions: string;
+    /** They decided on their own request. */
+    own: boolean;
+    at: string;
+  }[];
+  canDecide: boolean;
+  /** They approved this stage, and it waits for the others. */
+  youApproved: boolean;
+  canEdit: boolean;
+  canWithdraw: boolean;
+};
+export type CouncilStage = {
+  id: string;
+  name: string;
+  description: string;
+  rule: StageRule;
+  lowestRisk: RiskLevel;
+  /** The ids are of memberships. */
+  members: PersonRef[];
+};
+export type AiProfile = {
+  riskLevel: RiskLevel;
+  approvedAt: string | null;
+  reviewDue: string | null;
+  expectedUsers: number | null;
+  conditions: string;
+  notes: string;
+};
+export type AiUsage = { id: string; day: string; activeUsers: number; licensedSeats: number | null };
+export type AiTool = PersonRef & {
+  vendorName: string | null;
+  lifecycle: SystemDetails["lifecycle"];
+  riskLevel: RiskLevel;
+  approvedAt: string | null;
+  reviewDue: string | null;
+  overdue: boolean;
+  capabilities: Record<CapabilityRuling, number>;
+  usage: Omit<AiUsage, "id"> | null;
+  /** From 0 to 1. Null when there's nothing to compare with. */
+  adoption: number | null;
+  teams: { adopted: number; piloting: number };
+};
+export type AiTools = {
+  tools: AiTool[];
+  summary: {
+    /** Approved or restricted. */
+    capabilities: number;
+    openRequests: number;
+    /** On average. Null until one is decided. */
+    daysToDecide: number | null;
+    adoption: number | null;
+    overdue: number;
+  };
+};
+/** What AI governance keeps about one system. */
+export type AiDetails = {
+  canEdit: boolean;
+  /** Null when it isn't on the list of AI tools. The rest is empty then. */
+  profile: AiProfile | null;
+  capabilities: (PersonRef & { ruling: CapabilityRuling; notes: string; requestId: string | null })[];
+  /** Newest first. */
+  usage: AiUsage[];
+  adoption: number | null;
+  /** Every team, whether or not it has started. */
+  rollouts: { team: PersonRef; status: RolloutStatus; adoptedAt: string | null }[];
+  requests: AiRequest[];
+};
 export type NewSystems = { created: PersonRef[]; skipped: string[] };
 export type Vendor = PersonRef & {
   website: string | null;
@@ -1062,6 +1306,7 @@ export type Overview = {
     vendors: number | null;
     useCases: number | null;
     artifacts: number | null;
+    aiTools: number | null;
     people: number;
     teams: number;
   };
@@ -1071,6 +1316,8 @@ export type Overview = {
   waiting: PersonRef[];
   /** Use cases and artifacts that this person can approve. */
   submissions: Submission[];
+  /** AI tool requests that wait for this person. */
+  aiRequests: PersonRef[];
   /** Incidents that aren't resolved. Null when that module is off. */
   incidents: IncidentRef[] | null;
   appsWithoutOwner: { total: number; first: PersonRef[] };
@@ -1089,6 +1336,7 @@ export type SearchHit = {
     | "use_case"
     | "artifact"
     | "incident"
+    | "ai_request"
     | "person"
     | "team";
   id: string;
@@ -1114,6 +1362,8 @@ export type Organization = {
   role: Role;
   /** Whether everyone needs two-step sign-in, and not only admins and reviewers. */
   requireTwoStep: boolean;
+  /** Whether this person is in a stage of the AI council, while AI governance is on. */
+  onCouncil: boolean;
   /** Whether scans may send code to Anthropic for the AI review. */
   aiReview: boolean;
   /** The ones an admin chose. Use moduleOn to ask whether one is on. */
@@ -1145,9 +1395,9 @@ export type SignUpPreview = {
 };
 /** How apps get built here, for people and their coding agents. Shown as policies. */
 export type Standard = { id: string; title: string; guidance: string; updatedAt: string };
-/** Admins and reviewers always need two-step sign-in. Members need it when their organization says so. */
-export const needsTwoStep = (org: Pick<Organization, "role" | "requireTwoStep">) =>
-  org.requireTwoStep || org.role !== "member";
+/** Admins, reviewers and the AI council always need two-step sign-in. Members need it when their organization says so. */
+export const needsTwoStep = (org: Pick<Organization, "role" | "requireTwoStep" | "onCouncil">) =>
+  org.requireTwoStep || org.role !== "member" || org.onCouncil;
 /** How long someone who needs two-step sign-in can put it off, once. */
 export const TWO_STEP_SKIP_DAYS = 7;
 /** Deleted organizations are kept this long, in case it was a mistake. The erase function in the database uses it too. */
@@ -1168,7 +1418,7 @@ export type Me = {
   aiReviewAvailable: boolean;
 };
 /** Whether two-step sign-in has to be set up before this person can go on. */
-export const mustSetUpTwoStep = (org: Pick<Organization, "role" | "requireTwoStep">, user: Me["user"]) =>
+export const mustSetUpTwoStep = (org: Pick<Organization, "role" | "requireTwoStep" | "onCouncil">, user: Me["user"]) =>
   needsTwoStep(org) && !user.twoStep && !(user.twoStepSkipUntil && new Date(user.twoStepSkipUntil) > new Date());
 export type AuditEvent = {
   id: string;

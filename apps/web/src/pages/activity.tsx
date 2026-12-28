@@ -4,12 +4,16 @@ import {
   type Module,
   type OwnerKind,
   READY_MODULES,
+  RISK_LEVEL_LABEL,
+  type RiskLevel,
+  ROLLOUT_STATUS_LABEL,
+  type RolloutStatus,
   type SystemStatus,
 } from "@palouse/schemas";
 import { Alert, Icon } from "@palouse/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, queries } from "../api.ts";
-import { formatMoment, IMPACT_LABEL, OWNER_LABEL, plural, SYSTEM_STATUS_LABEL } from "../format.ts";
+import { formatMoment, formatPlainDay, IMPACT_LABEL, OWNER_LABEL, plural, SYSTEM_STATUS_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
 
 const ACTIONS: Record<string, string> = {
@@ -56,6 +60,29 @@ const ACTIONS: Record<string, string> = {
   "incident.deleted": "deleted an incident:",
   "incident.impact_set": "recorded the impact of the incident",
   "incident.impact_removed": "took a system off the incident",
+  "ai_request.submitted": "asked for the AI tool",
+  "ai_request.updated": "changed the request for the AI tool",
+  "ai_request.resubmitted": "sent in a new version of the request for the AI tool",
+  "ai_request.withdrawn": "withdrew the request for the AI tool",
+  "ai_request.commented": "commented on the request for the AI tool",
+  "ai_request.changes_requested": "asked for changes to the request for the AI tool",
+  "ai_request.stage_approved": "approved a stage of the request for the AI tool",
+  "ai_request.approved": "made the last approval for the AI tool",
+  "ai_request.rejected": "rejected the request for the AI tool",
+  "ai_tool.approved": "listed an approved AI tool:",
+  "ai_tool.added": "added an AI tool:",
+  "ai_tool.updated": "changed the AI details of",
+  "ai_tool.removed": "took off the list of AI tools:",
+  "ai_tool.capability_added": "added a use of",
+  "ai_tool.capability_updated": "changed a use of",
+  "ai_tool.capability_removed": "removed a use of",
+  "ai_tool.usage_recorded": "recorded the usage of",
+  "ai_tool.usage_removed": "removed usage numbers of",
+  "ai_tool.rollout_changed": "changed a team's progress with",
+  "ai_stage.created": "added the AI council stage",
+  "ai_stage.updated": "changed the AI council stage",
+  "ai_stage.deleted": "deleted an AI council stage:",
+  "ai_council.reordered": "changed the order of",
   "system.updated": "changed the details of",
   "system.owner_removed": "removed an owner from",
   "system.renamed": "renamed a system to",
@@ -121,10 +148,30 @@ const FIELDS: Record<string, string> = {
   contactName: "Contact name",
   contactEmail: "Contact email",
   contactPhone: "Contact phone",
+  riskLevel: "Risk level",
+  lowestRisk: "Lowest risk level",
+  reviewDue: "Look again by",
+  expectedUsers: "Expected users",
+  capability: "Use",
+  ruling: "Allowed",
+  rule: "To pass",
+  members: "People",
+  businessCase: "Why",
+  dataDescription: "Data",
+  estimatedCost: "Cost",
+  personalData: "Personal data",
+  confidentialData: "Confidential data",
+  writeAccess: "Acts in other systems",
+  autonomous: "Acts on its own",
+  customerFacing: "Seen by customers",
+  peopleDecisions: "Decides about people",
+  trainsOnData: "Trains on your data",
   // Entries from before systems were records of their own.
   dataSources: "Data",
 };
-const label = (field: string) => FIELDS[field] ?? field.charAt(0).toUpperCase() + field.slice(1);
+const label = (field: string, type?: string) =>
+  (field === "title" && type !== "person" ? undefined : FIELDS[field]) ??
+  field.charAt(0).toUpperCase() + field.slice(1);
 
 const itemName = (item: { name?: string } | string, field?: string) =>
   typeof item === "object"
@@ -198,6 +245,9 @@ export function RecordActivity({ id }: { id: string }) {
   );
 }
 
+/** Entries that say what's so now, and not each value from before. */
+const WHOLE = new Set(["incident.impact_set", "ai_tool.rollout_changed", "ai_tool.usage_recorded"]);
+
 /** What one entry was about, when that isn't a change from one value to another. */
 function aboutEntry({ action, before, after }: AuditEvent) {
   const about = after ?? before;
@@ -206,16 +256,27 @@ function aboutEntry({ action, before, after }: AuditEvent) {
     const impact = IMPACT_LABEL[about?.impact as IncidentImpactLevel];
     return action === "incident.impact_set" ? `${about?.system}: ${impact}` : String(about?.system);
   }
+  if (action === "ai_tool.rollout_changed") {
+    return `${about?.team}: ${ROLLOUT_STATUS_LABEL[about?.status as RolloutStatus]}`;
+  }
+  if (/^ai_tool\.usage_/.test(action)) return `${about?.activeUsers} using it on ${formatPlainDay(String(about?.day))}`;
+  if (/^ai_tool\.capability_/.test(action) && about?.capability) return String(about.capability);
+  if (/^ai_request\./.test(action)) {
+    if (about?.stage) return String(about.stage);
+    return action === "ai_request.submitted" ? `${RISK_LEVEL_LABEL[about?.riskLevel as RiskLevel]} risk` : null;
+  }
   return /^system\.status_/.test(action) ? SYSTEM_STATUS_LABEL[about?.status as SystemStatus] : null;
 }
 
 function Entry({ event }: { event: AuditEvent }) {
   const changes =
-    event.before && event.after && event.action !== "incident.impact_set"
-      ? Object.keys(event.after).filter((field) => field !== "retired" && field !== "changed")
+    event.before && event.after && !WHOLE.has(event.action)
+      ? Object.keys(event.after).filter((field) => !["retired", "changed", "capability"].includes(field))
       : [];
   // What people typed isn't in the log, only that it changed.
-  const typed = Array.isArray(event.after?.changed) ? event.after.changed.map((field) => label(String(field))) : [];
+  const typed = Array.isArray(event.after?.changed)
+    ? event.after.changed.map((field) => label(String(field), event.entityType))
+    : [];
   return (
     <li className="flex flex-col gap-0.5 border-b border-(--line) px-4 py-3 last:border-0">
       <p className="[overflow-wrap:anywhere]">
@@ -226,7 +287,7 @@ function Entry({ event }: { event: AuditEvent }) {
       </p>
       {changes.map((field) => (
         <p key={field} className="small [overflow-wrap:anywhere]">
-          {label(field)}: {show(event.before?.[field], field)} to {show(event.after?.[field], field)}
+          {label(field, event.entityType)}: {show(event.before?.[field], field)} to {show(event.after?.[field], field)}
         </p>
       ))}
       {aboutEntry(event) && <p className="small [overflow-wrap:anywhere]">{aboutEntry(event)}</p>}

@@ -37,6 +37,7 @@ import {
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { SiteIcon, SystemLogo } from "../logo.tsx";
 import { RecordActivity } from "./activity.tsx";
+import { AiGovernance } from "./ai-tools.tsx";
 import { DeleteRecord, Linked, Row, textIn, useCaseRow } from "./directory.tsx";
 import { incidentRow } from "./incidents.tsx";
 import { Rename, SystemStatus } from "./systems.tsx";
@@ -225,6 +226,7 @@ export function SystemDetail() {
               {system.incidents.map((i) => incidentRow(i, IMPACT_LABEL[i.impact]))}
             </Linked>
           )}
+          {modulesOn("ai") && <AiGovernance system={system} />}
           <Updates system={system} />
         </div>
         <aside className="flex min-w-0 flex-col gap-4">
@@ -243,7 +245,7 @@ export function SystemDetail() {
           {system.canDelete && (
             <DeleteRecord
               name={system.name}
-              about={`Its owners, updates and support details go too.${modulesOn("use_cases") || modulesOn("incidents") ? " Use cases and incidents stay, without it." : ""} This can't be undone.`}
+              about={`Its owners, updates${modulesOn("ai") ? ", AI details" : ""} and support details go too.${modulesOn("use_cases") || modulesOn("incidents") ? " Use cases and incidents stay, without it." : ""} This can't be undone.`}
               remove={() => api.deleteSystem(id)}
               to={LIST[kind].to}
             />

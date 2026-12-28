@@ -1,4 +1,4 @@
-import type { SubmissionEmail } from "@palouse/core";
+import type { AiRequestEmail, SubmissionEmail } from "@palouse/core";
 import tokens from "../../../design/tokens.json" with { type: "json" };
 
 export type Mail = { to: string; subject: string; text: string; html: string };
@@ -103,6 +103,38 @@ export function submissionMail({ to, type, what, organization, url }: Omit<Submi
       subject: `Your ${what} was declined`,
       intro: `The ${what} you sent in at ${organization} was declined. Open it to see why. You can change it and send it again.`,
       action: `Open the ${what}`,
+    },
+  }[type];
+  return actionEmail({ to, subject, intro, action, url });
+}
+
+/** The same for AI tool requests. */
+export function aiRequestMail({ to, type, organization, url }: Omit<AiRequestEmail, "path"> & { url: string }) {
+  const { subject, intro, action } = {
+    ai_request_received: {
+      subject: "An AI tool request is waiting for your decision",
+      intro: `Someone at ${organization} asked to use an AI tool, and it's your turn to decide.`,
+      action: "Open the request",
+    },
+    ai_request_comment: {
+      subject: "Someone commented on your AI tool request",
+      intro: `There's a new comment on a request you sent in at ${organization}.`,
+      action: "Read the comment",
+    },
+    ai_request_changes: {
+      subject: "Your AI tool request needs changes",
+      intro: `Someone deciding on your request at ${organization} asked for changes. Open it to see what they need, then send it again.`,
+      action: "Open your request",
+    },
+    ai_request_approved: {
+      subject: "Your AI tool request was approved",
+      intro: `Your request at ${organization} was approved. Open it to see if there are conditions.`,
+      action: "Open your request",
+    },
+    ai_request_rejected: {
+      subject: "Your AI tool request was rejected",
+      intro: `Your request at ${organization} was rejected. Open it to see why.`,
+      action: "Open your request",
     },
   }[type];
   return actionEmail({ to, subject, intro, action, url });

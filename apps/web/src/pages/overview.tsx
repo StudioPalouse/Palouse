@@ -18,7 +18,17 @@ function Overview() {
   const { org } = useMe();
   const { data } = useSuspenseQuery(queries.overview);
   const { data: started } = useQuery({ ...queries.gettingStarted, enabled: org.role === "admin" });
-  const { counts, problems, submissions, incidents, waiting, appsWithoutOwner, systemsWithoutOwner, activity } = data;
+  const {
+    counts,
+    problems,
+    submissions,
+    aiRequests,
+    incidents,
+    waiting,
+    appsWithoutOwner,
+    systemsWithoutOwner,
+    activity,
+  } = data;
   const parts: [LinkProps["to"], string, number | null][] = [
     ["/apps", "Apps in use", counts.apps],
     ["/findings", "Open findings", counts.findings],
@@ -27,11 +37,12 @@ function Overview() {
     ["/vendors", "Vendors", counts.vendors],
     ["/use-cases", "Use cases", counts.useCases],
     ["/artifacts", "Artifacts", counts.artifacts],
+    ["/ai-tools", "AI tools", counts.aiTools],
     ["/people", "People", counts.people],
     ["/teams", "Teams", counts.teams],
   ];
   const shown = parts.filter(([, , n]) => n !== null);
-  const waitingFor = waiting.length + submissions.length;
+  const waitingFor = waiting.length + submissions.length + aiRequests.length;
   const quiet =
     !problems.length && !incidents?.length && !waitingFor && !appsWithoutOwner.total && !systemsWithoutOwner.total;
   return (
@@ -79,6 +90,15 @@ function Overview() {
               params={{ id: s.id }}
               name={s.name}
               about={`${s.type === "use_case" ? "A use case" : "An artifact"} from ${s.submittedBy}`}
+            />
+          ))}
+          {aiRequests.map((r) => (
+            <Row
+              key={r.id}
+              to="/requests/ai/$id"
+              params={{ id: r.id }}
+              name={r.name}
+              about="A request for an AI tool"
             />
           ))}
           {waiting.map((r) => (

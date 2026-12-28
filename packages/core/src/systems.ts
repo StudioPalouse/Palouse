@@ -7,6 +7,7 @@ import {
   moduleOn,
   type NewSystems,
   type PersonRef,
+  RISK_LEVELS,
   type System,
   type SystemOwnerInput,
   type SystemPage,
@@ -14,7 +15,7 @@ import {
   systemKey,
   type UpdateSystemInput,
 } from "@palouse/schemas";
-import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { audit, changesTo } from "./audit.ts";
 import { type Context, inTenant, requireModule, requireRole } from "./context.ts";
 import { checkTeam, listed } from "./directory.ts";
@@ -25,6 +26,7 @@ import { ownedSystemIds, shownSystems, systemToEdit } from "./system-access.ts";
 import { openProblems, updatesOf } from "./system-status.ts";
 import { vendorNamed } from "./vendors.ts";
 
+const { aiCapability, aiProfile, aiRequest, aiRollout, aiUsage } = schema;
 const { app, appSystem, artifact, incident, incidentImpact, person, system, systemLogo, systemOwner, systemUpdate } =
   schema;
 const { team, useCase, useCaseSystem, vendor } = schema;
@@ -235,9 +237,34 @@ async function builtOn(tx: Tx, ctx: Context, id: string) {
   return `${listed(named.map((a) => a.name))} ${named.length === 1 ? "is" : "are"} built on it. Move or delete ${named.length === 1 ? "it" : "them"} first.`;
 }
 
+const requestsFor = (ctx: Context, id: string) =>
+  and(
+    eq(aiRequest.organizationId, ctx.organizationId),
+    or(eq(aiRequest.systemId, id), eq(aiRequest.resultSystemId, id)),
+  );
+
+/** Requests for AI tools keep what was decided, without the system. */
+async function forgetInRequests(tx: Tx, ctx: Context, id: string) {
+  const rows = await tx.select().from(aiRequest).where(requestsFor(ctx, id)).orderBy(asc(aiRequest.id)).for("update");
+  for (const row of rows) {
+    const [about, result] = [row.systemId === id, row.resultSystemId === id];
+    const change = { ...(about ? { systemId: null } : {}), ...(result ? { resultSystemId: null } : {}) };
+    await tx
+      .update(aiRequest)
+      .set({ ...change, version: row.version + 1 })
+      .where(and(eq(aiRequest.organizationId, ctx.organizationId), eq(aiRequest.id, row.id)));
+    await audit(tx, ctx, {
+      action: "ai_request.updated",
+      entity: { type: "ai_request", id: row.id },
+      before: { systemId: id },
+      after: { systemId: null },
+    });
+  }
+}
+
 /**
  * Refused while an app names it, even a retired one, because the app would lose what it says about its data. The same
- * goes for artifacts. Use cases and incidents stay, without it.
+ * goes for artifacts. Use cases, incidents and requests for AI tools stay, without it.
  */
 export function deleteSystem(ctx: Context, id: string): Promise<void> {
   requireModule(ctx, "systems");
@@ -264,7 +291,9 @@ export function deleteSystem(ctx: Context, id: string): Promise<void> {
     for (const { id: artifactId } of declined) {
       await audit(tx, ctx, { action: "artifact.deleted", entity: { type: "artifact", id: artifactId } });
     }
-    for (const table of [systemOwner, systemUpdate, systemLogo, useCaseSystem, incidentImpact]) {
+    await forgetInRequests(tx, ctx, id);
+    const theirs = [systemOwner, systemUpdate, systemLogo, useCaseSystem, incidentImpact];
+    for (const table of [...theirs, aiProfile, aiCapability, aiUsage, aiRollout]) {
       await tx.delete(table).where(and(eq(table.organizationId, ctx.organizationId), eq(table.systemId, id)));
     }
     await tx.delete(system).where(and(eq(system.organizationId, ctx.organizationId), eq(system.id, id)));
@@ -388,6 +417,7 @@ async function moveDetails(tx: Tx, ctx: Context, from: Row, to: Row) {
     .set({ systemId: to.id })
     .where(and(eq(artifact.organizationId, ctx.organizationId), eq(artifact.systemId, from.id)));
   await moveImpacts(tx, ctx, from, to);
+  await moveAiRecords(tx, ctx, from, to);
   // Held first, as whoever deletes one does, so the two can't wait for each other.
   await tx
     .select({ id: useCase.id })
@@ -418,6 +448,54 @@ async function moveDetails(tx: Tx, ctx: Context, from: Row, to: Row) {
       .values(moved.map((row) => ({ ...row, systemId: to.id })) as never)
       .onConflictDoNothing();
   }
+}
+
+/** What's kept about an AI tool. Where both have some for the same day or team, the one that stays keeps its own. */
+async function moveAiRecords(tx: Tx, ctx: Context, from: Row, to: Row) {
+  const mine = (table: typeof aiProfile | typeof aiCapability | typeof aiUsage | typeof aiRollout, id: string) =>
+    and(eq(table.organizationId, ctx.organizationId), eq(table.systemId, id));
+  await tx
+    .select({ id: aiRequest.id })
+    .from(aiRequest)
+    .where(requestsFor(ctx, from.id))
+    .orderBy(asc(aiRequest.id))
+    .for("update");
+  for (const field of ["systemId", "resultSystemId"] as const) {
+    await tx
+      .update(aiRequest)
+      .set({ [field]: to.id })
+      .where(and(eq(aiRequest.organizationId, ctx.organizationId), eq(aiRequest[field], from.id)));
+  }
+  await tx.update(aiCapability).set({ systemId: to.id }).where(mine(aiCapability, from.id));
+  for (const table of [aiUsage, aiRollout]) {
+    const moved = await tx.delete(table).where(mine(table, from.id)).returning();
+    if (!moved.length) continue;
+    await tx
+      .insert(table)
+      .values(moved.map((row) => ({ ...row, systemId: to.id })) as never)
+      .onConflictDoNothing();
+  }
+  const [theirs] = await tx.delete(aiProfile).where(mine(aiProfile, from.id)).returning();
+  if (!theirs) return;
+  const [kept] = await tx.select().from(aiProfile).where(mine(aiProfile, to.id));
+  if (!kept) {
+    await tx.insert(aiProfile).values({ ...theirs, systemId: to.id });
+    return;
+  }
+  const [risk] = [...RISK_LEVELS].reverse().filter((l) => l === theirs.riskLevel || l === kept.riskLevel);
+  const dates = [theirs.reviewDue, kept.reviewDue].filter((d) => d !== null).sort();
+  await tx
+    .update(aiProfile)
+    .set({
+      // The careful answer of the two: more risk, and a review sooner.
+      riskLevel: risk ?? kept.riskLevel,
+      reviewDue: dates[0] ?? null,
+      approvedAt: kept.approvedAt ?? theirs.approvedAt,
+      expectedUsers: kept.expectedUsers ?? theirs.expectedUsers,
+      conditions: [...new Set([kept.conditions, theirs.conditions].filter(Boolean))].join("\n"),
+      notes: kept.notes || theirs.notes,
+    })
+    .where(mine(aiProfile, to.id));
 }
 
 /** Where an incident names both, what's recorded for the one that stays is kept, and its blanks are filled in. */

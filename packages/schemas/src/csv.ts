@@ -48,7 +48,7 @@ export const toCsv = (rows: (string | number | null | undefined)[][]) =>
 /** Takes that apostrophe off again, so what was exported comes back the same. */
 export const unguarded = (cell: string) => (cell.startsWith("'") && FORMULA.test(cell) ? cell.slice(1) : cell);
 
-export const DATASETS = ["systems", "people", "vendors"] as const;
+export const DATASETS = ["systems", "people", "vendors", "ai-inventory"] as const;
 export type Dataset = (typeof DATASETS)[number];
 type Column = {
   header: string;
@@ -91,6 +91,19 @@ export const DATASET_COLUMNS: Record<Dataset, Column[]> = {
     { header: "Contact phone", key: "contactPhone", also: ["phone"] },
     { header: "Notes", key: "notes" },
     { header: "Systems and services", key: "systems", exportOnly: true },
+  ],
+  "ai-inventory": [
+    { header: "System", key: "name", also: ["name", "tool"] },
+    { header: "Vendor", key: "vendor", exportOnly: true },
+    { header: "Risk level", key: "riskLevel", also: ["risk", "risk tier"] },
+    { header: "Review due", key: "reviewDue", also: ["next review", "review date"] },
+    { header: "Expected users", key: "expectedUsers", also: ["target users"] },
+    { header: "Conditions", key: "conditions", also: ["conditions of use"] },
+    { header: "Notes", key: "notes" },
+    { header: "Active users", key: "activeUsers", exportOnly: true },
+    { header: "Licensed seats", key: "licensedSeats", exportOnly: true },
+    { header: "Usage recorded on", key: "usageDay", exportOnly: true },
+    { header: "Adoption", key: "adoption", exportOnly: true },
   ],
 };
 

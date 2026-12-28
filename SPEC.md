@@ -300,7 +300,7 @@ Phases 2 to 4 have added their tables. The rest don't exist yet. The number is t
 | `ai_council_member` | 5 | stage, member. Goes when the person leaves the organization. People can read their own rows before an organization is chosen, because it decides whether they need two-step sign-in |
 | `ai_request` | 5 | title, vendor, link, kind (new tool, feature, agent), system, team, requested by, capability, business case, data, expected users, cost, the answers to seven risk questions, risk level, status (in review, changes requested, approved, rejected, withdrawn), conditions, resulting system, decided at, version |
 | `ai_request_step` | 5 | request, stage, position, name, rule, status (waiting, active, approved, rejected), started, finished. Copied from the council when the request is sent, so later changes to the council don't alter it |
-| `ai_request_event` | 5 | request, step, person, what happened, comment, conditions. Insert-only |
+| `ai_request_event` | 5 | request, order, step, the name of its stage at the time, person, what happened, comment, conditions, whether they decided on their own request. Insert-only |
 | `ai_profile` | 5 | One per system: risk level, approved at, review due, expected users, conditions, notes. Having one is what makes a system an AI tool |
 | `ai_capability` | 5 | system, name, ruling (approved, restricted, prohibited), notes, request |
 | `ai_usage` | 5 | system, day, active users, licensed seats. Unique on system and day |
@@ -443,8 +443,8 @@ Part of the AI governance module. These requests are kept apart from requests fo
 1. The person says what the tool is, what it's for and what data it would use, and answers seven questions: personal data, confidential data, whether it can change data, whether it acts on its own, whether customers see it, whether it helps decide about people, and whether the vendor trains on the data.
 2. Palouse works out the **risk level** from the answers. High: decisions about people, or acting on its own with the right to change data, or sensitive data where training on it isn't ruled out. Medium: any other yes. Low: the rest.
 3. The request goes through the council's stages in order, skipping the ones meant for a higher risk level. A stage needs one approval or everyone's. With no stage that applies, it needs one admin.
-4. A council member approves, with conditions if needed, asks for changes, or rejects it. After changes, stages already passed stay passed, and the rest are planned again for the new risk level.
-5. The last approval adds the tool to the list of systems, or uses the one that's there, as a pilot in the AI category. It records what was approved, marks it restricted if there are conditions, and sets a review date a year out.
+4. A council member approves, with conditions if needed, asks for changes, or rejects it. After changes, stages already passed stay passed, and the rest are planned again for the new risk level. If none are left, one admin looks at it again. A decision names the version that was read, so nobody decides on something that changed since. If everyone left in a stage has approved and the person it was waiting for is gone, any of them can move it on.
+5. The last approval adds the tool to the list of systems, or uses the one that's there, as a pilot in the AI category. It records what was approved, marks it restricted if there are conditions, and sets a review date a year out. It never lowers a tool's risk level or replaces a date that's there. A feature or an agent needs its system, so it can't be approved while that system isn't listed.
 
 The people whose turn it is, and the person who asked, get a notification and an email. Emails say that something is waiting and link to it. They leave out titles, comments and conditions.
 
@@ -692,7 +692,7 @@ There are deliberately no tools to approve, decide, waive, publish, or change se
 | Someone connects a Microsoft tenant that isn't theirs | Signed state tied to the person who started, then a sign-in that proves they administer that tenant |
 | A CSV file hides a formula or breaks the list | Formulas are written as text, imports are previewed and all or nothing, and only admins can import |
 | A member names themselves an owner to gain access | Only admins and that system's owners change its owners, never with a token, and it's in the activity log |
-| Someone approves their own AI tool request | The person who asked is left out of every stage, unless they're the only admin. The timeline shows who decided |
+| Someone approves their own AI tool request | The person who asked is left out of every stage, unless they're the only admin. The timeline and the activity log show who decided |
 | A help address is swapped to trick people | Only admins and the system's owners can change it, never with a token, and it's in the activity log |
 | A stolen or forgotten agent connection | Read-only unless chosen, tied to one organization, checked on every call, and removed from the account page |
 | The admin portal is used to reach every customer | A separate server, accounts and database login. Two-step sign-in, no access to findings or code, and every change is in the customer's own log |

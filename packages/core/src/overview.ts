@@ -1,6 +1,8 @@
 import { schema } from "@palouse/db";
 import { moduleOn, type Overview } from "@palouse/schemas";
 import { and, asc, count, desc, eq, inArray, isNull, ne, or, type SQL } from "drizzle-orm";
+import { awaitingYou } from "./ai-requests.ts";
+import { loadTools } from "./ai-tools.ts";
 import { listAudit } from "./audit.ts";
 import { type Context, inTenant, requireModule } from "./context.ts";
 import { incidentRefs } from "./incidents.ts";
@@ -72,6 +74,7 @@ export async function getOverview(ctx: Context): Promise<Overview> {
                 .where(and(seenArtifacts(tx, ctx), eq(artifact.reviewStatus, "approved"))),
             )
           : null,
+        aiTools: moduleOn(ctx.modules, "ai") ? (await loadTools(tx, ctx)).length : null,
         people: one(await total(person)),
         teams: one(await total(team)),
       },
@@ -97,6 +100,7 @@ export async function getOverview(ctx: Context): Promise<Overview> {
         .orderBy(desc(appRequest.updatedAt), desc(appRequest.id))
         .limit(50),
       submissions: await awaitingReview(tx, ctx),
+      aiRequests: await awaitingYou(tx, ctx),
       incidents: moduleOn(ctx.modules, "incidents")
         ? await incidentRefs(tx, ctx, ne(incident.status, "resolved"))
         : null,

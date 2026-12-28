@@ -179,14 +179,23 @@ test("send in an artifact, decline it, send it again, and record an incident", a
   }
 
   // Off again: gone from the menu, and back with everything when it's turned on.
+  // Leaving the page before the answer arrives could stop the save.
+  const saveModules = async () => {
+    const saved = page.waitForResponse(
+      (r) => r.request().method() === "PATCH" && r.url().endsWith("/v1/organization"),
+      { timeout: 10_000 },
+    );
+    await page.getByRole("button", { name: "Save modules" }).click();
+    expect((await saved).ok()).toBe(true);
+  };
   await page.goto("/organization");
   await page.getByLabel(/^Artifacts/).uncheck();
-  await page.getByRole("button", { name: "Save modules" }).click();
+  await saveModules();
   await page.goto("/artifacts");
   await expect(page.getByRole("heading", { name: "We can't find that" })).toBeVisible();
   await page.goto("/organization");
   await page.getByLabel(/^Artifacts/).check();
-  await page.getByRole("button", { name: "Save modules" }).click();
+  await saveModules();
   await page.goto("/artifacts");
   await expect(page.getByRole("link", { name: /^Load approvals/ })).toBeVisible();
 

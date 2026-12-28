@@ -20,9 +20,12 @@ import { ApiError, currentOrg, modulesOn, queries, queryClient } from "./api.ts"
 import { Door, Shell } from "./layout.tsx";
 import { Account } from "./pages/account.tsx";
 import { Activity } from "./pages/activity.tsx";
+import { AiRequestPage, EditAiRequest, NewAiRequest, Requests } from "./pages/ai-requests.tsx";
+import { AiTools } from "./pages/ai-tools.tsx";
 import { EditApp, NewAppByHand } from "./pages/app-form.tsx";
 import { AppDetail, Apps } from "./pages/apps.tsx";
 import { ArtifactDetail, Artifacts, EditArtifact, NewArtifact } from "./pages/artifacts.tsx";
+import { Council } from "./pages/council.tsx";
 import { EditPerson, EditTeam, NewPerson, NewTeam, People, PersonPage, TeamPage, Teams } from "./pages/directory.tsx";
 import { AcceptInvitation, ForgotPassword, ResetPassword, SignIn } from "./pages/door.tsx";
 import { FindingDetail, Findings, ScanDetail } from "./pages/findings.tsx";
@@ -120,6 +123,9 @@ const inModule =
     return needs(params);
   };
 
+/** Read along with a system, when the module is on. */
+const aiOf = (id: string) => (modulesOn("ai") ? [queries.systemAi(id)] : []);
+
 /** For admins, on the Overview. */
 const checklist = () => {
   const me = queryClient.getQueryData<Me>(queries.me.queryKey);
@@ -207,7 +213,7 @@ const router = createRouter({
       page(
         "/systems/$id",
         SystemDetail,
-        inModule(({ id }) => [queries.system(id)]),
+        inModule(({ id }) => [queries.system(id), ...aiOf(id)]),
       ),
       page(
         "/systems/$id/edit",
@@ -227,7 +233,7 @@ const router = createRouter({
       page(
         "/services/$id",
         SystemDetail,
-        inModule(({ id }) => [queries.system(id)], "services"),
+        inModule(({ id }) => [queries.system(id), ...aiOf(id)], "services"),
       ),
       page(
         "/services/$id/edit",
@@ -309,6 +315,36 @@ const router = createRouter({
         "/incidents/$id/edit",
         EditIncident,
         inModule(({ id }) => [queries.incident(id), ...(modulesOn("vendors") ? [queries.vendors] : [])], "incidents"),
+      ),
+      page(
+        "/requests",
+        Requests,
+        inModule(() => [queries.aiRequests, queries.requests], "ai"),
+      ),
+      page(
+        "/requests/ai/new",
+        NewAiRequest,
+        inModule(() => [queries.systems, queries.teams, queries.starterCatalog], "ai"),
+      ),
+      page(
+        "/requests/ai/$id",
+        AiRequestPage,
+        inModule(({ id }) => [queries.aiRequest(id)], "ai"),
+      ),
+      page(
+        "/requests/ai/$id/edit",
+        EditAiRequest,
+        inModule(({ id }) => [queries.aiRequest(id), queries.systems, queries.teams, queries.starterCatalog], "ai"),
+      ),
+      page(
+        "/ai-tools",
+        AiTools,
+        inModule(() => [queries.aiTools], "ai"),
+      ),
+      page(
+        "/council",
+        Council,
+        inModule(() => [queries.council], "ai"),
       ),
       page("/import", ImportExport, inModule()),
       page("/members", Members, () => [queries.members]),

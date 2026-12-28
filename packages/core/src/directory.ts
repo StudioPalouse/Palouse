@@ -17,7 +17,8 @@ import { AppError, isDuplicate, notFound } from "./errors.ts";
 import { useCaseRefs } from "./submission-access.ts";
 import { shownSystems } from "./system-access.ts";
 
-const { app, appRequest, artifact, invitation, person, system, systemOwner, team, useCase } = schema;
+const { aiRequest, aiRollout, app, appRequest, artifact, invitation, person, system, systemOwner, team, useCase } =
+  schema;
 export type PersonRow = typeof person.$inferSelect;
 export type TeamRow = typeof team.$inferSelect;
 const EMAIL_TAKEN = "Someone with that email address is already listed";
@@ -325,7 +326,7 @@ export function updateTeam(ctx: Context, id: string, input: UpdateTeamInput): Pr
   }).catch(orTaken("team_organization_id_name_unique", NAME_TAKEN));
 }
 
-/** Its people, apps, systems and use cases stay, without a team. */
+/** Its people, apps, systems, use cases and requests for AI tools stay, without a team. */
 export function deleteTeam(ctx: Context, id: string): Promise<void> {
   requireModule(ctx, "systems");
   requireRole(ctx, "admin");
@@ -365,6 +366,20 @@ export function deleteTeam(ctx: Context, id: string): Promise<void> {
         after: { teamId: null },
       });
     }
+    const requests = await tx
+      .update(aiRequest)
+      .set({ teamId: null })
+      .where(and(eq(aiRequest.organizationId, ctx.organizationId), eq(aiRequest.teamId, id)))
+      .returning({ id: aiRequest.id });
+    for (const { id: requestId } of requests) {
+      await audit(tx, ctx, {
+        action: "ai_request.updated",
+        entity: { type: "ai_request", id: requestId },
+        before: { teamId: id },
+        after: { teamId: null },
+      });
+    }
+    await tx.delete(aiRollout).where(and(eq(aiRollout.organizationId, ctx.organizationId), eq(aiRollout.teamId, id)));
     await tx.delete(team).where(and(eq(team.organizationId, ctx.organizationId), eq(team.id, id)));
     await audit(tx, ctx, { action: "team.deleted", entity: { type: "team", id, name: current.name } });
   });

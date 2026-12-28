@@ -50,11 +50,9 @@ describe("modules", () => {
     expect((await last()).seq).toBe(seq);
   });
 
-  it("can't be turned on before they're built", async () => {
+  it("can't be turned on when there's no such thing", async () => {
     await turn(true);
-    for (const name of ["ai", "nonsense"]) {
-      expect((await admin.call("PATCH", "/organization", { modules: { [name]: true } })).status).toBe(400);
-    }
+    expect((await admin.call("PATCH", "/organization", { modules: { nonsense: true } })).status).toBe(400);
   });
 
   it("answer 404 when they're off, and bring their data back when they're on", async () => {
@@ -103,6 +101,30 @@ describe("modules", () => {
       ["DELETE", `/incidents/${id}`],
       ["PUT", `/incidents/${id}/impacts/${id}`, { impact: "affected" }],
       ["DELETE", `/incidents/${id}/impacts/${id}`],
+      ["GET", "/ai/tools"],
+      ["GET", "/export/ai-inventory"],
+      ["POST", "/import/ai-inventory", { csv: "System\nX" }],
+      ["GET", `/systems/${id}/ai`],
+      ["PUT", `/systems/${id}/ai`, {}],
+      ["DELETE", `/systems/${id}/ai`],
+      ["POST", `/systems/${id}/ai/capabilities`, { name: "X" }],
+      ["PATCH", `/systems/${id}/ai/capabilities/${id}`, { name: "X" }],
+      ["DELETE", `/systems/${id}/ai/capabilities/${id}`],
+      ["POST", `/systems/${id}/ai/usage`, { day: "2026-11-01", activeUsers: 1 }],
+      ["DELETE", `/systems/${id}/ai/usage/${id}`],
+      ["PUT", `/systems/${id}/ai/rollouts/${id}`, { status: "adopted" }],
+      ["GET", "/ai/requests"],
+      ["POST", "/ai/requests", { title: "X", capability: "X", businessCase: "X" }],
+      ["GET", `/ai/requests/${id}`],
+      ["PATCH", `/ai/requests/${id}`, { title: "X", capability: "X", businessCase: "X", version: 1 }],
+      ["POST", `/ai/requests/${id}/decision`, { decision: "approve", version: 1 }],
+      ["POST", `/ai/requests/${id}/comments`, { comment: "X" }],
+      ["POST", `/ai/requests/${id}/withdraw`, { version: 1 }],
+      ["GET", "/ai/council"],
+      ["POST", "/ai/council/stages", { name: "X" }],
+      ["PATCH", `/ai/council/stages/${id}`, { name: "X" }],
+      ["DELETE", `/ai/council/stages/${id}`],
+      ["PUT", "/ai/council/order", { ids: [] }],
     ];
     for (const [method, path, json] of closed) {
       expect([method, path, (await admin.call(method, path, json)).status]).toEqual([method, path, 404]);
@@ -118,7 +140,7 @@ describe("modules", () => {
     await ownerDb.update(schema.organization).set({ onboardedAt: null }).where(eq(schema.organization.id, org.id));
     const finish = (json: object) => admin.call("POST", "/organization/onboarding", json);
     const input = { requireTwoStep: false, standards: [] };
-    expect((await finish({ ...input, modules: ["ai"] })).status).toBe(400);
+    expect((await finish({ ...input, modules: ["nonsense"] })).status).toBe(400);
     expect((await finish({ ...input, modules: ["systems"] })).status).toBeLessThan(300);
     expect(await modules()).toEqual(["systems"]);
   });

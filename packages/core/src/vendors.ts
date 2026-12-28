@@ -172,8 +172,9 @@ export function deleteVendor(ctx: Context, id: string): Promise<void> {
 /**
  * The vendor that a name means, for a system. Admins add one that isn't listed yet just by naming it, spelled as in
  * the starter catalog if it's there. Works while the Vendors module is off too, so the list is ready when it's on.
+ * `mayAdd` is for a decision that already says it may be added, whoever made it.
  */
-export async function vendorNamed(tx: Tx, ctx: Context, name: string | null) {
+export async function vendorNamed(tx: Tx, ctx: Context, name: string | null, { mayAdd = ctx.role === "admin" } = {}) {
   if (name === null) return { vendorId: null, vendorName: null };
   const find = async () => {
     const [row] = await tx
@@ -186,7 +187,7 @@ export async function vendorNamed(tx: Tx, ctx: Context, name: string | null) {
   };
   const known = await find();
   if (known) return known;
-  if (ctx.role !== "admin") {
+  if (!mayAdd) {
     const choose = moduleOn(ctx.modules, "vendors") ? "Choose one from the list" : "Use one that another system has";
     throw new AppError(400, `${name} isn't one of your vendors yet. ${choose}, or ask an admin to add it.`);
   }

@@ -42,7 +42,7 @@ test("the first admin joins from the link that setup prints", async ({ page }) =
   for (const code of codes) expect(saved).toContain(code);
   await page.getByRole("button", { name: "I saved them" }).click();
   await expect(page.getByRole("heading", { name: "Set up Ridgeline Freight" })).toBeVisible();
-  await expect(page.getByRole("checkbox")).toHaveCount(9);
+  await expect(page.getByRole("checkbox")).toHaveCount(10);
   await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
   await page.getByLabel(/^Keep passwords and keys out of the code/).check();
   await expect(page.getByText("Adding 1 policy")).toBeVisible();

@@ -21,6 +21,9 @@ const PATHS = {
   incidents: "M8 2 14 13H2ZM8 6.500v3M8 11.400v.100",
   findings: "M8 2 13 3.800V8c0 3-2 5-5 6-3-1-5-3-5-6V3.800ZM8 5.300v3M8 10.900v.100",
   members: "M8 7.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5ZM3 13.500c.500-2.500 2.500-4 5-4s4.500 1.500 5 4",
+  requests: "M2.500 3h11v7.500h-6L4.500 13.500v-3h-2ZM5.500 6h5M5.500 8h3",
+  "ai-tools":
+    "M8 2.500 9.300 6.700 13.500 8 9.300 9.300 8 13.500 6.700 9.300 2.500 8 6.700 6.700ZM12.800 2v2.400M11.600 3.200H14",
   activity: "M3 3.500h10M3 8h10M3 12.500h6",
   account:
     "M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12ZM8 8.200a1.700 1.700 0 1 0 0-3.400 1.700 1.700 0 0 0 0 3.400ZM4.800 12.200c.500-1.400 1.700-2 3.200-2s2.700.600 3.200 2",
@@ -84,10 +87,16 @@ export function Status({ status }: { status: AppStatus }) {
 
 const LEVEL: Record<Level, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 /** A word and a number of bars, so it doesn't depend on seeing the color. */
-export function Severity({ level }: { level: Level }) {
+export function Severity({
+  level,
+  what,
+}: {
+  level: Level /** Said after the level, such as "risk". */;
+  what?: string;
+}) {
   const bars = SEVERITIES.length - SEVERITIES.indexOf(level);
   return (
-    <span className={`severity severity-${level}`}>
+    <span className={`severity severity-${level} ${what ? "w-auto!" : ""}`}>
       <svg aria-hidden="true" width="14" height="12" viewBox="0 0 14 12" className="shrink-0">
         {[1, 2, 3, 4].map((n) => (
           <rect
@@ -103,6 +112,7 @@ export function Severity({ level }: { level: Level }) {
         ))}
       </svg>
       {LEVEL[level]}
+      {what && ` ${what}`}
     </span>
   );
 }
