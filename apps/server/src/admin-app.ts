@@ -79,6 +79,7 @@ export function createAdminServer(deps: {
       organizations: [],
       suspended: [],
       aiReviewAvailable: false,
+      agentsCanSignIn: false,
     } satisfies Me),
   );
   api.post("/me/two-step", async (c) => {

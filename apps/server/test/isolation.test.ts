@@ -4,7 +4,18 @@ import { schema, type Tx, withScope } from "@palouse/db";
 import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { TENANT } from "./fake-microsoft.ts";
-import { type Client, db, github, join, microsoft, newOrganization, ownerDb, server, uniqueEmail } from "./helpers.ts";
+import {
+  agentFor,
+  type Client,
+  db,
+  github,
+  join,
+  microsoft,
+  newOrganization,
+  ownerDb,
+  server,
+  uniqueEmail,
+} from "./helpers.ts";
 
 const idea = (name: string) => ({ name, purpose: "p", audience: "x", ownerId: null, systems: [], ticketUrl: null });
 /** The smallest AI tool request. */
@@ -51,6 +62,7 @@ beforeAll(async () => {
   const update = { status: "outage", message: "Secret B is down" };
   ids.update = (await b.call("POST", `/systems/${ids.system}/updates`, update)).body.id;
   await b.call("PUT", `/systems/${ids.system}/logo`, { dataUrl: PNG });
+  ids.agent = await agentFor(b.id, "Secret B agent");
   await ownerDb.insert(schema.sourceConnection).values({
     organizationId: b.id,
     provider: "github",
@@ -748,6 +760,11 @@ const cases: Record<string, () => Promise<void>> = {
     expect((await b.call("GET", "/integrations")).body.entra.connection).not.toBeNull();
     expect((await b.call("DELETE", "/integrations/entra")).status).toBe(204);
   },
+  "GET /connected-agents": () => seesNothing("/connected-agents"),
+  "DELETE /connected-agents/:id": async () => {
+    expect((await a.call("DELETE", `/connected-agents/${ids.agent}`)).status).toBe(404);
+    expect((await b.call("GET", "/connected-agents")).body).toHaveLength(1);
+  },
   "GET /getting-started": async () => {
     const { id } = await newOrganization("Empty");
     const { call } = await join(id, "admin");
@@ -769,7 +786,7 @@ const cases: Record<string, () => Promise<void>> = {
     expect([await dismissed(a.id), await dismissed(b.id)]).toEqual([expect.any(Date), null]);
   },
 };
-/** Routes that aren't inside one organization. sign-in, sign-up, github and entra.test.ts cover them. */
+/** Routes that aren't inside one organization. sign-in, sign-up, github, entra and mcp-oauth.test.ts cover them. */
 const outside = [
   "GET /connections/github/callback",
   "GET /integrations/entra/callback",
@@ -783,6 +800,8 @@ const outside = [
   "POST /sign-up/preview",
   "POST /sign-up/complete",
   "POST /sign-up/ask",
+  "POST /connected-agents/asking",
+  "POST /connected-agents/answer",
 ];
 
 /** One of A's own systems, on its list of AI tools. */
@@ -842,6 +861,14 @@ describe("the database enforces it without the app's help", () => {
     expect(tables.map((t) => t.name).sort()).toEqual([
       "account",
       "attempt",
+      "jwks",
+      "oauth_access_token",
+      "oauth_client",
+      "oauth_client_assertion",
+      "oauth_client_resource",
+      "oauth_consent",
+      "oauth_refresh_token",
+      "oauth_resource",
       "organization",
       "security_event",
       "session",

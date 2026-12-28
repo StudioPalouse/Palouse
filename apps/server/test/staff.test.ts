@@ -4,7 +4,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createAdminServer, createStaffAuth } from "../src/admin-app.ts";
 import { config } from "../src/config.ts";
-import { client, db, join, newOrganization, ownerDb, PASSWORD, signIn, uniqueEmail } from "./helpers.ts";
+import { agentFor, client, db, join, newOrganization, ownerDb, PASSWORD, signIn, uniqueEmail } from "./helpers.ts";
 import { totp } from "./totp.ts";
 
 const url = process.env.TEST_STAFF_URL ?? "";
@@ -437,10 +437,17 @@ describe("people who can't sign in", () => {
     const member = await memberOf(org.id);
     const path = `/customers/${org.id}/members/${member.id}/changes`;
     expect((await org.admin.call("POST", "/tokens", { name: "Script" })).status).toBe(201);
-    // Staff can end tokens, but not look at them.
+    const other = await customer("Not signed out");
+    await Promise.all([agentFor(org.id, "Helper"), agentFor(other.id, "Helper")]);
+    // Staff can end tokens, but not look at them. Agents end by themselves, out of reach of staff.
     await expect(staffDb.execute(sql`select name from api_token`)).rejects.toThrow();
+    for (const what of [sql`select 1 from agent_connection`, sql`delete from agent_connection`]) {
+      await expect(staffDb.execute(what)).rejects.toThrow();
+    }
     expect((await call("POST", path, { change: "sign_out", reason })).status).toBe(204);
     expect(await ownerDb.select().from(schema.apiToken).where(eq(schema.apiToken.organizationId, org.id))).toEqual([]);
+    const agents = (await ownerDb.select().from(schema.agentConnection)).map((a) => a.organizationId);
+    expect([agents.includes(org.id), agents.includes(other.id)]).toEqual([false, true]);
     expect((await org.admin.call("GET", "/me")).status).toBe(401);
     expect((await memberOf(org.id)).twoStep).toBe(true);
   });

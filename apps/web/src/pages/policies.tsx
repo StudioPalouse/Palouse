@@ -109,6 +109,14 @@ export function SecurityPolicy() {
           much one is used if its person can. It can't approve anything, manage people or make more tokens. We keep only
           a scrambled copy, so we can't show it again. Admins can see and remove everyone's.
         </li>
+        <li>
+          When the Systems module is on, people can connect AI assistants and coding agents to Palouse. An agent works
+          in one organization and sees no more than the person who connected it. It can only read, unless they also let
+          it ask for AI tools. It can't approve anything or change settings. We check on every request that the person
+          is still a member and that the agent is still connected. Connecting one needs two-step sign-in. People can
+          disconnect their own at any time, and admins can see and disconnect everyone's. We keep an agent's name, its
+          website if it has one, and when it was connected and last used.
+        </li>
         <li>Personal email addresses, like Gmail and Outlook, can't sign up or be invited.</li>
         <li>
           The people at Studio Palouse who run the service can reach the database, to keep it working and to help when
@@ -121,8 +129,8 @@ export function SecurityPolicy() {
         </li>
         <li>
           There they can suspend or restore an organization, release its email domain, and sign someone out or reset
-          their two-step sign-in, which also ends that person's API tokens. Each time, your activity log says that
-          Palouse Support did it.
+          their two-step sign-in, which also ends that person's API tokens and connected agents. Each time, your
+          activity log says that Palouse Support did it.
         </li>
         <li>
           Changes are recorded in an activity log that nobody can edit from Palouse. New entries hold an ID for each
@@ -199,10 +207,16 @@ export function AiPolicy() {
           AI review is an extra step that does. It's off until an admin in your organization turns it on, and an admin
           can turn it off again at any time.
         </li>
-        <li>While it's off, Palouse doesn't send your code, findings or account details to an AI company.</li>
+        <li>While it's off, Palouse doesn't send your code, findings or account details to an AI company by itself.</li>
         <li>
           You can copy a prompt that asks your own coding agent to fix findings. Palouse doesn't send it anywhere. It
           goes to whichever agent you paste it into, under your agreement with that company.
+        </li>
+        <li>
+          People can connect an AI assistant or a coding agent of their own to Palouse. It gets what they ask it to look
+          up, such as systems, owners, vendors, incidents and the names of apps and findings, and never code. That goes
+          to the company that runs the agent, under your agreement with them. An admin can see and disconnect every
+          agent.
         </li>
         <li>
           AI governance is where your organization decides which AI tools people may use. People make those decisions,

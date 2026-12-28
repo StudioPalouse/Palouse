@@ -25,7 +25,7 @@ const worker = scanner ? createWorker({ db, github, scanner, reviewer }) : null;
 const jobs = createJobs({ db, handlers: handlers(db, config), schedules: SCHEDULES });
 const app = createServer({
   db,
-  auth: createAuth(db, config),
+  auth: createAuth(db, config, { readPublic: safeGet }),
   config,
   github,
   entra: createEntra(config.entra),

@@ -112,7 +112,8 @@ async function iconOf(ctx: Context, domain: string, get: SafeGet | null): Promis
     return { kept, fresh: age < (kept ? REFRESH_AFTER : RETRY_AFTER) };
   };
   const first = await look();
-  if (!get || first.fresh) return first.kept;
+  // Keeping an icon is a write, so a token that only reads gets the one that's there.
+  if (!get || first.fresh || ctx.readOnly) return first.kept;
   const key = `${ctx.organizationId} ${domain}`;
   const already = fetching.get(key);
   if (already) return already;

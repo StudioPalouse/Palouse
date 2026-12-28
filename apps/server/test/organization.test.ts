@@ -2,7 +2,7 @@ import { deleteExpired } from "@palouse/core";
 import { schema } from "@palouse/db";
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { client, db, invite, join, newOrganization, ownerDb, uniqueEmail } from "./helpers.ts";
+import { agentFor, client, db, invite, join, newOrganization, ownerDb, uniqueEmail } from "./helpers.ts";
 
 const has = async (email: string) =>
   (await ownerDb.select().from(schema.user).where(eq(schema.user.email, email))).length > 0;
@@ -116,6 +116,7 @@ describe("deleting an organization", () => {
       .insert(schema.systemLogo)
       .values({ organizationId: gone.id, systemId: system, contentType: "image/png", image: Buffer.from("x") });
     await ownerDb.insert(schema.siteIcon).values({ organizationId: gone.id, domain: "netsuite.com" });
+    await agentFor(gone.id, "Helper");
     await admin.call("POST", "/getting-started/dismiss");
     await ownerDb
       .insert(schema.identityConnection)
@@ -155,7 +156,14 @@ describe("deleting an organization", () => {
       schema.incident,
       schema.incidentImpact,
     ];
-    for (const table of [...filled, ...newer, ...ai, schema.identityConnection, schema.organizationSettings]) {
+    for (const table of [
+      ...filled,
+      ...newer,
+      ...ai,
+      schema.agentConnection,
+      schema.identityConnection,
+      schema.organizationSettings,
+    ]) {
       expect(await ownerDb.select().from(table).where(eq(table.organizationId, gone.id))).toHaveLength(1);
     }
     const base = { organizationId: gone.id, appId: app };

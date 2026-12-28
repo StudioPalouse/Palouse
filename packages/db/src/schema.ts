@@ -1,4 +1,5 @@
 import {
+  AGENT_ACCESS,
   AI_EVENT_TYPES,
   AI_REQUEST_KINDS,
   AI_REQUEST_STATUSES,
@@ -135,6 +136,181 @@ export const verification = pgTable(
   (t) => [index().on(t.identifier)],
 );
 
+// How agents sign in, owned by Better Auth too. The names follow its own list of tables. Which organization an agent
+// reaches isn't here: that's agent_connection, which is ours.
+const userRef = () => text("user_id").references(() => user.id, { onDelete: "cascade" });
+const clientRef = () =>
+  text("client_id")
+    .notNull()
+    .references((): AnyPgColumn => oauthClient.clientId, { onDelete: "cascade" });
+const sessionRef = () => text("session_id").references(() => session.id, { onDelete: "set null" });
+
+/** Signs the tokens agents get. Better Auth encrypts the private half with BETTER_AUTH_SECRET. */
+export const jwks = pgTable("jwks", {
+  id: text("id").primaryKey(),
+  publicKey: text("public_key").notNull(),
+  privateKey: text("private_key").notNull(),
+  alg: text("alg"),
+  crv: text("crv"),
+  createdAt: at("created_at").notNull(),
+  expiresAt: at("expires_at"),
+});
+
+/** Agents that asked to connect. Anyone can add one, so what it says about itself is only a claim. */
+export const oauthClient = pgTable(
+  "oauth_client",
+  {
+    id: text("id").primaryKey(),
+    clientId: text("client_id").notNull().unique(),
+    clientSecret: text("client_secret"),
+    clientDiscoveryId: text("client_discovery_id"),
+    disabled: boolean("disabled").default(false),
+    skipConsent: boolean("skip_consent"),
+    enableEndSession: boolean("enable_end_session"),
+    subjectType: text("subject_type"),
+    scopes: text("scopes").array(),
+    clientCredentialsScopes: text("client_credentials_scopes").array().default(sql`'{}'::text[]`),
+    userId: userRef(),
+    name: text("name"),
+    uri: text("uri"),
+    icon: text("icon"),
+    contacts: text("contacts").array(),
+    tos: text("tos"),
+    policy: text("policy"),
+    softwareId: text("software_id"),
+    softwareVersion: text("software_version"),
+    softwareStatement: text("software_statement"),
+    redirectUris: text("redirect_uris").array().notNull(),
+    postLogoutRedirectUris: text("post_logout_redirect_uris").array(),
+    backchannelLogoutUri: text("backchannel_logout_uri"),
+    backchannelLogoutSessionRequired: boolean("backchannel_logout_session_required"),
+    tokenEndpointAuthMethod: text("token_endpoint_auth_method"),
+    applicationType: text("application_type"),
+    jwks: text("jwks"),
+    jwksUri: text("jwks_uri"),
+    grantTypes: text("grant_types").array(),
+    responseTypes: text("response_types").array(),
+    requirePKCE: boolean("require_pkce"),
+    dpopBoundAccessTokens: boolean("dpop_bound_access_tokens").default(false),
+    referenceId: text("reference_id"),
+    metadata: jsonb("metadata"),
+    createdAt: at("created_at"),
+    updatedAt: at("updated_at"),
+  },
+  (t) => [index().on(t.userId)],
+);
+
+/** What a token can be for. There is one: /mcp. */
+export const oauthResource = pgTable("oauth_resource", {
+  id: text("id").primaryKey(),
+  identifier: text("identifier").notNull().unique(),
+  name: text("name").notNull(),
+  accessTokenTtl: integer("access_token_ttl"),
+  refreshTokenTtl: integer("refresh_token_ttl"),
+  signingAlgorithm: text("signing_algorithm"),
+  signingKeyId: text("signing_key_id"),
+  allowedScopes: text("allowed_scopes").array(),
+  customClaims: jsonb("custom_claims"),
+  dpopBoundAccessTokensRequired: boolean("dpop_bound_access_tokens_required").default(false),
+  disabled: boolean("disabled").default(false),
+  policyVersion: integer("policy_version").default(1),
+  metadata: jsonb("metadata"),
+  createdAt: at("created_at"),
+  updatedAt: at("updated_at"),
+});
+
+export const oauthClientResource = pgTable(
+  "oauth_client_resource",
+  {
+    id: text("id").primaryKey(),
+    clientId: clientRef(),
+    resourceId: text("resource_id")
+      .notNull()
+      .references(() => oauthResource.identifier, { onDelete: "cascade" }),
+    metadata: jsonb("metadata"),
+    createdAt: at("created_at"),
+  },
+  (t) => [index().on(t.clientId), index().on(t.resourceId)],
+);
+
+export const oauthRefreshToken = pgTable(
+  "oauth_refresh_token",
+  {
+    id: text("id").primaryKey(),
+    token: text("token").notNull().unique(),
+    clientId: clientRef(),
+    sessionId: sessionRef(),
+    userId: userRef().notNull(),
+    /** Names the agent_connection it belongs to. See packages/core/src/agent-connections.ts. */
+    referenceId: text("reference_id"),
+    authorizationCodeId: text("authorization_code_id"),
+    resources: text("resources").array(),
+    requestedUserInfoClaims: text("requested_user_info_claims").array(),
+    scopes: text("scopes").array().notNull(),
+    expiresAt: at("expires_at"),
+    revoked: at("revoked"),
+    rotatedAt: at("rotated_at"),
+    rotationReplayResponse: text("rotation_replay_response"),
+    rotationReplayExpiresAt: at("rotation_replay_expires_at"),
+    authTime: at("auth_time"),
+    confirmation: jsonb("confirmation"),
+    createdAt: at("created_at"),
+  },
+  (t) => [index().on(t.clientId), index().on(t.sessionId), index().on(t.userId), index().on(t.authorizationCodeId)],
+);
+
+/** Stays empty in practice: tokens for /mcp are signed, not stored. */
+export const oauthAccessToken = pgTable(
+  "oauth_access_token",
+  {
+    id: text("id").primaryKey(),
+    token: text("token").unique(),
+    clientId: clientRef(),
+    sessionId: sessionRef(),
+    userId: userRef(),
+    referenceId: text("reference_id"),
+    authorizationCodeId: text("authorization_code_id"),
+    resources: text("resources").array(),
+    requestedUserInfoClaims: text("requested_user_info_claims").array(),
+    refreshId: text("refresh_id").references(() => oauthRefreshToken.id, { onDelete: "cascade" }),
+    scopes: text("scopes").array().notNull(),
+    expiresAt: at("expires_at"),
+    revoked: at("revoked"),
+    confirmation: jsonb("confirmation"),
+    createdAt: at("created_at"),
+  },
+  (t) => [
+    index().on(t.clientId),
+    index().on(t.sessionId),
+    index().on(t.userId),
+    index().on(t.authorizationCodeId),
+    index().on(t.refreshId),
+  ],
+);
+
+/** What a person allowed an agent to do, for one connection. */
+export const oauthConsent = pgTable(
+  "oauth_consent",
+  {
+    id: text("id").primaryKey(),
+    clientId: clientRef(),
+    userId: userRef(),
+    referenceId: text("reference_id"),
+    resources: text("resources").array(),
+    requestedUserInfoClaims: text("requested_user_info_claims").array(),
+    scopes: text("scopes").array().notNull(),
+    createdAt: at("created_at"),
+    updatedAt: at("updated_at"),
+  },
+  (t) => [index().on(t.clientId), index().on(t.userId)],
+);
+
+/** Proofs of identity that agents already used, kept until they expire so none works twice. */
+export const oauthClientAssertion = pgTable("oauth_client_assertion", {
+  id: text("id").primaryKey(),
+  expiresAt: at("expires_at").notNull(),
+});
+
 /** How many times something was tried lately, such as signing in as one person. The key is a hash. */
 export const attempt = pgTable("attempt", {
   key: text("key").primaryKey(),
@@ -233,6 +409,34 @@ export const apiToken = pgTable(
   },
   (t) => [
     index().on(t.organizationId, t.userId),
+    foreignKey({
+      columns: [t.organizationId, t.userId],
+      foreignColumns: [member.organizationId, member.userId],
+    }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * An agent that one member connected to one organization by signing in. Every call looks it up, so deleting it stops
+ * the agent at once. It goes when the membership does.
+ */
+export const agentConnection = pgTable(
+  "agent_connection",
+  {
+    id: id(),
+    organizationId: org(),
+    userId: text("user_id").notNull(),
+    clientId: text("client_id").notNull(),
+    /** What the agent calls itself. */
+    name: text("name").notNull(),
+    /** The website that vouches for the name, when there is one. */
+    website: text("website"),
+    access: text("access", { enum: AGENT_ACCESS }).notNull(),
+    connectedAt: at("connected_at").notNull().defaultNow(),
+    lastUsedAt: at("last_used_at"),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.userId, t.clientId),
     foreignKey({
       columns: [t.organizationId, t.userId],
       foreignColumns: [member.organizationId, member.userId],

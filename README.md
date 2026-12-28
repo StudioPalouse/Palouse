@@ -43,6 +43,12 @@ Make a token on your account page to use the API from a script. It's read-only u
 curl -H "Authorization: Bearer $PALOUSE_TOKEN" http://localhost:3100/api/v1/apps
 ```
 
+### Assistants and coding agents
+
+Add `http://localhost:3100/mcp` to your agent as an MCP server, with the address of your own Palouse. It asks you to sign in, and you choose what it can do. It can look up systems, owners, vendors, incidents and AI tools, once an admin has turned on the Systems module. Disconnect it on your account page.
+
+Signing in needs `https`, or Palouse on your own computer. Anywhere else, give the agent an API token instead.
+
 ### Private repos
 
 Public GitHub repos work straight away. To read private ones, create a GitHub App for your install. It needs Node 24 or later:

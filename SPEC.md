@@ -305,8 +305,8 @@ Phases 2 to 4 have added their tables. The rest don't exist yet. The number is t
 | `ai_capability` | 5 | system, name, ruling (approved, restricted, prohibited), notes, request |
 | `ai_usage` | 5 | system, day, active users, licensed seats. Unique on system and day |
 | `ai_rollout` | 5 | system, team, status (not started, piloting, adopted, paused), adopted at |
-| `agent_connection` | 6 | member, client, name, access (read, write), connected at, last used. Ties a signed-in agent to one person in one organization. Goes when the person leaves |
-| `jwks`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion` | 6 | Better Auth's own tables for OAuth. Like the other sign-in tables they have no organization. The final list depends on the design in phase 6 |
+| `agent_connection` | 6 | member, client, name, website, access (read, write), connected at, last used. Unique for each person and client. Ties a signed-in agent to one person in one organization. Goes when the person leaves |
+| `jwks`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion` | 6 | Better Auth's own tables for OAuth. Like the other sign-in tables they have no organization. Read by the app's login only |
 
 `notification` also gains `use_case_id`, `artifact_id` and `ai_request_id`, and types for submissions (4) and AI tool requests (5).
 
@@ -618,7 +618,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | | 5 | `POST /ai/requests` | write |
 | | 5 | `PATCH /ai/requests/:id`, `POST /ai/requests/:id/decision`, `/comments` and `/withdraw` | |
 | AI council | 5 | `GET /ai/council`, `POST /ai/council/stages`, `PATCH, DELETE /ai/council/stages/:id`, `PUT /ai/council/order` | |
-| Connected agents | 6 | `GET /connected-agents`, `DELETE /connected-agents/:id` | |
+| Connected agents | 6 | `GET /connected-agents`, `DELETE /connected-agents/:id`. Before an organization is chosen: `POST /connected-agents/asking` and `/answer`, for the page where someone allows an agent | |
 
 - **Read tokens reach more than they do today** once a module is on, including vendor contacts and incidents. The Security page and the token form say so.
 - **Images and downloads** are plain links, which can't send the header that names the organization. Those `GET` routes also take it as a query parameter, checked against the person's memberships in the same way. A system with no image gets an empty answer (204), and the page shows its first letter.
@@ -648,14 +648,14 @@ At `/mcp`, streamable HTTP, calling the same core services as REST.
 
 | Tool | Scope | Module | Status |
 |---|---|---|---|
-| `search` | read | Any | Phase 6 |
-| `list_systems`, `get_system`, `find_owner` | read | Systems | Phase 6 |
-| `get_vendor` | read | Vendors | Phase 6 |
-| `list_incidents` | read | Security incidents | Phase 6 |
-| `list_use_cases` | read | Use cases | Phase 6 |
-| `find_artifacts` | read | Artifacts | Phase 6 |
-| `list_ai_tools` | read | AI governance | Phase 6 |
-| `request_ai_tool` | write | AI governance | Phase 6 |
+| `search` | read | Any | Done |
+| `list_systems`, `get_system`, `find_owner` | read | Systems | Done |
+| `get_vendor` | read | Vendors | Done |
+| `list_incidents` | read | Security incidents | Done |
+| `list_use_cases` | read | Use cases | Done |
+| `find_artifacts` | read | Artifacts | Done |
+| `list_ai_tools` | read | AI governance | Done |
+| `request_ai_tool` | write | AI governance | Done |
 | `register_app`, `request_scan` | write | | Milestone 5 |
 | `get_app`, `list_apps`, `get_scan_results`, `get_finding` | read | | Milestone 5 |
 | `get_policy` (rules for a tier, in plain language) | read | | Milestone 5 |
@@ -667,9 +667,13 @@ At `/mcp`, streamable HTTP, calling the same core services as REST.
 
 A tool whose module is off isn't offered.
 
-**Signing in.** People connect an agent by signing in to Palouse. They pick the organization if they have more than one, and see the agent's name and what it can do. It gets read access unless they choose more. API tokens work too, for scripts and for agents that can't sign in. Signing in needs `https`, or localhost.
+**Signing in.** People connect an agent by signing in to Palouse. One page shows the agent's name, the website it comes from or that it chose its own name, and what it can do. They pick the organization there if they have more than one. It gets read access unless they choose more, and the page asks every time an agent signs in. As with making an API token, it takes two-step sign-in and a recent code. API tokens work too, for scripts and for agents that can't sign in. Signing in needs `https`, or localhost.
 
-**One connection, one person, one organization.** The connection is a row of our own (`agent_connection`), looked up on every call the way an API token is. Membership, role, two-step sign-in and the organization's state are checked again each time. So a connection stops as soon as the person leaves, someone disconnects it, or the organization is suspended or deleted. Phase 6 settles the details before any code.
+**One connection, one person, one organization.** The connection is a row of our own (`agent_connection`). Better Auth keeps one piece of text of ours with the person's consent and with every token that follows, and that text names the row. On every call the row is looked up and has to match the token's person and client, and membership, role, two-step sign-in, modules and the organization's state are checked again. So a connection stops as soon as the person leaves, someone disconnects it, the person is signed out everywhere, or the organization is suspended or deleted. The same check refuses a fresh token. Access is the lower of what the token and the row allow, so choosing less later counts for tokens that are already out.
+
+**What's open.** Agents reach only the addresses for signing in, getting, refreshing and ending a token, and registering. An agent that points to a page about itself has it read through the guarded client. One that registers itself can't name addresses for Palouse to call. A token holds no name or email address. It lasts an hour, and an agent that isn't used for 30 days has to sign in again.
+
+**Answers.** Each says that its text was typed by people. Lists come 50 at a time, with where to go on. Anything that looks like a key is taken out. A name that fits several records gets the list to choose from.
 
 **Read-only is enforced in core.** Calls from a read-only connection run in a read-only database transaction, so a write fails even if a tool tries one.
 
@@ -694,7 +698,8 @@ There are deliberately no tools to approve, decide, waive, publish, or change se
 | A member names themselves an owner to gain access | Only admins and that system's owners change its owners, never with a token, and it's in the activity log |
 | Someone approves their own AI tool request | The person who asked is left out of every stage, unless they're the only admin. The timeline and the activity log show who decided |
 | A help address is swapped to trick people | Only admins and the system's owners can change it, never with a token, and it's in the activity log |
-| A stolen or forgotten agent connection | Read-only unless chosen, tied to one organization, checked on every call, and removed from the account page |
+| A stolen or forgotten agent connection | Read-only unless chosen, tied to one organization, checked on every call, and removed from the account page or by an admin. Unused for 30 days, it has to sign in again |
+| An agent pretends to be another one, or tricks someone into connecting it | The page says when an agent chose its own name, and where its access goes. It asks every time, and connecting takes a recent code |
 | The admin portal is used to reach every customer | A separate server, accounts and database login. Two-step sign-in, no access to findings or code, and every change is in the customer's own log |
 | Someone connects a GitHub account that isn't theirs | Signed state tied to the person who started, and an ownership check with GitHub |
 | A repository written to mislead or slow the reader | Size and count limits, hidden characters removed, results are suggestions a person confirms |
@@ -758,4 +763,3 @@ Change any of these by commenting on this file.
 | Does the lifecycle match how companies work, and what can each app builder tell us? The design is approved, and three to five conversations with IT people are still to come. [#104](https://github.com/StudioPalouse/Palouse/issues/104) | Before the timeline is built |
 | Can Azure DevOps sign in without a stored key, and how does Palouse hear about a deployment that went ahead while it was down? [#112](https://github.com/StudioPalouse/Palouse/issues/112) | Before pipelines can connect |
 | What happens to the names in audit events from before people were kept as ids? They stay for now. [#87](https://github.com/StudioPalouse/Palouse/issues/87) | Before one person's data can be erased |
-| How is a connected agent tied to one organization, now that sign-in and organizations are separate? Outlined in section 13. [#35](https://github.com/StudioPalouse/Palouse/issues/35) | Phase 6 |

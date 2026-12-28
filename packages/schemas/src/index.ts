@@ -696,6 +696,25 @@ export const createTokenInput = z.strictObject({
 });
 export type CreateTokenInput = z.infer<typeof createTokenInput>;
 
+/** What a connected agent can do. Write includes read. */
+export const AGENT_ACCESS = ["read", "write"] as const;
+export type AgentAccess = (typeof AGENT_ACCESS)[number];
+/** For each person in an organization. */
+export const AGENTS_MAX = 50;
+/** The page's own address, signed by the server, says which agent is asking and for what. */
+const agentQuery = z.string().min(1).max(8_000);
+export const agentAskingInput = z.strictObject({ query: agentQuery });
+export const answerAgentInput = z.discriminatedUnion("allow", [
+  z.strictObject({ allow: z.literal(false), query: agentQuery }),
+  z.strictObject({
+    allow: z.literal(true),
+    query: agentQuery,
+    organizationId: z.uuid(),
+    access: z.enum(AGENT_ACCESS).default("read"),
+  }),
+]);
+export type AnswerAgentInput = z.input<typeof answerAgentInput>;
+
 // The admin portal, for the people at Studio Palouse who run the hosted version.
 /** Kept in our own log, not shown to the customer. */
 const reason = z.string().trim().min(1, "Say why").max(500, "Use 500 characters or fewer");
@@ -1384,6 +1403,28 @@ export type ApiToken = {
   /** Right to about ten minutes. */
   lastUsedAt: string | null;
 };
+/** An assistant or a coding agent that someone connected by signing in. */
+export type ConnectedAgent = {
+  id: string;
+  name: string;
+  /** The website that vouches for the name. Null when it only named itself. */
+  website: string | null;
+  access: AgentAccess;
+  owner: string;
+  isYours: boolean;
+  connectedAt: string;
+  /** Right to about ten minutes. */
+  lastUsedAt: string | null;
+};
+/** An agent that's asking to be connected. */
+export type AgentAsking = {
+  name: string;
+  website: string | null;
+  /** Where the browser goes next. Null when that's an app on the person's own computer. */
+  returnsTo: string | null;
+  /** Whether it asked to change things too, and not only to read. */
+  asksToWrite: boolean;
+};
 /** The only time the token itself is sent. */
 export type NewApiToken = ApiToken & { token: string };
 /** What someone who proved that they own a work address can do next. */
@@ -1416,6 +1457,8 @@ export type Me = {
   suspended: string[];
   /** Whether whoever runs this Palouse has set the AI review up. */
   aiReviewAvailable: boolean;
+  /** Whether agents can connect by signing in, which needs https. With an API token they always can. */
+  agentsCanSignIn: boolean;
 };
 /** Whether two-step sign-in has to be set up before this person can go on. */
 export const mustSetUpTwoStep = (org: Pick<Organization, "role" | "requireTwoStep" | "onCouncil">, user: Me["user"]) =>

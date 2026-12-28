@@ -9,6 +9,8 @@ const first = (path: string) => path.split(/[/?#]/)[1] ?? "";
 /** Outside any organization, such as signing in. */
 const DOORS = new Set(["sign-in", "sign-up", "forgot-password", "reset-password", "invite", "welcome", "two-step"]);
 DOORS.add("no-organization");
+// Where agents send people.
+DOORS.add("oauth");
 
 /** The organization an address names, if it names one. */
 export const inAddress = (path: string) => {

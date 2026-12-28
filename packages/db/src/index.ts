@@ -45,11 +45,14 @@ export async function setScope(tx: Tx, scope: Scope) {
     set_config('app.worker', ${scope.worker ? "on" : ""}, true)`);
 }
 
-export function withScope<T>(db: Db, scope: Scope, run: (tx: Tx) => Promise<T>): Promise<T> {
-  return db.transaction(async (tx) => {
-    await setScope(tx, scope);
-    return run(tx);
-  });
+export function withScope<T>(db: Db, scope: Scope, run: (tx: Tx) => Promise<T>, { readOnly = false } = {}): Promise<T> {
+  return db.transaction(
+    async (tx) => {
+      await setScope(tx, scope);
+      return run(tx);
+    },
+    readOnly ? { accessMode: "read only" } : undefined,
+  );
 }
 
 /** Refuse to run as the wrong login, or as one that row-level security doesn't apply to. */

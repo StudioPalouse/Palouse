@@ -20,6 +20,7 @@ import { ApiError, currentOrg, modulesOn, queries, queryClient } from "./api.ts"
 import { Door, Shell } from "./layout.tsx";
 import { Account } from "./pages/account.tsx";
 import { Activity } from "./pages/activity.tsx";
+import { AgentProblem, AllowAgent } from "./pages/agents.tsx";
 import { AiRequestPage, EditAiRequest, NewAiRequest, Requests } from "./pages/ai-requests.tsx";
 import { AiTools } from "./pages/ai-tools.tsx";
 import { EditApp, NewAppByHand } from "./pages/app-form.tsx";
@@ -135,6 +136,8 @@ const checklist = () => {
 const router = createRouter({
   routeTree: root.addChildren([
     at("/sign-in", SignIn),
+    at("/oauth/consent", AllowAgent),
+    at("/oauth/problem", AgentProblem),
     at("/forgot-password", ForgotPassword),
     at("/reset-password", ResetPassword),
     at("/invite", AcceptInvitation),

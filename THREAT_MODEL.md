@@ -21,6 +21,17 @@ Assume an unauthenticated caller, a member with limited rights, a former owner o
 
 A bearer token replaces the cookie. Its authority is the intersection of its one organization, [allowed routes](apps/server/src/token-routes.ts) and the holder's current rights. Keep issuance read-only by default, store only the token hash and enforce expiry. Even an admin's write token cannot lower risk, approve, waive, publish, manage people or create tokens.
 
+### Agents over MCP
+
+- [The connection](packages/core/src/agent-connections.ts) decides what an agent reaches, and the token only names it. Look it up on every call, matched to the token's person, client and organization, along with membership, role, two-step sign-in, modules and whether the organization is open. Refuse fresh tokens on the same check.
+- `/mcp` takes a bearer token and never the cookie, and refuses other websites. An agent's token is no use on the rest of the API. An API token works at `/mcp` with what it already may do.
+- Reading is a [read-only transaction](packages/core/src/context.ts), for connections and for read tokens. Hiding a tool isn't the protection.
+- [The list of tools](apps/server/src/mcp-tools.ts) is fixed by a test. None may approve, decide, waive or change settings. Each calls core as the person, so it can't see more than they can.
+- Everything an agent says about itself is a claim. [Only its website](apps/server/src/agent-auth.ts) is checked, when its id is an address there. Read that page with the guarded client, and drop the fields of a registration that would have the sign-in library call an address by itself.
+- Connecting asks every time and needs a recent code. Open only the sign-in library's addresses that agents need, and keep its own consent address closed.
+- Answers carry text that people typed, so they say so, and keys are taken out. That lowers the risk of a planted instruction and doesn't remove it, which is why no tool can decide anything.
+- Support can end someone's agents by signing them out, without seeing them: the entry in the activity log triggers it.
+
 ### API and workers to PostgreSQL
 
 Build [context](packages/core/src/context.ts) from checked membership. Enforce access in core. Scope transactions and joins by organization, with [database scope](packages/db/src/index.ts), forced row-level security, tenant-aware references and restricted grants as additional safeguards. Keep pre-membership lookups and worker queue access narrowly scoped. Re-enter the correct tenant for job data.

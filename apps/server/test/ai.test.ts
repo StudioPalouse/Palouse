@@ -44,7 +44,12 @@ async function stage(name: string, people: Person[], more: object = {}) {
 }
 const news = async (who: Person) =>
   (await who.call("GET", "/notifications")).body.notifications.map((n: { type: string }) => n.type);
-const stored = () => ownerDb.select().from(schema.auditEvent).where(eq(schema.auditEvent.organizationId, org.id));
+const stored = () =>
+  ownerDb
+    .select()
+    .from(schema.auditEvent)
+    .where(eq(schema.auditEvent.organizationId, org.id))
+    .orderBy(schema.auditEvent.seq);
 const jobs = () => ownerDb.select().from(schema.job).where(eq(schema.job.organizationId, org.id));
 const token = async (who: Person, scope: string): Promise<Client> => {
   await twoStep(who);

@@ -1,12 +1,14 @@
 import { createOTP } from "@better-auth/utils/otp";
 import { withinLimit } from "@palouse/core";
 import { type Db, schema } from "@palouse/db";
+import type { SafeGet } from "@palouse/safe-fetch";
 import { PASSWORD_MIN } from "@palouse/schemas";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { generateRandomString, symmetricEncrypt } from "better-auth/crypto";
 import { twoFactor } from "better-auth/plugins";
 import { eq } from "drizzle-orm";
+import { agentPlugins, agentsCanSignIn } from "./agent-auth.ts";
 import type { config as Config } from "./config.ts";
 import { describeError, logError } from "./log.ts";
 import { actionEmail, type MailConfig, sendMail } from "./mail.ts";
@@ -22,8 +24,20 @@ export function createAuth(
   db: Db,
   config: Pick<typeof Config, "baseUrl" | "authSecret" | "origins" | "rateLimit" | keyof MailConfig>,
   /** The admin portal has its own name, its own cookies and shorter sessions. */
-  { name = "Palouse", cookiePrefix = "better-auth", hours = 7 * 24 } = {},
+  {
+    name = "Palouse",
+    cookiePrefix = "better-auth",
+    hours = 7 * 24,
+    readPublic,
+  }: {
+    name?: string;
+    cookiePrefix?: string;
+    hours?: number;
+    /** Reads the page an agent keeps about itself. Without this, agents can't sign in here, as in the admin portal. */
+    readPublic?: SafeGet;
+  } = {},
 ) {
+  const agents = readPublic && agentsCanSignIn(config.baseUrl) ? agentPlugins(db, config.baseUrl, readPublic) : [];
   return betterAuth({
     baseURL: config.baseUrl,
     basePath: "/api/auth",
@@ -66,7 +80,9 @@ export function createAuth(
       },
     },
     // Codes from an authenticator app, and one-time backup codes. After 10 wrong ones the account waits 15 minutes.
-    plugins: [twoFactor({ issuer: name })],
+    plugins: [twoFactor({ issuer: name }), ...agents],
+    // Would give out tokens signed with the same key as an agent's.
+    disabledPaths: ["/token"],
     advanced: { cookiePrefix, ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
     telemetry: { enabled: false },
     logger: {
@@ -76,6 +92,7 @@ export function createAuth(
         console.error(`[auth] ${message.split("\n")[0]?.replace(/^Failed query.*/, "Database error")}`),
     },
     onAPIError: {
+      errorURL: `${config.baseUrl}/oauth/problem`,
       onError: (error) => {
         const status = (error as { statusCode?: number } | null)?.statusCode;
         if (!status || status >= 500) console.error(`[auth] ${describeError(error)}`);

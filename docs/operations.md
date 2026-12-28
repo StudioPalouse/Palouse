@@ -246,7 +246,7 @@ fly ssh console -a palouse-test-db -C "psql -U palouse palouse -c 'select at, ty
 
 After 10 wrong passwords in 15 minutes, an account can't sign in until the 15 minutes are up. To let someone in sooner, run `truncate attempt`, which starts every count again.
 
-To end all of one person's sessions and API tokens, choose **Sign out everywhere** in the admin portal, or run `delete from session where user_id = '...'` and `delete from api_token where user_id = '...'`. Changing `BETTER_AUTH_SECRET` signs everyone out, but see the next section first.
+To end all of one person's sessions, API tokens and connected agents, choose **Sign out everywhere** in the admin portal, or run `delete from session where user_id = '...'`, `delete from api_token where user_id = '...'` and `delete from agent_connection where user_id = '...'`. Changing `BETTER_AUTH_SECRET` signs everyone out, but see the next section first.
 
 ## Two-step sign-in
 
@@ -262,7 +262,7 @@ update "user" set two_factor_enabled = false where email = 'person@example.com';
 commit;
 ```
 
-`BETTER_AUTH_SECRET` encrypts the authenticator secrets, so after changing it nobody's codes work. Run the same three statements without the `where` parts so that everyone sets it up again.
+`BETTER_AUTH_SECRET` encrypts the authenticator secrets, so after changing it nobody's codes work. Run the same three statements without the `where` parts so that everyone sets it up again. It also encrypts the key that signs agents' tokens, so run `delete from jwks` too. Palouse makes a new key, and agents have to sign in again.
 
 ## Useful commands
 

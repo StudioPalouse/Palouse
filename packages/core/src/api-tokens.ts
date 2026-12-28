@@ -152,6 +152,7 @@ export async function openToken(
       role: org.role,
       modules: org.modules,
       token: { id: found.id, name: found.name, scope: found.scope },
+      readOnly: found.scope !== "write",
     },
     org,
     twoStep: who.twoFactorEnabled,

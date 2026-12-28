@@ -53,10 +53,10 @@ Optional. Make an app at Microsoft as described under [Microsoft Entra](operatio
 docker compose exec db psql -U palouse palouse -c "alter role palouse password 'THE NEW ONE'"
 ```
 
-**`BETTER_AUTH_SECRET`:** it encrypts two-step sign-in, so after a change nobody's codes work, including yours. Change it in `.env`, then clear two-step sign-in. Everyone is signed out, and sets it up again the next time they sign in with their password:
+**`BETTER_AUTH_SECRET`:** it encrypts two-step sign-in, so after a change nobody's codes work, including yours. Change it in `.env`, then clear two-step sign-in. Everyone is signed out, and sets it up again the next time they sign in with their password. The key that signs agents' tokens goes too, so connected agents have to sign in again:
 
 ```bash
-docker compose exec db psql -U palouse palouse -1 -c 'delete from two_factor; delete from session; update "user" set two_factor_enabled = false'
+docker compose exec db psql -U palouse palouse -1 -c 'delete from two_factor; delete from session; delete from jwks; update "user" set two_factor_enabled = false'
 docker compose up -d
 ```
 

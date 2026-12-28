@@ -14,15 +14,15 @@ import { startFakeMicrosoft } from "./fake-microsoft.ts";
 export const db = createDb(config.databaseUrl);
 /** Connects as the database owner. Only for setting up tests and simulating tampering. */
 export const ownerDb = createDb(process.env.TEST_OWNER_URL ?? "", 2);
-export const auth = createAuth(db, config);
+/** What a website answers when Palouse looks for its icon, or reads an agent's page about itself. Nothing does unless a test says so. */
+export const sites: { get: SafeGet } = { get: () => Promise.reject(new Error("No website in this test")) };
+export const auth = createAuth(db, config, { readPublic: (...args) => sites.get(...args) });
 export const github = await startFakeGitHub();
 export const githubClient = createGitHub(github.config);
 export const microsoft = await startFakeMicrosoft();
 export const entraClient = createEntra(microsoft.config);
 /** Nothing runs scans unless a test says what should. All test files share one queue. */
 export const scans: { onScan: () => void } = { onScan: () => {} };
-/** What a website answers when Palouse looks for its icon. Nothing does unless a test says so. */
-export const sites: { get: SafeGet } = { get: () => Promise.reject(new Error("No website in this test")) };
 export const server = createServer({
   db,
   auth,
@@ -90,6 +90,16 @@ export async function join(organizationId: string, role: Role, name = "Test Pers
   if (needsTwoStep({ role, requireTwoStep: false, onCouncil: false }))
     await ownerDb.update(schema.user).set({ twoFactorEnabled: true }).where(eq(schema.user.email, email));
   return { email, cookie, call: client(cookie, organizationId) };
+}
+
+/** An agent that someone in the organization connected. mcp-oauth.test.ts does it the real way. */
+export async function agentFor(organizationId: string, name: string) {
+  const [who] = await ownerDb.select().from(schema.member).where(eq(schema.member.organizationId, organizationId));
+  const clientId = randomUUID();
+  await ownerDb.insert(schema.oauthClient).values({ id: clientId, clientId, name, redirectUris: [] });
+  const agent = { organizationId, userId: who?.userId ?? "", clientId, name, access: "read" } as const;
+  const [made] = await ownerDb.insert(schema.agentConnection).values(agent).returning();
+  return made?.id ?? "";
 }
 
 export async function newOrganization(name = "Test Org") {

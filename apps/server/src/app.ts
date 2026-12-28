@@ -4,9 +4,11 @@ import { detect, type Entra, EntraError, type GitHub, GitHubError, mainAuthor, p
 import type { SafeGet } from "@palouse/safe-fetch";
 import {
   acceptInvitationInput,
+  agentAskingInput,
   aiProfileInput,
   aiRolloutInput,
   aiUsageInput,
+  answerAgentInput,
   answerRequestInput,
   auditQuery,
   type Connections,
@@ -69,10 +71,21 @@ import {
   withdrawInput,
 } from "@palouse/schemas";
 import { Hono, type Context as HonoContext } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { type Auth, createAccount, startTwoStep } from "./auth.ts";
+import {
+  agentMetadata,
+  agentsCanSignIn,
+  handleAgentAuth,
+  isAgentRoute,
+  passOnAnswer,
+  READ,
+  readAsked,
+  WRITE,
+} from "./agent-auth.ts";
+import { type Auth, CLIENT_IP_HEADER, createAccount, startTwoStep } from "./auth.ts";
 import { CONFIRM, handleAuth } from "./auth-routes.ts";
 import type { config as Config } from "./config.ts";
 import { newNonce, openConsent, openSignIn, sealConsent, sealSignIn } from "./entra-state.ts";
@@ -91,6 +104,7 @@ import {
 import { atMost, networkOf, oneAtATime, worthRecording } from "./limits.ts";
 import { logError } from "./log.ts";
 import { invitationEmail, invitationUrl, organizationDeletedEmail, sendMail, twoStepOffEmail } from "./mail.ts";
+import { answerAgent } from "./mcp.ts";
 import { signUpRoutes } from "./sign-up.ts";
 import { mayUse } from "./token-routes.ts";
 
@@ -100,6 +114,7 @@ type SignedIn = { user: User; sessionId: string; twoStep: boolean };
 type Env = { Variables: { user: User; signedIn: SignedIn; ctx: core.Context } };
 
 const IMAGES = /^\/api\/v1\/(systems\/[^/]+\/logo|icons)$/;
+const BUSY = "That's a lot of requests at once. Wait a minute, then try again.";
 const TWO_STEP = { error: "Set up two-step sign-in first. You need it in this organization.", code: "two_step" };
 const TWO_STEP_FOR_THIS = { error: "Set up two-step sign-in before you change who can get in", code: "two_step" };
 
@@ -122,6 +137,20 @@ export function createServer(deps: {
   const app = baseServer<Env>(db, config);
   const worthSaving = worthRecording();
   const withinReach = atMost(60);
+  const agents = agentsCanSignIn(config.baseUrl);
+  // Hosted assistants send everyone's requests from a few addresses, so there's more room than for people.
+  const agentsWithinReach = atMost(600);
+  const visitor = (c: HonoContext) => ({ ip: clientIp(c), ipHeader: CLIENT_IP_HEADER });
+  app.use("/api/auth/*", async (c, next) => {
+    if (!agents || !isAgentRoute(c.req.raw)) return next();
+    if (config.rateLimit && !agentsWithinReach(networkOf(clientIp(c)))) throw new core.AppError(429, BUSY);
+    return handleAgentAuth(c.req.raw, auth, config.baseUrl, visitor(c));
+  });
+  // Anything else under this address isn't there, instead of being a page of the web app.
+  app.all("/.well-known/*", async (c) => {
+    const known = agents && c.req.method === "GET" && agentsWithinReach(networkOf(clientIp(c)));
+    return (known && (await agentMetadata(c.req.raw, auth, config.baseUrl))) || c.notFound();
+  });
   app.all("/api/auth/*", (c) => handleAuth(c.req.raw, clientIp(c), { db, auth, config, withinReach, worthSaving }));
 
   const api = new Hono<Env>();
@@ -137,27 +166,28 @@ export function createServer(deps: {
 
   const ours = fromOurPages(config);
   const badTokens = atMost(60);
-  const BUSY = "That's a lot of requests at once. Wait a minute, then try again.";
+  /** Who a token acts for. Says so when it doesn't work, and keeps count, so nobody can go on guessing. */
+  const openToken = async (c: HonoContext, token: string) => {
+    const ip = clientIp(c);
+    if (!badTokens(networkOf(ip), 0)) throw new core.AppError(429, BUSY);
+    const found = await core.openToken(db, token);
+    if (found) return found;
+    badTokens(networkOf(ip));
+    const refused = {
+      type: "token_refused",
+      ok: false,
+      ip,
+      userAgent: c.req.header("user-agent"),
+      detail: `${c.req.method} ${c.req.path}`,
+    } as const;
+    if (worthSaving(refused)) await core.recordSecurityEvent(db, refused);
+    throw fail(401, "This token doesn't work. It may have expired or been removed. Make a new one in Palouse.");
+  };
   // A token takes the place of the cookie, which is then never read. Other sites can't make a browser send one.
   api.use(async (c, next) => {
     const sent = /^bearer(?: +(.*))?$/i.exec(c.req.header("authorization") ?? "");
     if (!sent) return ours(c, next);
-    const ip = clientIp(c);
-    if (!badTokens(networkOf(ip), 0)) throw new core.AppError(429, BUSY);
-    const found = await core.openToken(db, sent[1]?.trim() ?? "");
-    if (!found) {
-      badTokens(networkOf(ip));
-      const refused = {
-        type: "token_refused",
-        ok: false,
-        ip,
-        userAgent: c.req.header("user-agent"),
-        detail: `${c.req.method} ${c.req.path}`,
-      } as const;
-      if (worthSaving(refused)) await core.recordSecurityEvent(db, refused);
-      throw fail(401, "This token doesn't work. It may have expired or been removed. Make a new one in Palouse.");
-    }
-    const { ctx, org, twoStep } = found;
+    const { ctx, org, twoStep } = await openToken(c, sent[1]?.trim() ?? "");
     if (!ctx.token || !withinLimit(c, `token:${ctx.token.id}`)) throw new core.AppError(429, BUSY);
     if (!mayUse(ctx.token.scope, c.req.method, c.req.path.replace(/^\/api\/v1/, ""))) {
       throw fail(403, `A token with the scope "${ctx.token.scope}" can't do this`);
@@ -245,6 +275,7 @@ export function createServer(deps: {
       organizations: await core.listOrganizations(db, user.id),
       suspended: await core.listSuspended(db, user.id),
       aiReviewAvailable: !!config.review,
+      agentsCanSignIn: agents,
     } satisfies Me);
   });
   api.post("/me/two-step", async (c) => {
@@ -332,6 +363,39 @@ export function createServer(deps: {
     }
     await core.connectEntra({ db, organizationId: org.id, user, role: org.role, modules: org.modules }, tenantId);
     return back("connected");
+  });
+
+  // The page where someone allows an agent. The organization is one of the answers, so it isn't known yet.
+  api.post("/connected-agents/asking", async (c) => {
+    if (!agents) throw fail(404, "Not found");
+    const { clientId, redirectUri, scopes } = readAsked((await body(c, agentAskingInput)).query);
+    return c.json(await core.agentAsking(db, { clientId, redirectUri, asksToWrite: scopes.includes(WRITE) }));
+  });
+  api.post("/connected-agents/answer", async (c) => {
+    if (!agents) throw fail(404, "Not found");
+    const input = await body(c, answerAgentInput);
+    const pass = (answer: Parameters<typeof passOnAnswer>[4]) =>
+      passOnAnswer(auth, config.baseUrl, c.req.raw.headers, visitor(c), answer);
+    if (!input.allow) return c.json({ url: (await pass({ allow: false, query: input.query })).url });
+    const { user } = c.get("signedIn");
+    const org = (await core.listOrganizations(db, user.id)).find((o) => o.id === input.organizationId);
+    if (!org) throw fail(403, "You aren't a member of this organization");
+    await checkTwoStep(org, c.get("signedIn"));
+    // Like a token, it keeps working long after they've signed out.
+    await checkConfirmed(c.get("signedIn"));
+    const ctx = { db, organizationId: org.id, user, role: org.role, modules: org.modules };
+    const asked = readAsked(input.query);
+    const scopes = asked.scopes.filter((s) => s !== WRITE || input.access === "write");
+    const access = scopes.includes(WRITE) ? "write" : "read";
+    if (access === "read" && !scopes.includes(READ)) {
+      throw new core.AppError(400, "This agent only asked to make changes. Let it, or don't connect it.");
+    }
+    const id = await core.agentIdFor(ctx, asked.clientId);
+    const ref = core.writeAgentRef({ organizationId: org.id, id });
+    const { url, allowed } = await pass({ allow: true, query: input.query, scopes, ref });
+    // The agent can't have used its code yet, because this answer is what brings it there.
+    if (allowed) await core.connectAgent(ctx, { id, clientId: asked.clientId, access });
+    return c.json({ url });
   });
 
   // Everything below belongs to one organization. The header only picks among the person's own memberships, and so
@@ -870,6 +934,12 @@ export function createServer(deps: {
     return c.body(null, 204);
   });
 
+  api.get("/connected-agents", async (c) => c.json(await core.listAgents(c.get("ctx"))));
+  api.delete("/connected-agents/:id", async (c) => {
+    await core.disconnectAgent(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+
   api.get("/tokens", async (c) => c.json(await core.listTokens(c.get("ctx"))));
   api.post("/tokens", async (c) => {
     // For everyone, whatever their role: a token keeps working long after they've signed out.
@@ -891,6 +961,24 @@ export function createServer(deps: {
     throw fail(404, "Not found");
   });
   app.route("/api/v1", api);
+
+  app.use("/mcp", bodyLimit({ maxSize: 256 * 1024 }));
+  app.all("/mcp", async (c) => {
+    const answer = await answerAgent(c.req.raw, {
+      db,
+      auth,
+      config,
+      openToken: (token) => openToken(c, token),
+      check: async ({ ctx, org, twoStep }, who) => {
+        if (!allowed(who)) throw new core.AppError(429, BUSY);
+        await checkTwoStep(org, { user: ctx.user, twoStep });
+      },
+      mayTell,
+      onJob: deps.onJob,
+    });
+    answer.headers.set("cache-control", "no-store");
+    return answer;
+  });
 
   if (deps.webRoot) serveWeb(app, deps.webRoot);
   answerErrors(app, {
