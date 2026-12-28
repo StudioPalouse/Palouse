@@ -56,11 +56,38 @@ export function CodeForm({ onDone, action }: { onDone: () => unknown; action: st
   );
 }
 
+/** Puts the focus back once the button can have it, unless the person has moved on by then. */
+function giveBack(to: HTMLElement) {
+  const lost = () => !document.activeElement || document.activeElement === document.body;
+  const ready = () => {
+    if (to.matches(":disabled")) return false;
+    if (to.isConnected && lost()) to.focus();
+    return true;
+  };
+  if (ready()) return;
+  const watch = new MutationObserver(() => ready() && watch.disconnect());
+  watch.observe(to, { attributeFilter: ["disabled"] });
+  setTimeout(() => watch.disconnect(), 30_000);
+}
+
 /** Appears when a change needs a fresh code, then lets the change go ahead. */
 export function ConfirmCode() {
   const dialog = useRef<HTMLDialogElement>(null);
   const answer = useRef<((done: boolean) => void) | null>(null);
   const [asking, setAsking] = useState(false);
+  // Opens once the form is in it, so the focus goes to the field.
+  useEffect(() => {
+    if (asking) dialog.current?.showModal();
+  }, [asking]);
+  /** What the person used last. The browser forgets it, because the button is turned off while the change is sent. */
+  const from = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const remember = ({ target }: FocusEvent) => {
+      if (target instanceof HTMLElement && !dialog.current?.contains(target)) from.current = target;
+    };
+    document.addEventListener("focusin", remember);
+    return () => document.removeEventListener("focusin", remember);
+  }, []);
   useEffect(() => {
     onCodeNeeded(
       () =>
@@ -68,7 +95,6 @@ export function ConfirmCode() {
           answer.current?.(false);
           answer.current = resolve;
           setAsking(true);
-          dialog.current?.showModal();
         }),
     );
     return () => onCodeNeeded(undefined);
@@ -78,6 +104,7 @@ export function ConfirmCode() {
     answer.current = null;
     setAsking(false);
     dialog.current?.close();
+    if (from.current) giveBack(from.current);
   };
   return (
     <dialog ref={dialog} className="dialog" aria-labelledby="confirm-code" onClose={() => finish(false)}>
