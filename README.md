@@ -59,6 +59,18 @@ Make a token on your account page to use the API from a script. It's read-only u
 curl -H "Authorization: Bearer $PALOUSE_TOKEN" http://localhost:3100/api/v1/apps
 ```
 
+### Code that isn't on GitHub
+
+Some app builders only let you download the code. Add the app by hand, then upload the zip on its page. To send a folder from your computer or a script, use the command line tool, which needs Node 24 and git:
+
+```bash
+pnpm install && pnpm --filter ./apps/cli build
+node apps/cli/dist/cli.js login --url http://localhost:3100
+node apps/cli/dist/cli.js push --app "Invoice matcher" ~/Downloads/invoice-matcher
+```
+
+It follows `.gitignore`, never sends `.env` files, and shows what it will send before it does. Then it waits for the scan and lists what's open. In a script, set `PALOUSE_TOKEN` and `PALOUSE_URL`, and add `--yes`. The token has to be one that can read and write.
+
 ### Assistants and coding agents
 
 Add `http://localhost:3100/mcp` to your agent as an MCP server, with the address of your own Palouse. It asks you to sign in, and you choose what it can do. It can look up systems, owners, vendors, incidents and AI tools, once an admin has turned on the Systems module. Disconnect it on your account page.

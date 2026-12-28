@@ -201,6 +201,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
 
+  apps/cli: {}
+
   apps/server:
     dependencies:
       '@better-auth/cimd':

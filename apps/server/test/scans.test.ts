@@ -859,7 +859,7 @@ describe("code that was uploaded", () => {
     version: 1,
     error: null,
     files: { files: 3, seen: 3 },
-    notes: ["These settings files were in the upload and weren't opened: .env. Leave them out next time."],
+    notes: ["Palouse didn't open these settings files: .env. Leave them out of the zip next time."],
     vulnerabilityDataAt: new Date().toISOString(),
     tools: TOOLS.map((name) => ({
       name,

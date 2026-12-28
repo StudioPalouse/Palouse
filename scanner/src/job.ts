@@ -205,7 +205,7 @@ async function notes(tooLarge: string[], partly: string[], settings: string[]) {
     ),
     ...(tooLarge.length ? [`These files are over 5MB, so they weren't scanned: ${some(tooLarge)}.`] : []),
     ...(settings.length
-      ? [`These settings files were in the upload and weren't opened: ${some(settings)}. Leave them out next time.`]
+      ? [`Palouse didn't open these settings files: ${some(settings)}. Leave them out of the zip next time.`]
       : []),
     ...(partly.length ? [`These files couldn't be read completely, so check them yourself: ${some(partly)}.`] : []),
   ];

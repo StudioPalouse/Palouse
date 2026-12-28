@@ -1,0 +1,27 @@
+{
+  "name": "palouse",
+  "version": "0.1.0",
+  "description": "Send code that isn't on GitHub to Palouse, to scan it for leaked secrets, unsafe code and packages with known flaws.",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "homepage": "https://github.com/StudioPalouse/palouse#code-that-isnt-on-github",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/StudioPalouse/palouse.git",
+    "directory": "apps/cli"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "palouse": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node build.ts",
+    "test": "vitest run"
+  }
+}
