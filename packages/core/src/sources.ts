@@ -1,7 +1,7 @@
 import { schema, type Tx } from "@palouse/db";
 import type { Author, GitHub, Installation, RepoSnapshot } from "@palouse/ingest";
 import type { Connection, Detected, Inspection } from "@palouse/schemas";
-import { and, asc, eq, gt, lt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
@@ -28,6 +28,7 @@ export async function listConnections(ctx: Context, github: GitHub): Promise<Con
     account: r.accountLogin,
     settingsUrl: github.settingsUrl(installationOf(r)),
     createdAt: r.createdAt.toISOString(),
+    removedAt: r.removedAt?.toISOString() ?? null,
   }));
 }
 
@@ -56,7 +57,25 @@ export function connectGitHub(ctx: Context, installation: Installation): Promise
       })
       .onConflictDoNothing()
       .returning({ id: sourceConnection.id });
-    if (!row) return;
+    if (!row) {
+      // Already here. If GitHub had stopped letting Palouse in, it does again now.
+      const [back] = await tx
+        .update(sourceConnection)
+        .set({ removedAt: null })
+        .where(
+          and(
+            eq(sourceConnection.organizationId, ctx.organizationId),
+            eq(sourceConnection.installationId, installation.id),
+            isNotNull(sourceConnection.removedAt),
+          ),
+        )
+        .returning({ id: sourceConnection.id });
+      if (!back) return;
+      return audit(tx, ctx, {
+        action: "connection.restored",
+        entity: { type: "connection", id: back.id, name: `GitHub: ${installation.login}` },
+      });
+    }
     await audit(tx, ctx, {
       action: "connection.added",
       entity: { type: "connection", id: row.id, name: `GitHub: ${installation.login}` },
@@ -210,5 +229,6 @@ export async function attachSource(tx: Tx, ctx: Context, appId: string, inspecti
 export const sourceView = (row: typeof appSource.$inferSelect, builderTool: string) => ({
   ...refOf(row),
   readAt: row.readAt.toISOString(),
+  problem: row.problem,
   builderEvidence: row.detected.builder.value === builderTool ? row.detected.builder.evidence : [],
 });

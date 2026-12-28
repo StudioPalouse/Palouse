@@ -23,8 +23,10 @@ export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
  * userId and invitationHash only allow reading a person's own memberships and
  * the one invitation they hold the link for. tokenHash only allows reading the
  * API token that was sent. domain only allows reading the
- * organization that signed up with it. worker only allows seeing which scans
- * and jobs are waiting, and running the jobs that belong to no organization.
+ * organization that signed up with it. installationId only allows reading the
+ * connections to the GitHub account that a signed message came from. worker
+ * only allows seeing which scans and jobs are waiting, and running the jobs
+ * that belong to no organization.
  */
 export type Scope = {
   organizationId?: string;
@@ -32,6 +34,7 @@ export type Scope = {
   invitationHash?: string;
   tokenHash?: string;
   domain?: string;
+  installationId?: string;
   worker?: true;
 };
 
@@ -42,6 +45,7 @@ export async function setScope(tx: Tx, scope: Scope) {
     set_config('app.invitation_hash', ${scope.invitationHash ?? ""}, true),
     set_config('app.token_hash', ${scope.tokenHash ?? ""}, true),
     set_config('app.sign_up_domain', ${scope.domain ?? ""}, true),
+    set_config('app.installation_id', ${scope.installationId ?? ""}, true),
     set_config('app.worker', ${scope.worker ? "on" : ""}, true)`);
 }
 

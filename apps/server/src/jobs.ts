@@ -2,6 +2,10 @@ import {
   AI_REQUEST_EMAIL,
   addScheduled,
   aiRequestEmail,
+  CHECK_CONNECTION,
+  CHECK_REPO,
+  checkConnection,
+  checkRepo,
   claimJob,
   deleteExpired,
   failJob,
@@ -13,6 +17,7 @@ import {
   submissionEmail,
 } from "@palouse/core";
 import type { Db, Tx } from "@palouse/db";
+import { type GitHub, GitHubError } from "@palouse/ingest";
 import { logError } from "./log.ts";
 import { aiRequestMail, type MailConfig, sendMail, submissionMail } from "./mail.ts";
 
@@ -32,8 +37,19 @@ export class JobError extends Error {}
 export type Handler = (job: Job, signal: AbortSignal) => Promise<((tx: Tx) => Promise<unknown>) | undefined>;
 export type Schedule = { type: string; everyMinutes: number /** Minutes after midnight UTC. */; from: number };
 
+/** GitHub being down or busy is ordinary. The job tries again later. */
+function askAgain(error: unknown): never {
+  throw error instanceof GitHubError ? new JobError("GitHub didn't answer") : error;
+}
+
 /** Every kind of job. The kinds that features need are added here. */
-export const handlers = (db: Db, config: MailConfig & { baseUrl: string }): Record<string, Handler> => ({
+export const handlers = (
+  db: Db,
+  config: MailConfig & { baseUrl: string },
+  github: GitHub,
+): Record<string, Handler> => ({
+  [CHECK_CONNECTION]: (job) => checkConnection(db, github, job).catch(askAgain),
+  [CHECK_REPO]: (job) => checkRepo(db, github, job).catch(askAgain),
   clean_up: async () => {
     await deleteExpired(db);
     return undefined;

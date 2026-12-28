@@ -23,10 +23,17 @@ export const microsoft = await startFakeMicrosoft();
 export const entraClient = createEntra(microsoft.config);
 /** Nothing runs scans unless a test says what should. All test files share one queue. */
 export const scans: { onScan: () => void } = { onScan: () => {} };
+/** What the stand-in for GitHub signs its messages with. */
+export const HOOK_SECRET = "only-for-tests";
 export const server = createServer({
   db,
   auth,
-  config: { ...config, signUp: true, review: { apiKey: "not-real", model: "test-model", baseUrl: undefined } },
+  config: {
+    ...config,
+    github: { ...github.config, app: { ...github.config.app, webhookSecret: HOOK_SECRET } },
+    signUp: true,
+    review: { apiKey: "not-real", model: "test-model", baseUrl: undefined },
+  },
   github: githubClient,
   entra: entraClient,
   onScan: () => scans.onScan(),

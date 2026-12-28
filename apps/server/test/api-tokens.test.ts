@@ -98,7 +98,9 @@ describe("what a token can reach", () => {
     ...new Set(
       server.routes
         .filter((r) => r.path.startsWith("/api/v1/") && r.method !== "ALL")
-        .map((r) => `${r.method} ${r.path.replace("/api/v1", "")}`),
+        .map((r) => `${r.method} ${r.path.replace("/api/v1", "")}`)
+        // GitHub signs what it sends here. A token does nothing, and the answer is 401 with or without one.
+        .filter((route) => route !== "POST /hooks/github"),
     ),
   ];
 

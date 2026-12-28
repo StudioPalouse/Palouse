@@ -36,6 +36,8 @@ function githubApp() {
     clientSecret: required("GITHUB_APP_CLIENT_SECRET"),
     // Base64 keeps a many-line key on one line in .env files and secret stores.
     privateKey: key.includes("-----BEGIN") ? key : Buffer.from(key, "base64").toString("utf8"),
+    // Apps made before Palouse listened to GitHub don't have one.
+    webhookSecret: env.GITHUB_APP_WEBHOOK_SECRET || undefined,
   };
 }
 

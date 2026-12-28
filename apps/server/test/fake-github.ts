@@ -82,6 +82,9 @@ export const repos: Record<string, Repo> = {
 const installations: Record<string, { login: string; type: string; id: number }> = {
   "7001": { login: "ridgeline", type: "Organization", id: 1 },
   "7002": { login: "acme", type: "Organization", id: 2 },
+  // Only for github-hook.test.ts. Test files share a database, and a message reaches everyone who connected the account.
+  "7101": { login: "ridgeline", type: "Organization", id: 1 },
+  "7102": { login: "acme", type: "Organization", id: 2 },
 };
 /** Sign-in codes, and the role each person has in the account that installed Palouse. */
 const people: Record<string, { sees: string[]; admin: string[] }> = {
@@ -223,6 +226,8 @@ export async function startFakeGitHub(options: { port?: number; privateKey?: str
     },
     /** What happens when someone uninstalls Palouse on GitHub. */
     uninstall: (id: string) => removed.add(id),
+    /** And when they install it again, or stop pausing it. */
+    reinstall: (id: string) => removed.delete(id),
     config: {
       app: { slug: "palouse-fake", clientId: "fake-client", clientSecret: "fake-secret", privateKey: key },
       apiUrl: url,

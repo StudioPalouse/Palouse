@@ -61,6 +61,14 @@ export { AppError } from "./errors.ts";
 export { exportCsv, templateCsv } from "./export.ts";
 export { getFixPrompt } from "./fix-prompt.ts";
 export { dismissGettingStarted, getGettingStarted } from "./getting-started.ts";
+export {
+  CHECK_CONNECTION,
+  CHECK_REPO,
+  checkConnection,
+  checkRepo,
+  type GitHubNews,
+  takeGitHubNews,
+} from "./github-news.ts";
 export { connectEntra, disconnectEntra, findEntraApps, getIntegrations, matchApp } from "./identity.ts";
 export { importCsv } from "./import.ts";
 export {

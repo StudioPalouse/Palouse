@@ -243,6 +243,18 @@ export function AppDetail() {
       </PageHeader>
       {retire.error && <Alert>{retire.error.message}</Alert>}
       {scan.error && <Alert>{scan.error.message}</Alert>}
+      {app.source?.problem && !retired && (
+        <Alert>
+          {app.source.problem === "private"
+            ? "This app's repo is private now. An admin or reviewer has to link it again before it can be scanned."
+            : "Palouse can't read this app's repo anymore. Check that it still exists, and that Palouse has access to it on GitHub."}{" "}
+          {app.canEdit && (
+            <Link to="/apps/$id/repo" params={{ id }}>
+              Link a repo
+            </Link>
+          )}
+        </Alert>
+      )}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-4">
           <ReleaseStatus app={app} />

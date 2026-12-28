@@ -802,6 +802,8 @@ const outside = [
   "POST /sign-up/ask",
   "POST /connected-agents/asking",
   "POST /connected-agents/answer",
+  // Signed by GitHub, with nobody signed in. See github-hook.test.ts.
+  "POST /hooks/github",
 ];
 
 /** One of A's own systems, on its list of AI tools. */

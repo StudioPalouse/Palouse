@@ -82,6 +82,8 @@ Build [context](packages/core/src/context.ts) from checked membership. Enforce a
 
 Bind [GitHub state](apps/server/src/github-state.ts) to the initiating user and verify installation ownership. Use short-lived, read-only access to selected repositories. Recheck access when work runs. Keep credentials out of archives, redirects to other hosts, scanner processes and logs.
 
+Anyone can call [the address that GitHub sends messages to](apps/server/src/github-hook.ts). Check the signature over the raw body, in constant time, before reading any of it, and bound its size. A message names an installation and never an organization, and several organizations can have connected the same one. The [database policy](packages/db/drizzle/0025_github_webhooks.sql) for finding them only allows reading connections with that id. Everything after that runs inside one organization. Take only ids from the message and [ask GitHub](packages/core/src/github-news.ts) for the rest, so an old, repeated or out-of-order message can't save something wrong. Do each delivery once. A repo that was public and is private now has to be linked again, and its new name isn't shown.
+
 The [worker](apps/server/src/worker.ts) streams the archive. Bound input and expanded sizes, file counts, time and concurrency. [Extraction](scanner/src/extract.ts) must confine ordinary files to the work area. Never install, build, resolve or execute customer code.
 
 | Deployment | Required containment |

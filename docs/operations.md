@@ -65,6 +65,7 @@ Sign-ins to the portal are recorded in `staff.security_event`, and changes in `s
 | Admin portal | `RESEND_API_KEY` | Its own key, limited to sending from `palouse.ai`. `scripts/deploy.sh` skips the portal until it's set |
 | Release, production | `STAFF_DATABASE_URL` | The same login. The release step creates it with this password. Without it, nobody can use that login |
 | App      | `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | Reads private repos. See [GitHub](#github). Without them, only public repos work |
+| App      | `GITHUB_APP_WEBHOOK_SECRET` | Optional. Proves that a message came from GitHub. See [What GitHub tells Palouse](#what-github-tells-palouse) |
 | App | `PALOUSE_ENTRA_CLIENT_ID`, `PALOUSE_ENTRA_CLIENT_SECRET` | Optional. Lets admins find the apps their company signs in to. See [Microsoft Entra](#microsoft-entra). Set both or neither |
 | App | `ANTHROPIC_API_KEY` | Optional. Lets admins turn on the AI review. See [AI review](#ai-review) |
 | Release, production | `PALOUSE_PRINT_EMAILS` | `true`, so this app needs no mail key. It only sends mail to invite a first admin, and production has open sign-ups instead |
@@ -87,6 +88,20 @@ node scripts/github-app.ts --url https://test.palouse.ai --org StudioPalouse --f
 ```
 
 You need to be an owner of the GitHub organization. The app can read contents, metadata and organization membership, and only in the repos you choose when you connect it. For production, add `--public` so customers can install it on their own accounts.
+
+### What GitHub tells Palouse
+
+GitHub sends a message to `/api/v1/hooks/github` when Palouse is uninstalled or paused, when a repo is added or taken away, and when a repo is renamed, moved, deleted or made private. Palouse checks the signature, notes which connection or app it's about, and asks GitHub how things are now. It uses and keeps nothing else from the message. Without a secret the address answers 404, and a scan finds out instead.
+
+A new app is set up for this. One made earlier isn't, and doesn't have to be made again:
+
+```bash
+node scripts/github-app.ts --update --app <name> --url https://test.palouse.ai --org StudioPalouse --fly palouse-test
+```
+
+The name is the last part of the address of the app's page on GitHub. The script opens a page with an address and a secret to paste into the app's settings, and saves the secret to Fly. Nobody who installed the app has to approve anything.
+
+GitHub lists what it sent under **Advanced** in the app's settings, and can send one again for 3 days. A message that was already handled does nothing the second time. To change the secret, run the same command again. Messages sent between the two steps are refused, so send those again.
 
 ## Microsoft Entra
 

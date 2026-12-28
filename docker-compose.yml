@@ -61,6 +61,7 @@ services:
       GITHUB_APP_CLIENT_ID: ${GITHUB_APP_CLIENT_ID:-}
       GITHUB_APP_CLIENT_SECRET: ${GITHUB_APP_CLIENT_SECRET:-}
       GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+      GITHUB_APP_WEBHOOK_SECRET: ${GITHUB_APP_WEBHOOK_SECRET:-}
       # Palouse's app at Microsoft, to find the apps people sign in to. See docs/operations.md. Without it, it's hidden.
       PALOUSE_ENTRA_CLIENT_ID: ${PALOUSE_ENTRA_CLIENT_ID:-}
       PALOUSE_ENTRA_CLIENT_SECRET: ${PALOUSE_ENTRA_CLIENT_SECRET:-}

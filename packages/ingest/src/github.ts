@@ -3,7 +3,14 @@ import type { RepoCheck } from "@palouse/schemas";
 import { filesToRead, type RepoFacts } from "./detect.ts";
 import { readCapped } from "./read-capped.ts";
 
-export type GitHubApp = { slug: string; clientId: string; clientSecret: string; privateKey: string };
+export type GitHubApp = {
+  slug: string;
+  clientId: string;
+  clientSecret: string;
+  privateKey: string;
+  /** What GitHub signs its messages with. Without it, Palouse takes none. */
+  webhookSecret?: string | undefined;
+};
 export type GitHubConfig = {
   /** Without an app, only public repositories can be read. */
   app?: GitHubApp | undefined;
@@ -211,6 +218,30 @@ export function createGitHub(config: GitHubConfig = {}) {
         }),
       );
       return checked.flat();
+    },
+
+    /** Whether the account still lets Palouse in. False once it's uninstalled or paused there. */
+    async canRead(installationId: string): Promise<boolean> {
+      try {
+        await installationToken(installationId);
+        return true;
+      } catch (error) {
+        if (error instanceof GitHubError && error.reason === "removed") return false;
+        throw error;
+      }
+    },
+
+    /** A repo as it is now, by the id it keeps when it's renamed. Null when Palouse can't see it. */
+    async repoById(repoId: string, installationId: string): Promise<RepoSummary | null> {
+      try {
+        const token = await installationToken(installationId);
+        const repo = summary(await json<ApiRepo>(`/repositories/${encodeURIComponent(repoId)}`, { token }));
+        const [owner = "", name = ""] = repo.fullName.split("/");
+        return OWNER.test(owner) && REPO.test(name) ? repo : null;
+      } catch (error) {
+        if (error instanceof GitHubError && ["removed", "not_found"].includes(error.reason)) return null;
+        throw error;
+      }
     },
 
     async listRepositories(installationId: string): Promise<{ repositories: RepoSummary[]; more: boolean }> {

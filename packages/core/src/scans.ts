@@ -333,6 +333,13 @@ export function finishScan(
     if (source?.repoId !== row.repoId || source.folder !== row.folder || source.branch !== row.branch) {
       return fail(tx, row, "The app was linked to another repo or branch during the scan. Scan it again.");
     }
+    // It was read just now, so whatever GitHub said about it before is over.
+    if (source.problem) {
+      await tx
+        .update(appSource)
+        .set({ problem: null })
+        .where(and(eq(appSource.organizationId, organizationId), eq(appSource.appId, appId)));
+    }
     const now = new Date();
     const before = new Map(
       (

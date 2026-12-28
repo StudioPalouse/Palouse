@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { config } from "../src/config.ts";
 import { handlers } from "../src/jobs.ts";
 import { aiRequestMail } from "../src/mail.ts";
-import { type Client, db, join, newOrganization, ownerDb } from "./helpers.ts";
+import { type Client, db, githubClient, join, newOrganization, ownerDb } from "./helpers.ts";
 
 type Person = Awaited<ReturnType<typeof join>>;
 let org: { id: string };
@@ -427,7 +427,7 @@ describe("a request for an AI tool", () => {
     const { notificationId: answer = "" } = (last?.payload ?? {}) as { notificationId?: string };
     const sent = await aiRequestEmail(db, org.id, answer);
     expect(sent).toMatchObject({ to: asker.email, type: "ai_request_rejected" });
-    const run = handlers(db, config).ai_request_email;
+    const run = handlers(db, config, githubClient).ai_request_email;
     await expect(run?.({ ...job, payload: { notificationId } } as never, {} as never)).resolves.toBeUndefined();
     // Nor while the module is off.
     await turn({ ai: false });

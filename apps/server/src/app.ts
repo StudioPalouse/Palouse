@@ -89,6 +89,7 @@ import { type Auth, CLIENT_IP_HEADER, createAccount, startTwoStep } from "./auth
 import { CONFIRM, handleAuth } from "./auth-routes.ts";
 import type { config as Config } from "./config.ts";
 import { newNonce, openConsent, openSignIn, sealConsent, sealSignIn } from "./entra-state.ts";
+import { newsIn, signedByGitHub } from "./github-hook.ts";
 import { openState, sealState } from "./github-state.ts";
 import {
   answerErrors,
@@ -152,6 +153,28 @@ export function createServer(deps: {
     return (known && (await agentMetadata(c.req.raw, auth, config.baseUrl))) || c.notFound();
   });
   app.all("/api/auth/*", (c) => handleAuth(c.req.raw, clientIp(c), { db, auth, config, withinReach, worthSaving }));
+
+  // From GitHub and not from a person, so it's outside the checks on sign-in. The signature is what lets it in.
+  const forgedHooks = atMost(60);
+  app.post("/api/v1/hooks/github", async (c) => {
+    const secret = config.github.app?.webhookSecret;
+    if (!secret) return c.notFound();
+    const from = networkOf(clientIp(c));
+    if (!forgedHooks(from, 0)) throw new core.AppError(429, BUSY);
+    const sent = new Uint8Array(await c.req.arrayBuffer());
+    if (!signedByGitHub(sent, c.req.header("x-hub-signature-256"), secret)) {
+      forgedHooks(from);
+      throw fail(401, "The signature doesn't match");
+    }
+    const news = newsIn(
+      c.req.header("x-github-event"),
+      c.req.header("x-github-delivery"),
+      Buffer.from(sent).toString("utf8"),
+    );
+    // Only notes what to look at. GitHub waits 10 seconds for an answer, and asking it things can take longer.
+    if (news && (await core.takeGitHubNews(db, news))) deps.onJob?.();
+    return c.json({ ok: true }, 202);
+  });
 
   const api = new Hono<Env>();
   const allowed = atMost(300);
