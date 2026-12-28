@@ -25,8 +25,8 @@ Palouse is taking in everything from Patch, Studio Palouse's systems catalog, as
 | 3b | **Import, export and setup** (done) | An exported file imports again with no changes. Entra apps can be added as systems. A new organization gets from sign-up to a filled list |
 | 4 | **Use cases, artifacts and incidents** (done) | A member's submission waits for the owner, is declined, and is visible only to its author until it's sent again and approved |
 | 5 | **AI governance** (done) | A high-risk request goes through every stage on a phone and ends up in the list of AI tools with its conditions |
-| 6 | **MCP** (in review) | Two assistants connect by signing in, answer who owns a system, and stop working the moment they're disconnected. Covers part of milestone 5 |
-| 7 | **Parity check** | Every line of the checklist is done or explained, and the real container has been walked through as an admin, a system owner and a member |
+| 6 | **MCP** (done) | Two assistants connect by signing in, answer who owns a system, and stop working the moment they're disconnected. Covers part of milestone 5 |
+| 7 | **Parity check** (in review) | Every line of the checklist is done or explained, and the real container has been walked through as an admin, a system owner and a member |
 
 ## Milestone 1 fixtures
 

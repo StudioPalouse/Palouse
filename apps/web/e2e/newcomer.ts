@@ -1,4 +1,4 @@
-import type { Browser } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import { totp } from "../../server/test/totp.ts";
 import { check, expect } from "./check.ts";
 import { emailedLink } from "./mail.ts";
@@ -58,4 +58,24 @@ export async function newcomer(
   /** For signing in again. The one from setup works only once, so this is the next. */
   const code = () => totp(uri, 1);
   return { page, context, code, errors, shot, menu, open, phone };
+}
+
+/** Joins the organization of the admin on `page` as a member, from an invitation. */
+export async function colleague(browser: Browser, page: Page, name: string, email: string, errors: string[]) {
+  await page.goto("/members");
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Send invitation" }).click();
+  const link = await page.getByLabel("Invitation link").inputValue();
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const theirs = await context.newPage();
+  theirs.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  theirs.on("pageerror", (e) => errors.push(e.message));
+  await theirs.goto(link);
+  await theirs.getByLabel("Your name").fill(name);
+  await theirs.getByLabel("Password", { exact: true }).fill("a long test password");
+  await theirs.getByLabel("Confirm password").fill("a long test password");
+  await theirs.getByRole("button", { name: "Create account" }).click();
+  await theirs.getByRole("button", { name: "Skip for 7 days" }).click();
+  await expect(theirs.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
+  return theirs;
 }

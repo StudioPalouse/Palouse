@@ -137,9 +137,26 @@ describe("answers", () => {
     expect((await tool(a.read, "find_owner", { system: ids.power })).data.owners).toHaveLength(1);
     const hers = (await tool(a.read, "find_owner", { person: "grace" })).data;
     expect([hers.systems.items[0].name, hers.artifacts.items[0].name]).toEqual(["Power Platform", "Invoice flow"]);
+    expect((await tool(a.read, "find_owner", { person: "Grace@example.com" })).data).toEqual(hers);
     expect((await tool(a.read, "list_use_cases", { system: "Power Platform", team: "finance" })).data.total).toBe(1);
     expect((await tool(a.read, "find_artifacts", { owner: "Grace Hopper", type: "form" })).data.total).toBe(0);
     expect((await tool(a.read, "list_systems", { isPlatform: true })).data.total).toBe(1);
+  });
+
+  it("gives all of what was written once a list comes down to one", async () => {
+    const long = await filled("Long");
+    const description = "word ".repeat(400).trim();
+    const systemId = (await long.make("/systems", { name: "Power Platform" })).id;
+    for (const [name, externalId] of [
+      ["Night flow", "flow-7781"],
+      ["Day flow", "flow-7782"],
+    ]) {
+      await long.make("/artifacts", { name, systemId, description, externalId });
+    }
+    const both = (await tool(long.read, "find_artifacts", { query: "word" })).data;
+    expect(both.items[0].description).toHaveLength(303);
+    const one = (await tool(long.read, "find_artifacts", { query: "FLOW-7781" })).data;
+    expect(one.items).toEqual([expect.objectContaining({ name: "Night flow", externalId: "flow-7781", description })]);
   });
 
   it("says whether something is down, and what an incident affects", async () => {

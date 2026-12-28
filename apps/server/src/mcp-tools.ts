@@ -50,6 +50,9 @@ const PER_PART = 50;
 const BRIEF = 300;
 const brief = (text: string, max = BRIEF) => (text.length > max ? `${text.slice(0, max)}...` : text);
 
+/** For a list that came down to one, because then that one is what was asked for. */
+const whole = (text: string) => text;
+
 const uuid = z.uuid();
 const ref = (what: string) => z.string().min(1).max(300).describe(`The id or the name of the ${what}`);
 const offset = z.number().int().min(0).default(0).describe("Where to start, for the next part of a long list");
@@ -64,14 +67,18 @@ class Several extends Error {
   }
 }
 
-/** Finds a record by its id or its name. The whole name wins over part of one. */
-async function find(what: string, wanted: string, all: Promise<PersonRef[]>): Promise<string> {
+/** Finds a record by its id, its name or a person's email address. The whole of one wins over part of a name. */
+async function find(
+  what: string,
+  wanted: string,
+  all: Promise<(PersonRef & { email?: string | null })[]>,
+): Promise<string> {
   const text = wanted.trim();
   const rows = await all;
   const byId = uuid.safeParse(text).success && rows.find((r) => r.id === text.toLowerCase());
   if (byId) return byId.id;
   const lower = text.toLowerCase();
-  const exact = rows.filter((r) => r.name.toLowerCase() === lower);
+  const exact = rows.filter((r) => r.name.toLowerCase() === lower || r.email?.toLowerCase() === lower);
   const found = exact.length ? exact : rows.filter((r) => r.name.toLowerCase().includes(lower));
   const [first, ...others] = found;
   if (!first) throw new core.AppError(404, `There's no ${what} like that here`);
@@ -383,7 +390,7 @@ export function createTools(
         title: "List use cases",
         description: "What the organization uses its systems for. All filters are optional.",
         inputSchema: z.object({
-          query: words("title, description or value"),
+          query: words("title, description or value, or its id"),
           status: z.enum(USE_CASE_STATUSES).optional(),
           team: ref("team").optional(),
           system: ref("system or service").optional(),
@@ -395,16 +402,17 @@ export function createTools(
         const [teamId, systemId] = [a.team && (await team(a.team)), a.system && (await system(a.system))];
         const wanted = (await core.listUseCases(ctx)).filter(
           (u) =>
-            has(a.query, u.title, u.description, u.businessValue) &&
+            has(a.query, u.id, u.title, u.description, u.businessValue) &&
             (a.status === undefined || u.status === a.status) &&
             (!teamId || u.team?.id === teamId) &&
             (!systemId || u.systems.some((s) => s.id === systemId)),
         );
+        const say = wanted.length === 1 ? whole : brief;
         return part(wanted, a.offset, (u) => ({
           id: u.id,
           title: u.title,
-          description: brief(u.description),
-          businessValue: brief(u.businessValue),
+          description: say(u.description),
+          businessValue: say(u.businessValue),
           status: u.status,
           review: u.review,
           team: u.team?.name ?? null,
@@ -424,7 +432,7 @@ export function createTools(
         description:
           "What people built on the organization's systems, such as flows, forms, bots and reports. All filters are optional.",
         inputSchema: z.object({
-          query: words("name or description"),
+          query: words("name or description, or its id here or where it was built"),
           system: ref("system it's built on").optional(),
           owner: ref("person who owns it").optional(),
           type: z.enum(ARTIFACT_TYPES).optional(),
@@ -437,17 +445,19 @@ export function createTools(
         const [systemId, ownerId] = [a.system && (await system(a.system)), a.owner && (await person(a.owner))];
         const wanted = (await core.listArtifacts(ctx)).filter(
           (x) =>
-            has(a.query, x.name, x.description) &&
+            has(a.query, x.id, x.externalId, x.name, x.description) &&
             (!systemId || x.system.id === systemId) &&
             (!ownerId || x.owner?.id === ownerId) &&
             (a.type === undefined || x.type === a.type) &&
             (a.status === undefined || x.status === a.status),
         );
+        const say = wanted.length === 1 ? whole : brief;
         return part(wanted, a.offset, (x) => ({
           id: x.id,
           name: x.name,
           type: x.type,
-          description: brief(x.description),
+          externalId: x.externalId,
+          description: say(x.description),
           status: x.status,
           review: x.review,
           environment: x.environment,
@@ -510,14 +520,14 @@ export function createTools(
         description:
           "Sends in a request for a new AI tool, an AI feature in a system, or an agent. Palouse works out the risk level from the answers, and people review it. It's sent in the name of the person you act for.",
         inputSchema: z.object({
-          title: z.string().min(1).max(200).describe("What the tool is called"),
+          title: z.string().min(1).max(120).describe("What the tool is called"),
           kind: z
             .enum(AI_REQUEST_KINDS)
             .default("new_tool")
             .describe("A feature or an agent also needs the system it runs in"),
           capability: z.string().min(1).max(300).describe("What it would be used for, in one line"),
           businessCase: z.string().min(1).max(5_000).describe("Why it's needed"),
-          vendor: z.string().max(200).optional(),
+          vendor: z.string().max(120).optional(),
           url: z.string().max(2_000).optional().describe("The web page of the tool"),
           system: ref("system it runs in").optional(),
           team: ref("team it's for").optional(),

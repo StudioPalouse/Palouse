@@ -27,6 +27,7 @@ function Overview() {
     waiting,
     appsWithoutOwner,
     systemsWithoutOwner,
+    artifactsWithoutOwner,
     activity,
   } = data;
   const parts: [LinkProps["to"], string, number | null][] = [
@@ -44,7 +45,12 @@ function Overview() {
   const shown = parts.filter(([, , n]) => n !== null);
   const waitingFor = waiting.length + submissions.length + aiRequests.length;
   const quiet =
-    !problems.length && !incidents?.length && !waitingFor && !appsWithoutOwner.total && !systemsWithoutOwner.total;
+    !problems.length &&
+    !incidents?.length &&
+    !waitingFor &&
+    !appsWithoutOwner.total &&
+    !systemsWithoutOwner.total &&
+    !artifactsWithoutOwner.total;
   return (
     <>
       <PageHeader title="Overview" sub={`What ${org.name} runs on, and what needs someone.`} />
@@ -130,6 +136,16 @@ function Overview() {
             <Row key={s.id} to={KIND_PATH[s.kind]} params={{ id: s.id }} name={s.name} />
           ))}
           {systemsWithoutOwner.total > systemsWithoutOwner.first.length && <Row to="/systems" name="See all systems" />}
+        </LinkGroup>
+      )}
+      {artifactsWithoutOwner.total > 0 && (
+        <LinkGroup title={`Artifacts with no owner (${artifactsWithoutOwner.total})`}>
+          {artifactsWithoutOwner.first.map((a) => (
+            <Row key={a.id} to="/artifacts/$id" params={{ id: a.id }} name={a.name} />
+          ))}
+          {artifactsWithoutOwner.total > artifactsWithoutOwner.first.length && (
+            <Row to="/artifacts" name="See all artifacts" />
+          )}
         </LinkGroup>
       )}
       {activity && activity.length > 0 && (

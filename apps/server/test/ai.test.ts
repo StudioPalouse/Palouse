@@ -649,7 +649,7 @@ describe("the list of AI tools", () => {
   it("goes out to a spreadsheet and comes back", async () => {
     const send = (csv: string, apply = false) => admin.call("POST", "/import/ai-inventory", { csv, apply });
     const file =
-      "System,Risk level,Review due,Expected users,Conditions\nwork chat,Low,2027-03-31,1200,Drafts only\nNope,High,,,\nWork Chat,Extreme,,,\nWork Chat,,soon,,\nWork Chat,,,many,\n";
+      'System,Risk level,Review due,Expected users,Conditions\nwork chat,Low,2027-03-31,"1,200",Drafts only\nNope,High,,,\nWork Chat,Extreme,,,\nWork Chat,,soon,,\nWork Chat,,,many,\n';
     const preview = await send(file);
     expect(preview.body.rows.map((r: { action: string }) => r.action)).toEqual(["create", ...Array(4).fill("error")]);
     expect(preview.body.rows[1].error).toMatch(/no system called "Nope"/);

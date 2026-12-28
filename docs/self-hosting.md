@@ -37,6 +37,16 @@ docker compose up -d
 
 If the second or third command shows an error, stop there. Don't start Palouse on half a backup.
 
+## Connecting assistants and coding agents
+
+People connect their own from their account page, once the Systems module is on. Agents only sign in over `https`, or on the computer that Palouse runs on. An agent in the cloud also has to be able to reach your server.
+
+Your reverse proxy has to pass on `/mcp` and `/.well-known/` as well as `/api/`. Passing on everything is simplest. If an agent says it can't sign in, open `https://<your address>/.well-known/oauth-protected-resource/mcp`. It should show your own address.
+
+## Website icons
+
+Palouse fetches the icon of each website your systems and vendors link to. On a server with no internet access, set `PALOUSE_SITE_ICONS=false`. Uploaded logos still work.
+
 ## Finding systems in Microsoft Entra
 
 Optional. Make an app at Microsoft as described under [Microsoft Entra](operations.md#microsoft-entra), put its id and secret in `.env`, and run `docker compose up -d`. Admins then see it on the Import and export page.

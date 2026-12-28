@@ -24,7 +24,15 @@ export function UseCases() {
         items={useCases}
         what="use cases"
         text={(u) =>
-          [u.title, u.description, u.team?.name, ...u.systems.map((s) => s.name), REVIEW_LABEL[u.review]].join(" ")
+          [
+            u.title,
+            u.description,
+            u.businessValue,
+            u.team?.name,
+            ...u.systems.map((s) => s.name),
+            USE_CASE_STATUS_LABEL[u.status],
+            REVIEW_LABEL[u.review],
+          ].join(" ")
         }
         row={(u) => (
           <Row
@@ -211,7 +219,7 @@ function UseCaseForm({ useCase }: { useCase?: UseCase }) {
           label="Artifacts"
           hint="Flows, forms, bots and reports that do the work"
           none={artifacts?.length ? "All of them are chosen" : "No artifacts yet"}
-          options={artifacts ?? useCase?.artifacts ?? []}
+          options={artifacts?.map((a) => ({ ...a, about: a.system.name })) ?? useCase?.artifacts ?? []}
           chosen={artifactIds}
           onChange={setArtifactIds}
         />

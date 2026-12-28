@@ -26,6 +26,7 @@ import {
   AI_REQUEST_KIND_LABEL,
   AI_REQUEST_STATUS_LABEL,
   AI_STEP_STATUS_LABEL,
+  formatDay,
   formatMoment,
   STAGE_RULE_LABEL,
   TRAINING_ANSWER_LABEL,
@@ -68,7 +69,8 @@ export const AiRequestRow = ({ request: r }: { request: AiRequest }) => (
             r.kind === "new_tool"
               ? "New AI tool"
               : `${r.kind === "agent" ? "Agent" : "AI feature"}${r.system ? ` in ${r.system.name}` : ""}`,
-            `asked for by ${r.isYours ? "you" : r.requestedBy}`,
+            `asked for by ${r.isYours ? "you" : r.requestedBy} on ${formatDay(r.createdAt)}`,
+            r.team?.name,
             r.stage,
           ]
             .filter(Boolean)

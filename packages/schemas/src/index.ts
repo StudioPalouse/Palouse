@@ -1305,6 +1305,8 @@ export type Person = PersonRef & {
 export type PersonDetail = Person & {
   systems: (PersonRef & { kind: OwnerKind; systemKind: SystemKind })[];
   apps: PersonRef[];
+  /** Null when that module is off. */
+  artifacts: ArtifactRef[] | null;
 };
 export type Team = PersonRef & { description: string; people: number; apps: number };
 export type TeamDetail = PersonRef & {
@@ -1341,6 +1343,7 @@ export type Overview = {
   incidents: IncidentRef[] | null;
   appsWithoutOwner: { total: number; first: PersonRef[] };
   systemsWithoutOwner: { total: number; first: (PersonRef & { kind: SystemKind })[] };
+  artifactsWithoutOwner: { total: number; first: PersonRef[] };
   /** Null for people who can't read the activity log. */
   activity: AuditEvent[] | null;
 };

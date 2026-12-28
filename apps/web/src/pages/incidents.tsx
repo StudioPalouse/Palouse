@@ -9,7 +9,7 @@ import {
 } from "@palouse/schemas";
 import { Alert, Icon, SelectField, Severity, TextArea, TextField } from "@palouse/ui";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, modulesOn, queries } from "../api.ts";
 import {
@@ -193,6 +193,7 @@ function Impacts({ incident }: { incident: IncidentPage }) {
 
 function ImpactRow({ incidentId, impact }: { incidentId: string; impact: Impact }) {
   const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const { system } = impact;
   const remove = useChange(() => api.removeImpact(incidentId, system.id));
   return (
@@ -219,7 +220,23 @@ function ImpactRow({ incidentId, impact }: { incidentId: string; impact: Impact 
             </p>
           )}
           {remove.error && <Alert>{remove.error.message}</Alert>}
-          {impact.canEdit && (
+          {removing && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span>Remove {system.name}, with what was recorded for it?</span>
+              <button
+                type="button"
+                className="btn danger"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(undefined)}
+              >
+                Remove
+              </button>
+              <button type="button" className="btn" onClick={() => setRemoving(false)}>
+                Keep
+              </button>
+            </div>
+          )}
+          {impact.canEdit && !removing && (
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -233,8 +250,7 @@ function ImpactRow({ incidentId, impact }: { incidentId: string; impact: Impact 
                 type="button"
                 className="btn"
                 aria-label={`Remove ${system.name}`}
-                disabled={remove.isPending}
-                onClick={() => remove.mutate(undefined)}
+                onClick={() => setRemoving(true)}
               >
                 Remove
               </button>
@@ -306,6 +322,8 @@ function ImpactForm({
 }
 
 function IncidentForm({ incident }: { incident?: IncidentPage }) {
+  /** Someone who comes from a vendor's page has already said which. */
+  const { vendor } = useSearch({ strict: false }) as { vendor?: string };
   const { data: vendors } = useQuery({ ...queries.vendors, enabled: modulesOn("vendors") });
   const save = useSave(
     (form) => {
@@ -343,7 +361,7 @@ function IncidentForm({ incident }: { incident?: IncidentPage }) {
         <SelectField
           label="Vendor"
           name="vendorId"
-          defaultValue={incident?.vendor?.id ?? ""}
+          defaultValue={incident ? (incident.vendor?.id ?? "") : (vendors.find((v) => v.id === vendor)?.id ?? "")}
           hint={
             incident
               ? "Changing this doesn't change the systems on the incident."

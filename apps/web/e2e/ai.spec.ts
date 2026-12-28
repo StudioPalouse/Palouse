@@ -1,5 +1,5 @@
 import { check, expect, test } from "./check.ts";
-import { newcomer } from "./newcomer.ts";
+import { colleague, newcomer } from "./newcomer.ts";
 
 test("a high-risk request for an AI tool goes through every stage and is listed with its conditions", async ({
   browser,
@@ -16,22 +16,8 @@ test("a high-risk request for an AI tool goes through every stage and is listed 
   await expect(heading("Dispatch")).toBeVisible();
 
   // Someone who isn't an admin joins.
-  await page.goto("/members");
-  await page.getByLabel("Email").fill(`mia@${size}-council.example`);
-  await page.getByRole("button", { name: "Send invitation" }).click();
-  const link = await page.getByLabel("Invitation link").inputValue();
-  const theirs = await browser.newContext({ storageState: { cookies: [], origins: [] } });
-  const mia = await theirs.newPage();
-  mia.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  mia.on("pageerror", (e) => errors.push(e.message));
+  const mia = await colleague(browser, page, "Mia Tran", `mia@${size}-council.example`, errors);
   const miasShot = (name: string) => mia.screenshot({ path: `test-results/shots/${size}-${name}.png`, fullPage: true });
-  await mia.goto(link);
-  await mia.getByLabel("Your name").fill("Mia Tran");
-  await mia.getByLabel("Password", { exact: true }).fill("a long test password");
-  await mia.getByLabel("Confirm password").fill("a long test password");
-  await mia.getByRole("button", { name: "Create account" }).click();
-  await mia.getByRole("button", { name: "Skip for 7 days" }).click();
-  await expect(mia.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
 
   // The admin sets up two stages, the second only for high risk.
   await page.goto("/organization");
@@ -207,6 +193,6 @@ test("a high-risk request for an AI tool goes through every stage and is listed 
 
   // The browser logs the answer from before signing in.
   expect(errors.filter((e) => !e.includes("status of 401"))).toEqual([]);
-  await theirs.close();
+  await mia.context().close();
   await context.close();
 });

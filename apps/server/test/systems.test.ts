@@ -506,6 +506,8 @@ describe("icons from websites", () => {
     asked = [];
     expect((await image(`/systems/${id}/logo`)).headers.get("content-type")).toBe("image/png");
     expect(asked).toEqual([]);
+    await admin.call("DELETE", `/systems/${id}/logo`);
+    expect((await image(`/systems/${id}/logo`)).headers.get("content-type")).toBe("image/x-icon");
   });
 
   it("can't be asked for from any other website", async () => {

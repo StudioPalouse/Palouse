@@ -33,6 +33,8 @@ export async function getOverview(ctx: Context): Promise<Overview> {
           .where(and(shownSystems(ctx), where)),
       );
     const nobodys = withoutOwner(tx);
+    const listed = and(seenArtifacts(tx, ctx), eq(artifact.reviewStatus, "approved"));
+    const unowned = and(listed, isNull(artifact.ownerId), ne(artifact.status, "retired"));
     const named = { id: system.id, name: system.name, kind: system.kind };
     const problems = await openProblems(tx, ctx);
     // A question is for whoever asked for the app. Anything else is for a reviewer or an admin.
@@ -67,12 +69,7 @@ export async function getOverview(ctx: Context): Promise<Overview> {
             )
           : null,
         artifacts: moduleOn(ctx.modules, "artifacts")
-          ? one(
-              await tx
-                .select({ n: count() })
-                .from(artifact)
-                .where(and(seenArtifacts(tx, ctx), eq(artifact.reviewStatus, "approved"))),
-            )
+          ? one(await tx.select({ n: count() }).from(artifact).where(listed))
           : null,
         aiTools: moduleOn(ctx.modules, "ai") ? (await loadTools(tx, ctx)).length : null,
         people: one(await total(person)),
@@ -120,6 +117,15 @@ export async function getOverview(ctx: Context): Promise<Overview> {
           .from(system)
           .where(and(shownSystems(ctx), nobodys))
           .orderBy(asc(system.name))
+          .limit(FIRST),
+      },
+      artifactsWithoutOwner: {
+        total: one(await tx.select({ n: count() }).from(artifact).where(unowned)),
+        first: await tx
+          .select({ id: artifact.id, name: artifact.name })
+          .from(artifact)
+          .where(unowned)
+          .orderBy(asc(artifact.name))
           .limit(FIRST),
       },
       activity,

@@ -21,7 +21,7 @@ import { type Context, inTenant, requireModule, requireRole } from "./context.ts
 import { checkTeam, listed } from "./directory.ts";
 import { AppError, notFound } from "./errors.ts";
 import { incidentsOn } from "./incidents.ts";
-import { artifactsOn, seenArtifacts, useCasesOn } from "./submission-access.ts";
+import { artifactRefs, seenArtifacts, useCasesOn } from "./submission-access.ts";
 import { ownedSystemIds, shownSystems, systemToEdit } from "./system-access.ts";
 import { openProblems, updatesOf } from "./system-status.ts";
 import { vendorNamed } from "./vendors.ts";
@@ -148,7 +148,7 @@ export function getSystem(ctx: Context, id: string): Promise<SystemPage> {
           }
         : null,
       useCases: moduleOn(ctx.modules, "use_cases") ? await useCasesOn(tx, ctx, id) : null,
-      artifacts: moduleOn(ctx.modules, "artifacts") ? await artifactsOn(tx, ctx, id) : null,
+      artifacts: moduleOn(ctx.modules, "artifacts") ? await artifactRefs(tx, ctx, eq(artifact.systemId, id)) : null,
       incidents: moduleOn(ctx.modules, "incidents") ? await incidentsOn(tx, ctx, id) : null,
       canDelete: ctx.role === "admin",
     };

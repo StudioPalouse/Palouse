@@ -119,8 +119,9 @@ function parseOwners(cell: string): OwnerRef[] {
     });
 }
 const ownerKind = (cell: string) => {
-  // "Business" is enough.
-  const known = OWNER_KINDS.find((k) => `${plain(k)}owner` === plain(cell));
+  // "Business" is enough, and so is "Administrator".
+  const said = plain(cell).replace(/^administrator$/, "admin");
+  const known = OWNER_KINDS.find((k) => plain(k) === said || `${plain(k)}owner` === said);
   return known ?? oneOf("Owners", cell, OWNER_KINDS, OWNER_LABEL);
 };
 
@@ -306,14 +307,13 @@ const aiTools: Importer = async (tx, ctx) => {
     const on = listed.find((s) => s.nameKey === systemKey(cells.name ?? ""));
     if (!on) throw bad(`There's no system called "${short(cells.name ?? "")}". Add it to Systems first.`);
     const current = known.get(on.id);
-    const { riskLevel, expectedUsers, ...texts } = filled(
-      cells,
-      "riskLevel",
-      "reviewDue",
-      "expectedUsers",
-      "conditions",
-      "notes",
-    );
+    const {
+      riskLevel,
+      expectedUsers: users,
+      ...texts
+    } = filled(cells, "riskLevel", "reviewDue", "expectedUsers", "conditions", "notes");
+    // Spreadsheets write it as 1,200.
+    const expectedUsers = users?.replace(/^\d{1,3}(,\d{3})+$/, (n) => n.replaceAll(",", ""));
     if (expectedUsers !== undefined && !/^\d+$/.test(expectedUsers)) throw bad("Expected users: Enter a whole number");
     const wanted = {
       ...texts,

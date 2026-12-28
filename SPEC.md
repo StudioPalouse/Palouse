@@ -278,7 +278,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 
 ### Tables for the modules
 
-Phases 2 to 4 have added their tables. The rest don't exist yet. The number is the phase that adds each one, from [docs/milestones.md](docs/milestones.md). All have `id` (UUID), `organization_id` and `created_at` unless it says otherwise. All get forced row-level security with the `tenant` policy, and grants to `palouse_app` only.
+They all exist now. The number is the phase that added each one, from [docs/milestones.md](docs/milestones.md). All have `id` (UUID), `organization_id` and `created_at` unless it says otherwise. All get forced row-level security with the `tenant` policy, and grants to `palouse_app` only.
 
 | Table | Phase | Key fields |
 |---|---|---|

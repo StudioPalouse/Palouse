@@ -102,7 +102,17 @@ export function VendorDetail() {
             ))}
           </Linked>
           {vendor.incidents && (
-            <Linked title="Security incidents" empty="No incident names this vendor.">
+            <Linked
+              title="Security incidents"
+              empty="No incident names this vendor."
+              action={
+                admin && (
+                  <Link to="/incidents/new" search={{ vendor: id } as never} className="btn">
+                    Add incident
+                  </Link>
+                )
+              }
+            >
               {vendor.incidents.map((i) => incidentRow(i))}
             </Linked>
           )}

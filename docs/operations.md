@@ -105,6 +105,16 @@ The secret can read the list of apps in every tenant that approved Palouse, so t
 
 A customer who disconnects in Palouse makes us forget their tenant. To take away the permission too, their Microsoft admin deletes Palouse under **Enterprise applications**.
 
+## Connected agents
+
+Assistants and coding agents sign in at `/mcp`. There's nothing to set up. To check that an environment answers:
+
+```bash
+curl https://test.palouse.ai/.well-known/oauth-protected-resource/mcp
+```
+
+It shows the address of that environment. People and admins disconnect agents in Palouse. To end every agent's access at once, run `delete from agent_connection` with the owner login. It takes effect on each agent's next request.
+
 ## Deploying
 
 ```bash
