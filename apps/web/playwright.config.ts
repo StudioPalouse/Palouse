@@ -10,7 +10,8 @@ const webkit = process.env.PHONE === "webkit";
 export default defineConfig({
   testDir: "./e2e",
   workers: 4,
-  timeout: 30_000,
+  // Safari's engine is about three times slower on GitHub's machines.
+  timeout: webkit ? 90_000 : 30_000,
   reporter: "list",
   use: {
     baseURL: process.env.PALOUSE_BASE_URL ?? "http://localhost:3100",
