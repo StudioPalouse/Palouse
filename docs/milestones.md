@@ -2,6 +2,8 @@
 
 Every milestone ends with a demo that runs from a clean checkout and passing tests in CI, on desktop and phone sizes. Issues are tracked in the [Palouse v1 project](https://github.com/orgs/StudioPalouse/projects/5).
 
+The project's board is in the order we work: by milestone, and within one, whatever other issues depend on first. The top of the backlog is what's next. Issues with no milestone are at the bottom.
+
 | # | Milestone | Done when |
 |---|---|---|
 | 0 | **Spec and design** | SPEC.md, design tokens and screen mocks are approved. No product code before this |
@@ -15,7 +17,7 @@ Every milestone ends with a demo that runs from a clean checkout and passing tes
 
 ## Modules
 
-Palouse is taking in everything from Patch, Studio Palouse's systems catalog, as modules: one app, one sign-in, one database. Section 2 of [SPEC.md](../SPEC.md) describes the result, and the [checklist](port-checklist.md) tracks every part. Each phase is one pull request, except phase 3, which is two. What's in progress and what's next is on the project's board.
+Palouse has taken in everything from Patch, Studio Palouse's systems catalog, as modules: one app, one sign-in, one database. Section 2 of [SPEC.md](../SPEC.md) describes the result, and the [checklist](port-checklist.md) covers every part. Each phase was one pull request, except phase 3, which was two.
 
 | Phase | What | Done when |
 |---|---|---|
@@ -26,7 +28,7 @@ Palouse is taking in everything from Patch, Studio Palouse's systems catalog, as
 | 4 | **Use cases, artifacts and incidents** (done) | A member's submission waits for the owner, is declined, and is visible only to its author until it's sent again and approved |
 | 5 | **AI governance** (done) | A high-risk request goes through every stage on a phone and ends up in the list of AI tools with its conditions |
 | 6 | **MCP** (done) | Two assistants connect by signing in, answer who owns a system, and stop working the moment they're disconnected. Covers part of milestone 5 |
-| 7 | **Parity check** (in review) | Every line of the checklist is done or explained, and the real container has been walked through as an admin, a system owner and a member |
+| 7 | **Parity check** (done) | Every line of the checklist is done or explained, and the real container has been walked through as an admin, a system owner and a member |
 
 ## Milestone 1 fixtures
 
