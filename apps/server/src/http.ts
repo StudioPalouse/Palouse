@@ -56,6 +56,9 @@ const LARGER: [method: string, path: RegExp, bytes: number][] = [
   ["POST", /^\/api\/v1\/hooks\/github$/, 2 * 1024 * 1024],
 ];
 
+/** Counts its own bytes on their way to disk. The usual check could keep all of it in memory. */
+export const UPLOAD = /^\/api\/v1\/apps\/[^/]+\/source$/;
+
 /** A server with its security headers and health check, and nothing else yet. */
 export function baseServer<E extends Env>(db: Db, config: Pick<typeof Config, "baseUrl">) {
   const app = new Hono<E>();
@@ -91,9 +94,10 @@ export function baseServer<E extends Env>(db: Db, config: Pick<typeof Config, "b
   });
   const usual = bodyLimit({ maxSize: 256 * 1024 });
   const larger = LARGER.map(([method, path, maxSize]) => ({ method, path, limit: bodyLimit({ maxSize }) }));
-  app.use("/api/*", (c, next) =>
-    (larger.find((l) => l.method === c.req.method && l.path.test(c.req.path))?.limit ?? usual)(c, next),
-  );
+  app.use("/api/*", (c, next) => {
+    if (c.req.method === "POST" && UPLOAD.test(c.req.path)) return next();
+    return (larger.find((l) => l.method === c.req.method && l.path.test(c.req.path))?.limit ?? usual)(c, next);
+  });
   app.use("/api/*", async (c, next) => {
     await next();
     c.header("cache-control", "no-store");

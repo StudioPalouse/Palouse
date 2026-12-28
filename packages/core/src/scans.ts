@@ -41,6 +41,7 @@ const summaryOf = (row: ScanRow, requestedBy: string | null): ScanSummary => ({
   requestedBy,
   branch: row.branch,
   commit: row.commit,
+  uploadHash: row.uploadHash,
   error: row.error,
   notes: row.notes,
   counts: row.counts,
@@ -49,25 +50,89 @@ const summaryOf = (row: ScanRow, requestedBy: string | null): ScanSummary => ({
   finishedAt: row.finishedAt?.toISOString() ?? null,
 });
 
+/** Before an upload starts, so nobody sends 200 MB to hear that they can't. */
+export function mayUpload(ctx: Context, appId: string): Promise<void> {
+  return inTenant(ctx, async (tx) => {
+    const { source } = await scannable(tx, ctx, appId);
+    if (source) throw LINKED;
+    const [active] = await tx
+      .select({ id: scan.id })
+      .from(scan)
+      .where(
+        and(
+          eq(scan.organizationId, ctx.organizationId),
+          eq(scan.appId, appId),
+          inArray(scan.status, ["queued", "running"]),
+        ),
+      );
+    if (active) throw BUSY;
+  });
+}
+const LINKED = new AppError(409, "This app's code comes from its repo, so scan it from there");
+const BUSY = new AppError(409, "This app is being scanned. Wait until that's done, then upload again.");
+
+/** Puts a scan of an uploaded zip in the queue. */
+export function requestUploadScan(
+  ctx: Context,
+  appId: string,
+  /** The id is chosen before, so that the code can be found as soon as anyone can see the scan. */
+  { id, uploadHash }: { id: string; uploadHash: string },
+): Promise<ScanSummary> {
+  return inTenant(ctx, async (tx) => {
+    const found = await scannable(tx, ctx, appId);
+    if (found.source) throw LINKED;
+    const [row] = await tx
+      .insert(scan)
+      .values({
+        id,
+        organizationId: ctx.organizationId,
+        appId,
+        trigger: "manual",
+        requestedBy: ctx.user.id,
+        folder: "",
+        uploadHash,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!row) throw BUSY;
+    await tx
+      .update(app)
+      .set({ sourceKind: "upload" })
+      .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, appId)));
+    await audit(tx, ctx, {
+      action: "scan.uploaded",
+      entity: { type: "app", id: appId, name: found.app.name },
+      after: { uploadHash },
+    });
+    return summaryOf(row, ctx.user.name);
+  });
+}
+
+/** The app and its repo, if this person may scan it. */
+async function scannable(tx: Tx, ctx: Context, appId: string) {
+  const [found] = await tx
+    .select({ app, source: appSource })
+    .from(app)
+    .leftJoin(person, ownerJoin)
+    .leftJoin(appSource, and(eq(appSource.organizationId, app.organizationId), eq(appSource.appId, app.id)))
+    .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, appId)));
+  if (!found) throw notFound("App");
+  const [mine] = await tx
+    .select({ id: app.id })
+    .from(app)
+    .leftJoin(person, ownerJoin)
+    .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, appId), visibleTo(ctx)));
+  if (!mine) throw new AppError(403, "Only the app's owner, a reviewer or an admin can scan it");
+  if (found.app.retiredAt) throw new AppError(409, "This app is retired. Bring it back to scan it.");
+  return found;
+}
+
 /** Puts a scan in the queue. Pressing the button twice gives back the one that's already waiting. */
 export function requestScan(ctx: Context, appId: string): Promise<ScanSummary> {
   return inTenant(ctx, async (tx) => {
-    const [found] = await tx
-      .select({ app, source: appSource })
-      .from(app)
-      .leftJoin(person, ownerJoin)
-      .leftJoin(appSource, and(eq(appSource.organizationId, app.organizationId), eq(appSource.appId, app.id)))
-      .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, appId)));
-    if (!found) throw notFound("App");
-    const [mine] = await tx
-      .select({ id: app.id })
-      .from(app)
-      .leftJoin(person, ownerJoin)
-      .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, appId), visibleTo(ctx)));
-    if (!mine) throw new AppError(403, "Only the app's owner, a reviewer or an admin can scan it");
-    if (found.app.retiredAt) throw new AppError(409, "This app is retired. Bring it back to scan it.");
+    const found = await scannable(tx, ctx, appId);
     const { source } = found;
-    if (!source) throw new AppError(409, "Link the app's repo first, so there's code to scan");
+    if (!source) throw new AppError(409, "Link the app's repo or upload its code first, so there's something to scan");
     const [row] = await tx
       .insert(scan)
       .values({
@@ -108,13 +173,17 @@ export type ScanJob = {
   organizationId: string;
   appId: string;
   attempt: number;
-  repoId: string;
-  branch: string;
   folder: string;
-  /** Whether the repo was private when someone allowed to do that linked it. */
-  private: boolean;
-  /** The customer's connection to the account that owns the repo, if they have one. */
-  installationId: string | null;
+  /** Null when the code was uploaded. */
+  repo: {
+    repoId: string;
+    branch: string;
+    folder: string;
+    /** Whether the repo was private when someone allowed to do that linked it. */
+    private: boolean;
+    /** The customer's connection to the account that owns the repo, if they have one. */
+    installationId: string | null;
+  } | null;
   /** Whether an admin turned the AI review on. Read again for every scan, so turning it off works right away. */
   aiReview: boolean;
 };
@@ -160,7 +229,7 @@ export async function claimScan(db: Db): Promise<ScanJob | null> {
         .select({ aiReview: organization.aiReview })
         .from(organization)
         .where(eq(organization.id, organizationId));
-      const owner = row.fullName.split("/")[0] ?? "";
+      const owner = row.fullName?.split("/")[0] ?? "";
       const [connection] = await tx
         .select({ id: sourceConnection.installationId })
         .from(sourceConnection)
@@ -175,11 +244,17 @@ export async function claimScan(db: Db): Promise<ScanJob | null> {
         organizationId,
         appId: row.appId,
         attempt: row.attempts,
-        repoId: row.repoId,
-        branch: row.branch,
         folder: row.folder,
-        private: source?.private ?? false,
-        installationId: connection?.id ?? null,
+        repo:
+          row.repoId === null || row.branch === null
+            ? null
+            : {
+                repoId: row.repoId,
+                branch: row.branch,
+                folder: row.folder,
+                private: source?.private ?? false,
+                installationId: connection?.id ?? null,
+              },
         aiReview: org?.aiReview ?? false,
       };
     });
@@ -315,8 +390,8 @@ async function openCounts(tx: Tx, organizationId: string, appIds: string[]) {
 export function finishScan(
   db: Db,
   job: ScanJob,
-  /** The commit that was scanned, and how many files it has. */
-  code: { commit: string; files: number },
+  /** The commit that was scanned, and how many files GitHub says it has. An upload has neither. */
+  code: { commit: string | null; files: number },
   report: ScanReport,
 ): Promise<void> {
   const { commit } = code;
@@ -330,11 +405,11 @@ export function finishScan(
       .select()
       .from(appSource)
       .where(and(eq(appSource.organizationId, organizationId), eq(appSource.appId, appId)));
-    if (source?.repoId !== row.repoId || source.folder !== row.folder || source.branch !== row.branch) {
+    if (!sameCode(row, source ?? null)) {
       return fail(tx, row, "The app was linked to another repo or branch during the scan. Scan it again.");
     }
     // It was read just now, so whatever GitHub said about it before is over.
-    if (source.problem) {
+    if (source?.problem) {
       await tx
         .update(appSource)
         .set({ problem: null })
@@ -476,6 +551,12 @@ export function finishScan(
   });
 }
 
+/** Whether a scan was of what the app is linked to now. Without a repo, that's whatever was uploaded last. */
+const sameCode = (row: ScanRow, source: { repoId: string; folder: string; branch: string } | null) =>
+  row.repoId === (source?.repoId ?? null) &&
+  row.folder === (source?.folder ?? "") &&
+  row.branch === (source?.branch ?? null);
+
 /** The newest scan of each app, and its open findings. For the apps list. */
 export async function scansByApp(tx: Tx, organizationId: string, appIds: string[]) {
   const rows = appIds.length
@@ -490,8 +571,7 @@ export async function scansByApp(tx: Tx, organizationId: string, appIds: string[
   return (appId: string, source: { repoId: string; folder: string; branch: string } | null) => {
     const last = rows.find((r) => r.scan.appId === appId);
     // Results from a repo the app is no longer linked to say nothing about it now.
-    if (!last || last.scan.repoId !== source?.repoId || last.scan.folder !== source.folder) return null;
-    if (last.scan.branch !== source.branch) return null;
+    if (!last || !sameCode(last.scan, source)) return null;
     return { last: summaryOf(last.scan, last.name), open: counts.bySeverity(appId), reach: counts.byReach(appId) };
   };
 }
@@ -534,7 +614,7 @@ export function getScan(ctx: Context, id: string): Promise<Scan> {
     return {
       ...summaryOf(found.scan, found.name),
       app: { id: found.app.id, name: found.app.name },
-      repo: { fullName, url: `https://github.com/${fullName}`, folder },
+      repo: fullName === null ? null : { fullName, url: `https://github.com/${fullName}`, folder },
       files,
       review: found.scan.review,
       vulnerabilityDataAt: vulnerabilityDataAt?.toISOString() ?? null,

@@ -139,15 +139,17 @@ export const onCodeNeeded = (ask: typeof askForCode) => {
   askForCode = ask;
 };
 
+/** `json` can also be a file, which goes as it is. */
 export async function call<T>(method: string, path: string, json?: unknown): Promise<T> {
   const org = currentOrg.get();
+  const file = json instanceof File;
   const res = await fetch(`/api${path}`, {
     method,
     headers: {
-      ...(json === undefined ? {} : { "content-type": "application/json" }),
+      ...(json === undefined ? {} : { "content-type": file ? "application/octet-stream" : "application/json" }),
       ...(org && path.startsWith("/v1") ? { "palouse-organization": org } : {}),
     },
-    ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+    ...(json === undefined ? {} : { body: file ? json : JSON.stringify(json) }),
   }).catch(() => {
     throw new ApiError(0, "Can't reach Palouse. Check your connection and try again.");
   });
@@ -304,6 +306,7 @@ export const api = {
   decideRequest: (id: string, input: DecideRequestInput) =>
     call<AppRequestDetail>("POST", `/v1/requests/${id}/decision`, input),
   scan: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/scans`),
+  uploadCode: (id: string, zip: File) => call<ScanSummary>("POST", `/v1/apps/${id}/source`, zip),
   fixPrompt: (appId: string, findingId?: string) =>
     call<FixPrompt>("GET", `/v1/apps/${appId}/fix-prompt${findingId ? `?findingId=${findingId}` : ""}`),
   readNotifications: (ids?: string[]) => call("POST", "/v1/notifications/read", ids ? { ids } : {}),

@@ -41,7 +41,8 @@ COPY --from=build /app/apps/web/dist apps/web/dist
 # Only the admin portal serves this. See deploy/fly/admin.toml.
 COPY --from=build /app/apps/web/dist-admin apps/web/dist-admin
 # Shared with the scanner container when self-hosted.
-RUN mkdir -p /jobs/in /jobs/out && chown -R node:node /jobs
+# Uploaded code waits in the other one, which the scanner can't see.
+RUN mkdir -p /jobs/in /jobs/out /uploads && chown -R node:node /jobs /uploads
 USER node
 EXPOSE 8080
 # Node runs the TypeScript directly, so there's no compile step.

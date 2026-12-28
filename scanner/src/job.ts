@@ -197,13 +197,16 @@ const LOCKFILES: [manifest: string, locks: string[], label: string][] = [
 const some = (paths: string[]) =>
   paths.slice(0, 5).join(", ") + (paths.length > 5 ? ` and ${paths.length - 5} more` : "");
 /** Without a lockfile nobody can say which versions are installed, so say what wasn't checked. */
-async function notes(tooLarge: string[], partly: string[]) {
+async function notes(tooLarge: string[], partly: string[], settings: string[]) {
   const names = new Set((await readdir(src, { recursive: true })).map((f) => f.split("/").at(-1)));
   return [
     ...LOCKFILES.filter(([manifest, locks]) => names.has(manifest) && !locks.some((l) => names.has(l))).map(
       ([, , label]) => `There's no lockfile, so ${label} packages weren't checked for known vulnerabilities.`,
     ),
     ...(tooLarge.length ? [`These files are over 5MB, so they weren't scanned: ${some(tooLarge)}.`] : []),
+    ...(settings.length
+      ? [`These settings files were in the upload and weren't opened: ${some(settings)}. Leave them out next time.`]
+      : []),
     ...(partly.length ? [`These files couldn't be read completely, so check them yourself: ${some(partly)}.`] : []),
   ];
 }
@@ -261,7 +264,7 @@ try {
       version: 1,
       error: null,
       files: { ...files, skipped: [...files.skipped, ...partly] },
-      notes: await notes(files.skipped, partly),
+      notes: await notes(files.skipped, partly, files.left),
       vulnerabilityDataAt: dataAt,
       origins: await originsOf(src, reported),
       notLive,

@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { claimScan, failScan, finishScan, releaseScan, reviewedBefore, type ScanJob, setScanStep } from "@palouse/core";
 import type { Db } from "@palouse/db";
 import { type GitHub, GitHubError } from "@palouse/ingest";
@@ -6,6 +7,7 @@ import { readScan, type ScanReport } from "@palouse/sarif";
 import type { ScanStep } from "@palouse/schemas";
 import { logError } from "./log.ts";
 import { ScanError, type Scanner } from "./scanner.ts";
+import type { Uploads } from "./uploads.ts";
 
 /** Shorter than the lease in packages/core, so a scan is never run twice at once. */
 const MAX_TIME = 20 * 60_000;
@@ -16,10 +18,11 @@ export function createWorker(deps: {
   db: Db;
   github: GitHub;
   scanner: Scanner;
+  uploads: Uploads;
   /** Only when whoever runs Palouse has set it up. */
   reviewer?: { model: string; ask: Ask } | null;
 }) {
-  const { db, github, scanner, reviewer } = deps;
+  const { db, github, scanner, uploads, reviewer } = deps;
   let running: Promise<void> | null = null;
   const stopping = new AbortController();
 
@@ -31,7 +34,10 @@ export function createWorker(deps: {
     const time = Math.max(1_000, Math.min(MAX_REVIEW, before - 30_000 - start));
     const signal = AbortSignal.any([stopping.signal, AbortSignal.timeout(time)]);
     try {
-      const [known, checks] = await Promise.all([reviewedBefore(db, job), github.safeguards(job, job.installationId)]);
+      const [known, checks] = await Promise.all([
+        reviewedBefore(db, job),
+        job.repo ? github.safeguards(job.repo, job.repo.installationId) : [],
+      ]);
       return await review(reviewer.ask, reviewer.model, { report, known, checks, signal });
     } catch (error) {
       stopping.signal.throwIfAborted();
@@ -41,6 +47,21 @@ export function createWorker(deps: {
       const why = known ? error.message : signal.aborted ? "It ran out of time" : "It stopped with an error";
       return withoutReview(report, reviewer.model, Date.now() - start, why);
     }
+  }
+
+  /** Where the code comes from, and what's known about it before the scanner has seen it. */
+  async function codeOf({ id, repo }: ScanJob, signal: AbortSignal) {
+    if (repo) {
+      const { download, ...code } = await github.archive(repo, repo.installationId, signal);
+      return { download, code };
+    }
+    const uploaded = uploads.read(id);
+    if (!uploaded) throw new ScanError("Palouse restarted before it could scan this upload. Upload it again.");
+    // The scanner counts the files itself. There's no list from GitHub to compare that with.
+    return {
+      download: async () => Readable.toWeb(uploaded) as ReadableStream<Uint8Array>,
+      code: { commit: null, files: 0 },
+    };
   }
 
   async function run(job: ScanJob) {
@@ -54,7 +75,7 @@ export function createWorker(deps: {
       told = told.then(() => setScanStep(db, job, step)).catch((error) => logError("scan-step", error));
     };
     try {
-      const { download, ...code } = await github.archive(job, job.installationId, signal);
+      const { download, code } = await codeOf(job, signal);
       // The server may have been told to stop while GitHub was answering.
       signal.throwIfAborted();
       const archive = async () => {
@@ -79,9 +100,11 @@ export function createWorker(deps: {
       const message = known
         ? error.message
         : signal.aborted
-          ? "The scan took too long. Try again, or link a smaller folder."
+          ? "The scan took too long. Try again with less code, such as only the app's own folder."
           : "The scan stopped before it finished. Try again.";
       await failScan(db, job, message);
+    } finally {
+      await uploads.drop(job.id).catch((error) => logError("upload", error));
     }
   }
   async function drain() {

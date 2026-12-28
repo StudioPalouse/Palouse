@@ -1,7 +1,7 @@
 /** An error whose message is safe and useful to show to the person who made the request. */
 export class AppError extends Error {
-  readonly status: 400 | 403 | 404 | 409 | 429;
-  constructor(status: 400 | 403 | 404 | 409 | 429, message: string) {
+  readonly status: 400 | 403 | 404 | 409 | 413 | 429 | 503;
+  constructor(status: AppError["status"], message: string) {
     super(message);
     this.status = status;
   }

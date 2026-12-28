@@ -99,7 +99,7 @@ const covered = (r: ScanReview) => [
 ];
 
 export function writePrompt(
-  about: { app: string; repo: string; folder: string; branch: string; commit: string | null },
+  about: { app: string; repo: string | null; folder: string; branch: string | null; commit: string | null },
   rows: Row[],
   review: ScanReview | null = null,
 ): FixPrompt {
@@ -135,10 +135,12 @@ export function writePrompt(
   const more = code.length > MAX_CODE || packages.length > MAX_PACKAGES;
   const secrets = rows.some((r) => r.category === "secrets");
   const text = [
-    `Fix the security problems below in ${name(about.repo)}${about.folder ? `, in the folder ${name(about.folder)}` : ""}. Palouse found them in the app ${name(about.app)}${about.commit ? `, at commit ${line(about.commit, 12)}` : ""}.`,
+    `Fix the security problems below in ${about.repo ? name(about.repo) : "this project"}${about.folder ? `, in the folder ${name(about.folder)}` : ""}. Palouse found them in the app ${name(about.app)}${about.commit ? `, at commit ${line(about.commit, 12)}` : ""}.`,
     "",
     "How to work:",
-    `- Start a new branch from the latest ${name(about.branch)}. Finish with a pull request for a person to review. Don't merge or deploy.`,
+    about.branch
+      ? `- Start a new branch from the latest ${name(about.branch)}. Finish with a pull request for a person to review. Don't merge or deploy.`
+      : "- Check that you're in the right project first. Leave your changes for a person to review. Don't deploy.",
     "- Read the code around each problem before you change it. Make the smallest change that fixes it.",
     "- If you think a finding is wrong, leave the code as it is and explain why. Don't turn off or hide a check.",
     ...(packages.length
@@ -203,13 +205,12 @@ export function getFixPrompt(ctx: Context, appId: string, findingId?: string): P
       .orderBy(desc(scan.createdAt))
       .limit(1);
     const { source } = found;
-    if (!source) throw new AppError(409, "Link the app's repo first");
     return writePrompt(
       {
         app: found.app.name,
-        repo: source.fullName,
-        folder: source.folder,
-        branch: source.branch,
+        repo: source?.fullName ?? null,
+        folder: source?.folder ?? "",
+        branch: source?.branch ?? null,
         commit: rows[0]?.commit ?? null,
       },
       rows.map((r) => r.finding),

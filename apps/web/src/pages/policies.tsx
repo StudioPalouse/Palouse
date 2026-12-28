@@ -39,6 +39,11 @@ export function SecurityPolicy() {
         <li>
           When we find a password or key, we remove it before anything is saved. We store where it is, not what it is.
         </li>
+        <li>
+          If you upload code instead of linking a repo, we delete it as soon as it's scanned. We keep its SHA-256, a
+          kind of fingerprint, to tell later if code is the same. We don't open .env files in an upload, and note their
+          names.
+        </li>
         <li>Palouse can only read the GitHub repos you choose. It can't change them.</li>
         <li>
           GitHub tells us when Palouse is uninstalled, and when a repo you chose is renamed, moved, deleted, made

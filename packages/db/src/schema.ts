@@ -36,6 +36,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   bigint,
   boolean,
+  check,
   customType,
   date,
   foreignKey,
@@ -1194,12 +1195,14 @@ export const scan = pgTable(
     step: text("step", { enum: SCAN_STEPS }),
     trigger: text("trigger", { enum: ["manual"] }).notNull(),
     requestedBy: text("requested_by"),
-    /** Where the code came from. An app can be linked to another repository later. */
-    repoId: text("repo_id").notNull(),
-    fullName: text("full_name").notNull(),
-    branch: text("branch").notNull(),
+    /** The repo it came from, or null when someone uploaded it. An app can be linked to another repo later. */
+    repoId: text("repo_id"),
+    fullName: text("full_name"),
+    branch: text("branch"),
     folder: text("folder").notNull(),
     commit: text("commit"),
+    /** SHA-256 of the zip that was uploaded, so that a decision can be tied to exactly that code. */
+    uploadHash: text("upload_hash"),
     /** Why it failed, in words for the person looking. */
     error: text("error"),
     notes: jsonb("notes").$type<string[]>().notNull().default([]),
@@ -1222,6 +1225,10 @@ export const scan = pgTable(
     // One at a time for each app, however many people press Scan.
     uniqueIndex("scan_one_active").on(t.organizationId, t.appId).where(sql`status in ('queued', 'running')`),
     index("scan_queue").on(t.createdAt).where(sql`status in ('queued', 'running')`),
+    check(
+      "scan_code",
+      sql`(upload_hash is null) = (repo_id is not null and full_name is not null and branch is not null)`,
+    ),
     foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
       "cascade",
     ),

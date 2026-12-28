@@ -2,6 +2,7 @@ import { serve } from "@hono/node-server";
 import type { Env, Hono } from "hono";
 import type { config as Config } from "./config.ts";
 import { logError } from "./log.ts";
+import { UPLOAD_TIME } from "./uploads.ts";
 
 /** Starts a server, and stops it when asked or when nobody is using it. */
 export function run<E extends Env>(
@@ -24,6 +25,9 @@ export function run<E extends Env>(
     return app.fetch(req, ...rest);
   };
   const server = serve({ fetch, port: config.port }, () => console.log(`Palouse is running at ${config.baseUrl}`));
+
+  // Node gives a request 5 minutes to arrive, and a large upload over a slow connection needs longer.
+  if ("requestTimeout" in server) server.requestTimeout = UPLOAD_TIME;
 
   if (opts.cleanUp) {
     // Once at startup too, because a hosted server that stops when idle may never run for a whole day.

@@ -43,9 +43,10 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    volumes: ["scanjobs:/jobs"]
+    volumes: ["scanjobs:/jobs", "uploads:/uploads"]
     environment:
       PALOUSE_JOBS_DIR: /jobs
+      PALOUSE_UPLOADS_DIR: /uploads
       DATABASE_URL: *database
       PALOUSE_BASE_URL: *url
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Run scripts/setup.sh first}
@@ -103,4 +104,6 @@ services:
 volumes:
   scanjobs:
   scandata:
+  # Uploaded code, until its scan starts. The scanner can't see it.
+  uploads:
   pgdata:

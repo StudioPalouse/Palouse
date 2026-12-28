@@ -40,6 +40,7 @@ const WRITE = [
   "POST /apps",
   "PATCH /apps/:id",
   "POST /apps/:id/scans",
+  "POST /apps/:id/source",
   "POST /repo-inspections",
   "POST /systems",
   "POST /systems/:id/updates",

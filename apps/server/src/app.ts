@@ -108,6 +108,7 @@ import { invitationEmail, invitationUrl, organizationDeletedEmail, sendMail, two
 import { answerAgent } from "./mcp.ts";
 import { signUpRoutes } from "./sign-up.ts";
 import { mayUse } from "./token-routes.ts";
+import type { Uploads } from "./uploads.ts";
 
 type User = core.Context["user"];
 type SignedIn = { user: User; sessionId: string; twoStep: boolean };
@@ -129,6 +130,8 @@ export function createServer(deps: {
   /** Reads public websites, for the icons of systems. Missing when that's turned off. */
   readPublic?: SafeGet;
   /** Called when a scan is waiting. Missing when no scanner is set up. */
+  /** Holds uploaded code until it's scanned. */
+  uploads?: Uploads;
   onScan?: () => void;
   /** Called when there may be a job that shouldn't wait for the next minute, such as an email. */
   onJob?: () => void;
@@ -465,27 +468,47 @@ export function createServer(deps: {
     c.json(await core.decideRequest(c.get("ctx"), idParam(c), await body(c, decideRequestInput))),
   );
 
+  /** Scans cost the host money. */
+  const limitScans = async (ctx: core.Context, id: string) => {
+    await core.limit(db, `scan:${id}`, {
+      max: 10,
+      minutes: 60,
+      message: "This app was scanned 10 times in the last hour. Wait a while, then try again.",
+    });
+    await core.limit(db, `scans:${ctx.organizationId}`, {
+      max: 200,
+      minutes: 24 * 60,
+      message: "Your organization has run 200 scans today. Try again tomorrow.",
+    });
+  };
   api.get("/apps/:id/scans", async (c) => c.json(await core.listScans(c.get("ctx"), idParam(c))));
   api.post("/apps/:id/scans", async (c) => {
     const ctx = c.get("ctx");
     const id = idParam(c);
     if (!deps.onScan) throw new core.AppError(409, "Scanning isn't set up on this Palouse yet");
     const { canEdit } = await core.getApp(ctx, id);
-    // Only counts people who may scan, so nobody else can use up the limit. Scans cost the host money.
+    // Only counts people who may scan, so nobody else can use up the limit.
     if (canEdit) {
-      await core.limit(db, `scan:${id}`, {
-        max: 10,
-        minutes: 60,
-        message: "This app was scanned 10 times in the last hour. Wait a while, then try again.",
-      });
-      await core.limit(db, `scans:${ctx.organizationId}`, {
-        max: 200,
-        minutes: 24 * 60,
-        message: "Your organization has run 200 scans today. Try again tomorrow.",
-      });
+      await limitScans(ctx, id);
     }
     const scan = await core.requestScan(ctx, id);
     deps.onScan();
+    return c.json(scan, 202);
+  });
+  api.post("/apps/:id/source", async (c) => {
+    const ctx = c.get("ctx");
+    const id = idParam(c);
+    const { onScan, uploads } = deps;
+    if (!onScan || !uploads) throw new core.AppError(409, "Scanning isn't set up on this Palouse yet");
+    await core.mayUpload(ctx, id);
+    await limitScans(ctx, id);
+    const length = Number(c.req.header("content-length"));
+    const scan = await uploads.receive(
+      c.req.raw.body,
+      Number.isSafeInteger(length) && length > 0 ? length : null,
+      (upload) => core.requestUploadScan(ctx, id, upload),
+    );
+    onScan();
     return c.json(scan, 202);
   });
   api.get("/apps/:id/fix-prompt", async (c) => {

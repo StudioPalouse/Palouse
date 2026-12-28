@@ -1,10 +1,11 @@
 import { createReadStream } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, open, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createGunzip } from "node:zlib";
+import { unzip } from "./unzip.ts";
 
 /**
- * Unpacks a .tar.gz from someone else. Only ordinary files come out: links,
+ * Unpacks a .tar.gz from GitHub, or hands a .zip that someone uploaded to unzip.ts. Only ordinary files come out: links,
  * devices and anything that points outside the target are left behind.
  */
 export type Limits = { files: number; fileBytes: number; totalBytes: number };
@@ -16,6 +17,8 @@ export type Extracted = {
   seen: number;
   /** Files that were too large to scan. */
   skipped: string[];
+  /** Settings files in an upload, which nobody opened. */
+  left: string[];
 };
 export const LIMITS: Limits = { files: 50_000, fileBytes: 5_000_000, totalBytes: 500_000_000 };
 
@@ -60,8 +63,19 @@ export function safePath(name: string, folder: string): string | null {
   return SCANNER_SETTINGS.test(path) ? null : path;
 }
 
+async function isZip(archive: string) {
+  const file = await open(archive, "r");
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(2), 0, 2, 0);
+    return bytesRead === 2 && buffer.toString("latin1") === "PK";
+  } finally {
+    await file.close();
+  }
+}
+
 export async function extract(archive: string, target: string, folder = "", limits = LIMITS): Promise<Extracted> {
-  const result: Extracted = { files: 0, bytes: 0, links: 0, seen: 0, skipped: [] };
+  if (await isZip(archive)) return unzip(archive, target, limits);
+  const result: Extracted = { files: 0, bytes: 0, links: 0, seen: 0, skipped: [], left: [] };
   const source = createReadStream(archive).pipe(createGunzip());
   const chunks = source[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
   let buffer: Buffer = Buffer.alloc(0);
