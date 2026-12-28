@@ -1,5 +1,5 @@
 import { totp } from "../../server/test/totp.ts";
-import { check, expect, test } from "./check.ts";
+import { allowCopying, check, expect, test } from "./check.ts";
 import { emailedLink } from "./mail.ts";
 
 test("sign up a company, let a colleague in, and delete it", async ({ browser }, info) => {
@@ -59,7 +59,7 @@ test("sign up a company, let a colleague in, and delete it", async ({ browser },
   await page.getByRole("button", { name: "Delete Use our colors" }).click();
   await page.getByRole("button", { name: "Delete Use our colors for everyone" }).click();
   await expect(page.getByRole("heading", { name: "Use our colors" })).toBeHidden();
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await allowCopying(context);
   await page.getByRole("button", { name: "Copy for a coding agent" }).click();
   await expect(page.getByText(/^Copied 2 policies/)).toBeVisible();
   await check(page);

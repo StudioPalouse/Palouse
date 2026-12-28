@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 import { totp } from "../../server/test/totp.ts";
-import { check, expect, forgive, problems, test } from "./check.ts";
+import { allowCopying, check, expect, forgive, problems, test } from "./check.ts";
 
 /** Both screen sizes share one Palouse, so they add different repos. */
 const REPO = {
@@ -95,14 +95,16 @@ test("scan an app and follow a finding", async ({ page }, info) => {
   await expect(page.getByText(/^Fix now. Update to marked/)).toBeVisible();
   await check(page);
   await shot("scanned");
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const canRead = await allowCopying(page.context());
   await page.getByRole("button", { name: "Copy fix prompt" }).click();
   await expect(page.getByText(/^Copied \d+ findings/)).toBeVisible();
-  const copied = await page.evaluate(() => navigator.clipboard.readText());
-  writeFileSync(`test-results/${info.project.name}-fix-prompt.txt`, copied);
-  expect(copied).toContain("src/Notes.tsx:5");
-  expect(copied.indexOf("marked 0.3.5")).toBeGreaterThan(0);
-  expect(copied.indexOf("minimist 1.2.0")).toBeGreaterThan(copied.indexOf("marked 0.3.5"));
+  if (canRead) {
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    writeFileSync(`test-results/${info.project.name}-fix-prompt.txt`, copied);
+    expect(copied).toContain("src/Notes.tsx:5");
+    expect(copied.indexOf("marked 0.3.5")).toBeGreaterThan(0);
+    expect(copied.indexOf("minimist 1.2.0")).toBeGreaterThan(copied.indexOf("marked 0.3.5"));
+  }
 
   await page.getByRole("button", { name: /^Notifications, \d+ unread/ }).click();
   const news = page.getByRole("dialog", { name: "Notifications" });

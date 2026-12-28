@@ -28,9 +28,31 @@
     line-height: 24px;
     font-weight: 600;
   }
-  :focus-visible {
+  /* When a date field's calendar button has the focus, the browser doesn't count that as the field having it. */
+  :focus-visible,
+  input[type="date"]:focus-within {
     outline: 2px solid var(--link);
     outline-offset: 2px;
+  }
+  /* The words next to a box can be tapped too, so together they have to be tall enough for a finger. */
+  @media (pointer: coarse) {
+    label:has(input[type="checkbox"], input[type="radio"]) {
+      min-height: 44px;
+    }
+  }
+  /* For everything, so nobody has to remember it when they add something that moves. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after,
+    ::backdrop {
+      /* biome-ignore lint/complexity/noImportantStyles: has to win over every component. */
+      transition-duration: 0s !important;
+      /* biome-ignore lint/complexity/noImportantStyles: has to win over every component. */
+      animation: none !important;
+      /* biome-ignore lint/complexity/noImportantStyles: has to win over every component. */
+      scroll-behavior: auto !important;
+    }
   }
 }
 
@@ -126,6 +148,19 @@
   .input::placeholder {
     color: var(--muted);
     opacity: 1;
+  }
+  /* Safari draws its own dropdown about 23px high, whatever height it's given. So this draws the arrow instead. */
+  select.input {
+    appearance: none;
+    padding-right: 34px;
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+      linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+    background-position:
+      right 18px center,
+      right 13px center;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
   }
   @media (width < 64rem), (pointer: coarse) {
     .btn,
