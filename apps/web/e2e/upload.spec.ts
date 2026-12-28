@@ -1,6 +1,9 @@
+import { execFile } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { writeZip } from "../../cli/src/zip.ts";
 import { check, expect, test } from "./check.ts";
 
@@ -36,4 +39,35 @@ test("upload code that isn't on GitHub, and scan it", async ({ page }, info) => 
   await expect(page.getByText("Uploaded as a zip")).toBeVisible();
   await check(page);
   await shot("uploaded-scan");
+});
+
+test("send a folder from the command line", async ({ page, baseURL }, info) => {
+  const name = `Pushed app ${info.project.name}`;
+  const folder = await mkdtemp(join(tmpdir(), "palouse-e2e-"));
+  await writeFile(join(folder, "index.ts"), "export const hello = 1;\n");
+  await writeFile(join(folder, ".env"), "SECRET=stays-here\n");
+  await page.goto("/apps/new/by-hand");
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByLabel("Risk tier").selectOption("team");
+  await page.getByRole("button", { name: "Add app" }).click();
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  const app = page.url();
+
+  await page.goto("/account");
+  const section = page.getByRole("region", { name: "API tokens" });
+  await section.getByLabel("What is it for?").fill(name);
+  await section.getByLabel("What can it do?").selectOption("Read and write");
+  await section.getByRole("button", { name: "Make token" }).click();
+  const token = await section.getByLabel(`Token for ${name}`).inputValue();
+
+  const cli = fileURLToPath(new URL("../../cli/src/cli.ts", import.meta.url));
+  const { stdout } = await promisify(execFile)(process.execPath, [cli, "push", folder, "--app", name, "--yes"], {
+    env: { ...process.env, PALOUSE_TOKEN: token, PALOUSE_URL: baseURL },
+  });
+  expect(stdout).toContain("1 file, 1 KB");
+  expect(stdout).toContain("because they hold settings: .env");
+  expect(stdout).toMatch(/open findings:[\s\S]*src\/Notes\.tsx:5/);
+  await page.goto(app);
+  await expect(page.getByText("Uploaded code")).toBeVisible();
+  await check(page);
 });
