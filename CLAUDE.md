@@ -4,7 +4,7 @@ Control plane for the apps a company builds with AI builders and low-code tools,
 
 ## Status
 
-Milestone 1, and the modules described in SPEC.md section 2, one phase at a time. Keep [docs/port-checklist.md](docs/port-checklist.md) current in each of those pull requests. The spec and designs are approved. No code in `/ee` until its license is approved.
+Milestone 2. Milestone 1 and the modules described in SPEC.md section 2 are done. Keep [docs/port-checklist.md](docs/port-checklist.md) current when a change affects something on it. The spec and designs are approved. No code in `/ee` until its license is approved.
 
 ## Rules that must not break
 
