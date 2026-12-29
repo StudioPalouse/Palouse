@@ -93,10 +93,15 @@ export function isBroken(file: Code): boolean {
 }
 
 const SOURCE = /\.([cm]?[jt]sx?|py)$/;
+/** Database rules, which are read as they are. */
+const TEXTS =
+  /(^|\/)supabase\/((migrations|schemas)\/.*\.sql|schema\.sql|config\.toml)$|(^|\/)firebase\.json$|\.rules$|rules[^/]*\.json$/;
 const SKIP =
   /(^|\/)(node_modules|bower_components|vendor|dist|build|out|coverage|\.next|\.nuxt|\.output|\.vercel|\.venv|venv|site-packages|__pycache__|\.git)\/|(^|\/)\.[^/]+\/|(^|\/)(public|static|assets)\/.*\.[cm]?js$|\.min\.[cm]?js$|\.d\.[cm]?ts$/;
 /** Nobody writes a file this long by hand. */
 const MAX_FILE = 1_000_000;
+/** A dump of a database can be longer. */
+const MAX_TEXT = 5_000_000;
 const MAX_TOTAL = 60_000_000;
 
 /** The app's own code, and enough about its folders to follow imports the way they're usually set up. */
@@ -105,6 +110,7 @@ export class Project {
   /** Files that weren't read, or not completely. */
   readonly unread = new Set<string>();
   readonly packages = new Map<string, string>();
+  readonly texts = new Map<string, string>();
 
   add(path: string, text: string) {
     if (path.endsWith("package.json")) {
@@ -112,6 +118,10 @@ export class Project {
         const { name } = JSON.parse(text) as { name?: unknown };
         if (typeof name === "string") this.packages.set(name, path.slice(0, -"package.json".length));
       } catch {}
+      return;
+    }
+    if (TEXTS.test(path)) {
+      this.texts.set(path, text);
       return;
     }
     try {
@@ -127,13 +137,15 @@ export class Project {
     const paths = (await readdir(root, { recursive: true, withFileTypes: true }))
       .filter((f) => f.isFile())
       .map((f) => join(f.parentPath, f.name).slice(root.length + 1))
-      .filter((p) => (SOURCE.test(p) || /(^|\/)package\.json$/.test(p)) && !SKIP.test(p) && !isTestPath(p))
+      .filter(
+        (p) => (SOURCE.test(p) || TEXTS.test(p) || /(^|\/)package\.json$/.test(p)) && !SKIP.test(p) && !isTestPath(p),
+      )
       .sort();
     let total = 0;
     for (const path of paths) {
       const file = join(root, path);
       const info = await lstat(file).catch(() => null);
-      if (!info?.isFile() || info.size > MAX_FILE || total + info.size > MAX_TOTAL) {
+      if (!info?.isFile() || info.size > (TEXTS.test(path) ? MAX_TEXT : MAX_FILE) || total + info.size > MAX_TOTAL) {
         project.unread.add(path);
         continue;
       }

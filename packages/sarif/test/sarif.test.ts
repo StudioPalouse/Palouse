@@ -47,14 +47,18 @@ describe("how sure our own checks are", () => {
   const hit = { ruleId: "palouse-unauthenticated-route", level: "note" };
   const withLow = () => {
     const sarif = run([hit]);
-    for (const result of sarif.runs[0]?.results ?? []) Object.assign(result, { properties: { confidence: "low" } });
+    for (const result of sarif.runs[0]?.results ?? [])
+      Object.assign(result, { properties: { confidence: "low", severity: "critical" } });
     return sarif;
   };
   it("comes with each finding, and only our own checks may say it", () => {
     expect(readScan(scan({ palouse: withLow() })).findings).toMatchObject([
-      { severity: "low", confidence: "low", tools: ["palouse"] },
+      { severity: "critical", confidence: "low", tools: ["palouse"] },
     ]);
-    expect(readScan(scan({ opengrep: withLow() })).findings[0]?.confidence).not.toBe("low");
+    expect(readScan(scan({ opengrep: withLow() })).findings[0]).toMatchObject({
+      severity: "low",
+      confidence: "medium",
+    });
   });
 });
 

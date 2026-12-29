@@ -102,7 +102,10 @@ const result = z.object({
   level: z.string().optional(),
   message: text,
   properties: z
-    .object({ confidence: z.enum(["high", "medium", "low"]).optional().catch(undefined) })
+    .object({
+      confidence: z.enum(["high", "medium", "low"]).optional().catch(undefined),
+      severity: z.enum(SEVERITIES).optional().catch(undefined),
+    })
     .optional()
     .catch(undefined),
   locations: z
@@ -241,7 +244,9 @@ function fromCode(tool: string, r: Result, about: Rule | undefined): Draft {
       : about?.properties.category === "code" || (tool === "opengrep" && about?.properties.category !== "config")
         ? "code"
         : "config",
-    severity: secret ? "high" : score ? byScore(score) : byLevel(r.level ?? about?.defaultConfiguration?.level),
+    severity:
+      (tool === "palouse" && r.properties?.severity) ||
+      (secret ? "high" : score ? byScore(score) : byLevel(r.level ?? about?.defaultConfiguration?.level)),
     confidence: secret
       ? ruleId.startsWith("generic")
         ? "medium"
