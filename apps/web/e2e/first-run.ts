@@ -9,14 +9,20 @@ test("the first admin joins from the link that setup prints", async ({ page }) =
   if (!link) throw new Error("Set PALOUSE_INVITE_URL to the link printed by the migrate step");
   await page.goto(link);
   await expect(page).toHaveURL(/\/invite$/);
+  await expect(page.getByRole("heading", { name: "Set up your organization" })).toBeVisible();
+  // Guessed from admin@example.com, because nobody named it in the settings.
+  await expect(page.getByLabel("Organization name")).toHaveValue("Example");
+  await page.getByLabel("Organization name").fill("Ridgeline Freight");
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
+  await page.screenshot({ path: "test-results/shots/name-organization.png", fullPage: true });
   await page.getByLabel("Your name").fill("Dana Whitlock");
   await page.getByLabel("Password", { exact: true }).fill("a long test password");
   await page.getByLabel("Confirm password").fill("a long test passwrod");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page.getByText("The passwords don't match")).toBeVisible();
   await expect(page).toHaveURL(/\/invite$/);
   await page.getByLabel("Confirm password").fill("a long test password");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("button", { name: "Create organization" }).click();
   // Admins can't get any further without two-step sign-in.
   await expect(page.getByRole("heading", { name: "Set up two-step sign-in" })).toBeVisible();
   await page.goto("/members");

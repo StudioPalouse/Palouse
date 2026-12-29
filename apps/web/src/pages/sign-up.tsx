@@ -4,7 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, currentOrg, queries, queryClient } from "../api.ts";
 import { Door } from "../layout.tsx";
-import { ChoosePassword, SIGN_UP_KEY, takeToken, values } from "./door.tsx";
+import { ChoosePassword, guessName, OrganizationName, SIGN_UP_KEY, takeToken, values } from "./door.tsx";
 
 /** From the link, or an earlier one. Kept for this tab, so it survives going to sign in and back. */
 function keptToken() {
@@ -74,14 +74,6 @@ function AskEmail() {
     </Door>
   );
 }
-
-/** "ridgeline-freight.com" is probably "Ridgeline Freight". They can change it. */
-const guessName = (email: string) =>
-  (email.split("@")[1] ?? "")
-    .split(".")[0]
-    ?.split("-")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
 
 function FromEmail({ token, startOver }: { token: string; startOver: () => void }) {
   const navigate = useNavigate();
@@ -180,14 +172,7 @@ function FromEmail({ token, startOver }: { token: string; startOver: () => void 
     <Door title="Set up your organization">
       <p>You're the first from your company, so you'll be its admin. You sign in as {email}.</p>
       <form className="flex flex-col gap-4" onSubmit={(e: FormEvent<HTMLFormElement>) => create.mutate(values(e))}>
-        <TextField
-          label="Organization name"
-          name="organizationName"
-          defaultValue={guessName(email)}
-          autoComplete="organization"
-          maxLength={120}
-          required
-        />
+        <OrganizationName suggested={guessName(email)} />
         {!signedInAs && (
           <>
             <TextField label="Your name" name="name" autoComplete="name" maxLength={120} required />

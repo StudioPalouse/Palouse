@@ -17,7 +17,7 @@ docker compose up
 
 `setup.sh` makes random passwords and saves them in `.env`. Keep a copy of that file somewhere safe.
 
-Find the invitation link in the output, open it, and create your account. Palouse runs at http://localhost:3100, on your machine only. It downloads its list of known vulnerabilities in the first few minutes, so give it that long before your first scan.
+Find the invitation link in the output, open it, name your organization and create your account. Palouse runs at http://localhost:3100, on your machine only. It downloads its list of known vulnerabilities in the first few minutes, so give it that long before your first scan.
 
 Before other people can reach it, set these in `.env`, then run `docker compose up -d`:
 

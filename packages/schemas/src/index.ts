@@ -668,7 +668,11 @@ export const PASSWORD_MIN = 12;
 export const acceptInvitationInput = invitationTokenInput.extend({
   name: name.optional(),
   password: z.string().min(PASSWORD_MIN, `Use at least ${PASSWORD_MIN} characters`).max(128).optional(),
+  /** Only the first admin can send this. */
+  organizationName: name.optional(),
 });
+/** What a self-hosted organization is called until its first admin names it. */
+export const UNNAMED_ORGANIZATION = "My company";
 
 export const signUpInput = z.strictObject({ email });
 export const signUpTokenInput = z.strictObject({ token: z.string().min(20).max(1_000) });

@@ -32,12 +32,45 @@ describe("invite only", () => {
       role: "reviewer",
       organizationName: "Ridgeline",
       hasAccount: false,
+      firstAdmin: false,
     });
     const both = await Promise.all([accept(token), accept(token)]);
     expect(both.filter((r) => r.status === 200)).toHaveLength(1);
     expect((await accept(token)).status).toBe(404);
     const me = await client((await signIn(email)).cookie)("GET", "/me");
     expect(me.body.organizations).toMatchObject([{ name: "Ridgeline", role: "reviewer" }]);
+  });
+
+  it("lets only the first admin name the organization", async () => {
+    const fresh = await newOrganization("My company");
+    await ownerDb.update(schema.organization).set({ onboardedAt: null }).where(eq(schema.organization.id, fresh.id));
+    const named = { name: "Dana", password: PASSWORD, organizationName: `Cedar ${fresh.id.slice(0, 8)}` };
+
+    const memberEmail = uniqueEmail();
+    const memberToken = await invite(fresh.id, memberEmail, "member");
+    expect((await accept(memberToken, named)).status).toBe(403);
+    expect(await ownerDb.select().from(schema.user).where(eq(schema.user.email, memberEmail))).toEqual([]);
+
+    const email = uniqueEmail();
+    const token = await invite(fresh.id, email, "admin");
+    expect((await anyone("POST", "/invitations/preview", { token })).body).toMatchObject({ firstAdmin: true });
+    expect((await accept(token, { ...named, organizationName: " " })).status).toBe(400);
+    expect((await accept(token, named)).status).toBe(200);
+    const me = await client((await signIn(email)).cookie)("GET", "/me");
+    expect(me.body.organizations).toMatchObject([
+      { name: named.organizationName, slug: `cedar-${fresh.id.slice(0, 8)}`, role: "admin" },
+    ]);
+    const events = await ownerDb.select().from(schema.auditEvent).where(eq(schema.auditEvent.organizationId, fresh.id));
+    expect(events.map((e) => e.action).sort()).toEqual(["member.joined", "organization.renamed"]);
+
+    // Someone an admin invites is never the first, and nor is anyone once it's set up.
+    const second = await invite(fresh.id, uniqueEmail(), "admin");
+    await ownerDb
+      .update(schema.invitation)
+      .set({ invitedBy: "someone" })
+      .where(eq(schema.invitation.organizationId, fresh.id));
+    expect((await accept(second, named)).status).toBe(403);
+    expect((await accept(await invite(org.id, uniqueEmail(), "admin"), named)).status).toBe(403);
   });
 
   it("refuses links that are wrong, expired or revoked", async () => {
