@@ -99,6 +99,24 @@ function reader(source: Source) {
       const lines = (files.get(path) ?? []).slice(from - 1, line + 2).map((l) => l.slice(0, 300));
       return lines.length ? { startLine: from, text: cleanLines(lines.join("\n"), 4_000) } : null;
     },
+    /** The last line of the function that starts here, going by how far lines are indented. */
+    endOf({ path, line }: { path: string; line: number }) {
+      const lines = files.get(path) ?? [];
+      const depth = (l: string) => l.length - l.trimStart().length;
+      // Past the decorators, to the function they belong to.
+      let at = line - 1;
+      while (at < lines.length && /^\s*@/.test(lines[line - 1] ?? "") && !/^\s*(async\s+)?def\b/.test(lines[at] ?? ""))
+        at++;
+      const start = depth(lines[at] ?? "");
+      let end = at + 1;
+      for (let i = at + 1; i < lines.length; i++) {
+        const l = lines[i] ?? "";
+        if (!l.trim()) continue;
+        if (depth(l) < start || (depth(l) === start && !/^\s*[)\]}]/.test(l))) break;
+        end = i + 1;
+      }
+      return end;
+    },
     /** Whether the quoted code is really there, near that line, and isn't just a comment. Gives back the line. */
     proves(proof: { path: string; line: number; code: string } | null) {
       const lines = files.get(proof?.path ?? "");
@@ -168,9 +186,25 @@ export async function review(
     return parsed.data;
   }
 
+  /** Our own rule for routes that check nobody, and the numbers the model uses for the same thing. */
+  const unchecked = report.findings
+    .filter((f) => f.ruleId === "palouse-unauthenticated-route" && f.line !== null)
+    .map((f) => ({
+      fingerprint: f.fingerprint,
+      // Where the rule saw something like a check, 862 can mean a different problem: signed in, but not allowed.
+      cwe: f.confidence === "low" ? /^CWE-(287|306)$/ : /^CWE-(284|287|306|862)$/,
+      path: f.path,
+      from: f.line ?? 1,
+      to: at.endOf({ path: f.path, line: f.line ?? 1 }),
+    }));
+  const sameRoute = (cwe: string, p: { path: string; line: number | null }) =>
+    unchecked.find((u) => u.cwe.test(cwe) && u.path === p.path && u.from <= (p.line ?? 0) && (p.line ?? 0) <= u.to);
+  // What an earlier review reported and the rule finds now stays as the rule's finding. The other one closes.
+  const earlier = known.filter((f) => !sameRoute(f.ruleId, f));
+
   const old: ToCheck[] = [
     ...report.findings.filter((f) => !f.package).map((f, i) => ({ ...f, id: `s${i + 1}`, earlier: false })),
-    ...known.map((f, i) => ({ ...f, id: `e${i + 1}`, earlier: true })),
+    ...earlier.map((f, i) => ({ ...f, id: `e${i + 1}`, earlier: true })),
   ];
   const sent = [...old.filter((f) => f.earlier), ...old.filter((f) => !f.earlier)].slice(0, MAX_CLAIMS);
   const packages = packagesIn(report, source);
@@ -204,12 +238,17 @@ export async function review(
   const about = new Map<string, Problem>();
   const fresh = new Map<string, ToCheck>();
   for (const p of placed) {
-    const existing = p.existing === null ? null : byId.get(p.existing);
+    const cwe = `CWE-${Math.min(9_999, Math.max(0, p.cwe))}`;
+    // The model is told to give the id of what's already reported. In case it doesn't, the same route shows once.
+    const same = sameRoute(cwe, p)?.fingerprint;
+    const existing =
+      (p.existing === null ? null : byId.get(p.existing)) ?? (same && sent.find((f) => f.fingerprint === same));
     if (existing) {
       about.set(existing.id, p);
       continue;
     }
-    const cwe = `CWE-${Math.min(9_999, Math.max(0, p.cwe))}`;
+    // Reported by the rule, but left out of the question because there were too many.
+    if (same) continue;
     const fingerprint = hash("review", cwe, p.path, at.code(p).replace(/\s+/g, " ").trim());
     if (fresh.size >= MAX_NEW || known.some((k) => k.fingerprint === fingerprint)) continue;
     fresh.set(fingerprint, {
@@ -333,7 +372,7 @@ export async function review(
   });
   // Whatever didn't fit in the question stays as it was.
   const asked = new Set(claims.map((c) => c.fingerprint));
-  const rest = [...report.findings.filter((f) => !f.package), ...known].filter((f) => !asked.has(f.fingerprint));
+  const rest = [...report.findings.filter((f) => !f.package), ...earlier].filter((f) => !asked.has(f.fingerprint));
 
   const partly = source.files.filter((f) => f.cut).length;
   const notCovered = [

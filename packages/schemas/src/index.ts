@@ -820,6 +820,7 @@ export const TOOL_LABEL: Record<string, string> = {
   opengrep: "Opengrep",
   trivy: "Trivy",
   "osv-scanner": "OSV-Scanner",
+  palouse: "Palouse checks",
   review: "AI review",
 };
 export type ScanStatus = "queued" | "running" | "done" | "failed";

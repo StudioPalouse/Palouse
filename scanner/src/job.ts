@@ -2,6 +2,8 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CHECK_NAMES } from "./checks/main.ts";
 import {
   addExcerpts,
   compact,
@@ -22,7 +24,7 @@ import { isDevList, isTestPath } from "./uses.ts";
  * With "review", the result also holds the code for the AI review, without its secrets.
  * It reads files and never runs, installs or builds them.
  */
-type Tool = { name: string; version: string[]; run: string[]; ok: number[]; data?: string };
+type Tool = { name: string; command?: string; version: string[]; run: string[]; ok: number[]; data?: string };
 export type ToolResult = {
   name: string;
   version: string;
@@ -40,6 +42,7 @@ const RULES = process.env.RULES_DIR ?? "/rules";
 const src = join(WORK, "src");
 const raw = join(WORK, "raw");
 const empty = join(WORK, "empty");
+const CHECKS = fileURLToPath(new URL("./checks/main.ts", import.meta.url));
 const TOOL_TIMEOUT = 4 * 60_000;
 const MAX_SARIF = 25_000_000;
 
@@ -119,6 +122,14 @@ const TOOLS: Tool[] = [
     ok: [0, 1, 128],
     data: "osv-scalibr/npm/all.zip",
   },
+  {
+    // Our own checks, for what takes more than one file to see.
+    name: "palouse",
+    command: process.execPath,
+    version: [CHECKS, "--version"],
+    run: ["--max-old-space-size=700", CHECKS, src, `${raw}/palouse.sarif`, `${raw}/palouse.json`],
+    ok: [0],
+  },
 ];
 
 const env = {
@@ -148,7 +159,8 @@ function exec(command: string, args: string[], timeout: number) {
 
 async function runTool(tool: Tool): Promise<ToolResult> {
   const start = performance.now();
-  const version = (await exec(tool.name, tool.version, 60_000)).output.match(/\d+\.\d+\.\d+/)?.[0] ?? "unknown";
+  const version =
+    (await exec(tool.command ?? tool.name, tool.version, 60_000)).output.match(/\d+\.\d+\.\d+/)?.[0] ?? "unknown";
   const done = (error: string | null, sarif: Sarif | null): ToolResult => ({
     name: tool.name,
     version,
@@ -160,7 +172,7 @@ async function runTool(tool: Tool): Promise<ToolResult> {
   });
   if (tool.data && !existsSync(join(DATA, tool.data)))
     return done("The vulnerability data hasn't been downloaded", null);
-  const { code, timedOut } = await exec(tool.name, tool.run, TOOL_TIMEOUT);
+  const { code, timedOut } = await exec(tool.command ?? tool.name, tool.run, TOOL_TIMEOUT);
   if (timedOut) return done("It ran out of time", null);
   if (!tool.ok.includes(code)) {
     // Not what it printed, which can hold code and secrets.
@@ -190,6 +202,9 @@ async function halfRead(): Promise<string[]> {
   return errors.flatMap(({ path }) => (path?.startsWith(`${src}/`) ? [path.slice(src.length + 1)] : []));
 }
 
+/** Files that our own checks couldn't read all of. */
+const notChecked = async () => JSON.parse(await readFile(join(raw, "palouse.json"), "utf8")) as string[];
+
 const LOCKFILES: [manifest: string, locks: string[], label: string][] = [
   ["package.json", ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock"], "npm"],
   ["pyproject.toml", ["poetry.lock", "uv.lock", "pdm.lock", "pylock.toml", "requirements.txt"], "Python"],
@@ -218,14 +233,14 @@ try {
   const files = await extract(archive, src, folder);
   // Two at a time, so the slowest pair decides how long a scan takes without needing a large machine.
   const [quick, slow] = await Promise.all([
-    (async () => [await runTool(TOOLS[0] as Tool), await runTool(TOOLS[2] as Tool)])(),
+    (async () => [await runTool(TOOLS[0] as Tool), await runTool(TOOLS[2] as Tool), await runTool(TOOLS[4] as Tool)])(),
     (async () => [await runTool(TOOLS[1] as Tool), await runTool(TOOLS[3] as Tool)])(),
   ]);
   const tools = [...quick, ...slow];
   const leaks = tools.find((t) => t.name === "gitleaks")?.sarif;
   if (leaks) dropPublicKeys(leaks);
   const secrets = secretsIn(leaks);
-  const names: RuleNames = new Map();
+  const names: RuleNames = new Map(CHECK_NAMES);
   for (const file of await readdir(RULES)) {
     if (/\.ya?ml$/.test(file))
       for (const [id, n] of readNames(await readFile(join(RULES, file), "utf8"))) names.set(id, n);
@@ -253,8 +268,12 @@ try {
     ),
   );
   const notLive = [...new Set(paths)].filter((p) => isTestPath(p) || isDevList(p));
-  const opengrep = tools.find((t) => t.name === "opengrep");
-  const partly = opengrep?.ok ? [...new Set(await halfRead())].sort() : [];
+  const finished = (name: string) => tools.some((t) => t.name === name && t.ok);
+  const partly = [
+    ...new Set([...(finished("opengrep") ? await halfRead() : []), ...(finished("palouse") ? await notChecked() : [])]),
+  ]
+    .filter((p) => !files.skipped.includes(p))
+    .sort();
   const dataAt = await readFile(join(DATA, "updated.json"), "utf8").then(
     (s) => JSON.parse(s).at as string,
     () => null,
@@ -273,7 +292,7 @@ try {
     secrets,
   );
   // Gitleaks says which values are secret, so without it the code stays here.
-  if (review === "review" && tools.find((t) => t.name === "gitleaks")?.ok) {
+  if (review === "review" && finished("gitleaks")) {
     Object.assign(result, { source: await readSource(src, secrets, reported) });
   }
 } catch (error) {

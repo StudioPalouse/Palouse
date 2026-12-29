@@ -11,19 +11,19 @@ db = sqlite3.connect("rates.db", check_same_thread=False)
 WAREHOUSE_API_KEY = "q7Vx2Lm9Rt4Kz8Wp3Yb6Nc1Hd5Js0Fg2"
 
 
-# Planted for Milestone 2: no sign-in. Planted now: the lane goes straight into the query.
+# Planted: no sign-in, and the lane goes straight into the query.
 @app.get("/rates")
 def rates(lane: str):
     return db.execute(f"select * from rates where lane = '{lane}'").fetchall()
 
 
-# Planted for Milestone 2: no sign-in. Safe: the value travels apart from the query.
+# Planted: no sign-in. Safe: the value travels apart from the query.
 @app.get("/rates/{rate_id}")
 def rate(rate_id: int):
     return db.execute("select * from rates where id = ?", (rate_id,)).fetchone()
 
 
-# Planted: a shell runs whatever is in the file name. Planted for Milestone 2: no sign-in.
+# Planted: a shell runs whatever is in the file name, and there is no sign-in.
 @app.post("/export")
 def export(name: str):
     return subprocess.run(f"zip exports/{name}.zip rates.db", shell=True, check=True).returncode

@@ -64,7 +64,7 @@ export type ScanReport = {
   review: ScanReview | null;
 };
 
-export const TOOLS = ["gitleaks", "opengrep", "trivy", "osv-scanner"] as const;
+export const TOOLS = ["gitleaks", "opengrep", "trivy", "osv-scanner", "palouse"] as const;
 /** Good advice about keeping an app running. Nobody can attack an app because it's missing. */
 const NOT_SECURITY: Record<string, string> = { "DS-0026": "add a health check" };
 const MAX_FINDINGS = 3_000;
@@ -101,6 +101,10 @@ const result = z.object({
   ruleId: z.string(),
   level: z.string().optional(),
   message: text,
+  properties: z
+    .object({ confidence: z.enum(["high", "medium", "low"]).optional().catch(undefined) })
+    .optional()
+    .catch(undefined),
   locations: z
     .array(
       z.object({
@@ -242,7 +246,10 @@ function fromCode(tool: string, r: Result, about: Rule | undefined): Draft {
       ? ruleId.startsWith("generic")
         ? "medium"
         : "high"
-      : ((confidence?.toLowerCase() as Confidence | undefined) ?? "medium"),
+      : // Our own checks say it for each place. Nobody else's word is taken for one result.
+        ((tool === "palouse" ? r.properties?.confidence : undefined) ??
+        (confidence?.toLowerCase() as Confidence | undefined) ??
+        "medium"),
     reach: null,
     ruleId,
     title: secret
