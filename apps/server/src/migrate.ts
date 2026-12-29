@@ -1,4 +1,5 @@
 import { migrate } from "@palouse/db/migrate";
+import { UNNAMED_ORGANIZATION } from "@palouse/schemas";
 import { bootstrap } from "./bootstrap.ts";
 import { invitationEmail, invitationUrl, mailConfig, sendMail } from "./mail.ts";
 
@@ -13,7 +14,7 @@ console.log("Database is up to date");
 
 if (env.PALOUSE_ADMIN_EMAIL) {
   const first = await bootstrap(MIGRATION_DATABASE_URL, {
-    organization: env.PALOUSE_ORG_NAME || "My company",
+    organization: env.PALOUSE_ORG_NAME || UNNAMED_ORGANIZATION,
     adminEmail: env.PALOUSE_ADMIN_EMAIL,
   });
   if (first) {

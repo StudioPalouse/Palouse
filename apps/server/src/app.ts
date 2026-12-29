@@ -279,9 +279,13 @@ export function createServer(deps: {
       const invitation = await core.previewInvitation(db, input.token);
       if (invitation.hasAccount) throw fail(401, `Sign in as ${invitation.email} to accept`);
       if (!input.name || !input.password) throw fail(400, "Enter your name and a password");
+      // Checked before the account is made, so a refusal leaves nothing behind.
+      if (input.organizationName && !invitation.firstAdmin) {
+        throw fail(403, "Only the first admin can name the organization here");
+      }
       user = await createAccount(auth, { email: invitation.email, name: input.name, password: input.password });
     }
-    return c.json(await core.acceptInvitation(db, input.token, user));
+    return c.json(await core.acceptInvitation(db, input.token, user, input.organizationName));
   });
 
   api.use(async (c, next) => {

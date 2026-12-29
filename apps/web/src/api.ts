@@ -280,12 +280,12 @@ export const api = {
   changePassword: (currentPassword: string, newPassword: string) =>
     call("POST", "/auth/change-password", { currentPassword, newPassword }),
   previewInvitation: (token: string) =>
-    call<{ email: string; role: Role; organizationName: string; hasAccount: boolean }>(
+    call<{ email: string; role: Role; organizationName: string; hasAccount: boolean; firstAdmin: boolean }>(
       "POST",
       "/v1/invitations/preview",
       { token },
     ),
-  acceptInvitation: (input: { token: string; name?: string; password?: string }) =>
+  acceptInvitation: (input: { token: string; organizationName?: string; name?: string; password?: string }) =>
     call<{ organizationId: string }>("POST", "/v1/invitations/accept", input),
   signUp: (email: string) => call("POST", "/v1/sign-up", { email }),
   previewSignUp: (token: string) => call<SignUpPreview>("POST", "/v1/sign-up/preview", { token }),

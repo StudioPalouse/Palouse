@@ -1,4 +1,4 @@
-import { PASSWORD_MIN } from "@palouse/schemas";
+import { PASSWORD_MIN, UNNAMED_ORGANIZATION } from "@palouse/schemas";
 import { Alert, TextField } from "@palouse/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -161,6 +161,25 @@ export function ResetPassword() {
   );
 }
 
+export /** "ridgeline-freight.com" is probably "Ridgeline Freight". They can change it. */
+const guessName = (email: string) =>
+  (email.split("@")[1] ?? "")
+    .split(".")[0]
+    ?.split("-")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+
+export const OrganizationName = ({ suggested }: { suggested: string | undefined }) => (
+  <TextField
+    label="Organization name"
+    name="organizationName"
+    defaultValue={suggested}
+    autoComplete="organization"
+    maxLength={120}
+    required
+  />
+);
+
 export function AcceptInvitation() {
   const navigate = useNavigate();
   // Kept for this tab, so it survives going to sign in and back.
@@ -200,13 +219,17 @@ export function AcceptInvitation() {
     );
   }
   if (!preview.data || me.isPending) return <Door title="Invitation">Loading</Door>;
-  const { email, role, organizationName, hasAccount } = preview.data;
+  const { email, role, organizationName, hasAccount, firstAdmin } = preview.data;
   const signedInAs = me.data?.user.email;
   return (
-    <Door title={`Join ${organizationName}`}>
-      <p>
-        You're invited as {email}. Your role is {ROLE_LABEL[role].toLowerCase()}.
-      </p>
+    <Door title={firstAdmin ? "Set up your organization" : `Join ${organizationName}`}>
+      {firstAdmin ? (
+        <p>You're the first one here, so you'll be its admin. You sign in as {email}.</p>
+      ) : (
+        <p>
+          You're invited as {email}. Your role is {ROLE_LABEL[role].toLowerCase()}.
+        </p>
+      )}
       {signedInAs === email ? (
         <button type="button" className="btn btn-primary" disabled={accept.isPending} onClick={() => accept.mutate({})}>
           Join {organizationName}
@@ -232,10 +255,15 @@ export function AcceptInvitation() {
         </Link>
       ) : (
         <form className="flex flex-col gap-4" onSubmit={(e) => accept.mutate(values(e))}>
+          {firstAdmin && (
+            <OrganizationName
+              suggested={organizationName === UNNAMED_ORGANIZATION ? guessName(email) : organizationName}
+            />
+          )}
           <TextField label="Your name" name="name" autoComplete="name" maxLength={120} required />
           <ChoosePassword />
           <button type="submit" className="btn btn-primary" disabled={accept.isPending}>
-            Create account
+            {firstAdmin ? "Create organization" : "Create account"}
           </button>
         </form>
       )}

@@ -62,29 +62,35 @@ async function changeModules(tx: Tx, ctx: Context, org: { id: string; name: stri
 }
 type ModuleChanges = NonNullable<UpdateOrganizationInput["modules"]>;
 
+/** The address follows the name, but a change such as capital letters doesn't move it. */
+export async function rename(
+  tx: Tx,
+  who: Pick<Context, "organizationId" | "user">,
+  org: { id: string; name: string },
+  name: string,
+) {
+  if (name === org.name) return;
+  await tx.update(organization).set({ name }).where(eq(organization.id, who.organizationId));
+  if (slugify(name) !== slugify(org.name)) {
+    await claimAddress(tx, { id: org.id, name }, (step, slug) =>
+      step.update(organization).set({ slug }).where(eq(organization.id, who.organizationId)),
+    );
+  }
+  await audit(tx, who, {
+    action: "organization.renamed",
+    entity: { type: "organization", id: org.id, name },
+    before: { name: org.name },
+    after: { name },
+  });
+}
+
 export function updateOrganization(ctx: Context, input: UpdateOrganizationInput) {
   requireRole(ctx, "admin");
   return inTenant(ctx, async (tx) => {
     const org = await lock(tx, ctx);
     const { name = org.name, requireTwoStep = org.requireTwoStep, aiReview = org.aiReview } = input;
-    await tx
-      .update(organization)
-      .set({ name, requireTwoStep, aiReview })
-      .where(eq(organization.id, ctx.organizationId));
-    // The address follows the name, but a change such as capital letters doesn't move it.
-    if (slugify(name) !== slugify(org.name)) {
-      await claimAddress(tx, { id: org.id, name }, (step, slug) =>
-        step.update(organization).set({ slug }).where(eq(organization.id, ctx.organizationId)),
-      );
-    }
-    if (name !== org.name) {
-      await audit(tx, ctx, {
-        action: "organization.renamed",
-        entity: { type: "organization", id: org.id, name },
-        before: { name: org.name },
-        after: { name },
-      });
-    }
+    await tx.update(organization).set({ requireTwoStep, aiReview }).where(eq(organization.id, ctx.organizationId));
+    await rename(tx, ctx, org, name);
     if (requireTwoStep !== org.requireTwoStep) {
       await audit(tx, ctx, {
         action: "organization.two_step_changed",

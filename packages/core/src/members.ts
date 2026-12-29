@@ -6,6 +6,7 @@ import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { notify } from "./notifications.ts";
+import { rename } from "./organizations.ts";
 import { endTwoStepSkip } from "./security.ts";
 
 const {
@@ -272,20 +273,23 @@ async function openInvitation(tx: Tx, token: string) {
   await setScope(tx, { organizationId: row.organizationId });
   const [org] = await tx.select().from(organization).where(eq(organization.id, row.organizationId));
   if (!org || org.deletedAt) throw new AppError(404, INVALID);
-  return { row, org };
+  // Only setup makes an invitation that nobody sent, for the person who then names the organization.
+  const firstAdmin = !row.invitedBy && row.role === "admin" && !org.onboardedAt;
+  return { row, org, firstAdmin };
 }
 
 export function previewInvitation(db: Db, token: string) {
   return db.transaction(async (tx) => {
-    const { row, org } = await openInvitation(tx, token);
+    const { row, org, firstAdmin } = await openInvitation(tx, token);
     const [existing] = await tx.select({ id: user.id }).from(user).where(eq(user.email, row.email));
-    return { email: row.email, role: row.role, organizationName: org.name, hasAccount: !!existing };
+    return { email: row.email, role: row.role, organizationName: org.name, hasAccount: !!existing, firstAdmin };
   });
 }
 
-export function acceptInvitation(db: Db, token: string, who: Context["user"]) {
+export function acceptInvitation(db: Db, token: string, who: Context["user"], organizationName?: string) {
   return db.transaction(async (tx) => {
-    const { row, org } = await openInvitation(tx, token);
+    const { row, org, firstAdmin } = await openInvitation(tx, token);
+    if (organizationName && !firstAdmin) throw new AppError(403, "Only the first admin can name the organization here");
     if (row.email !== who.email.toLowerCase()) {
       throw new AppError(403, `This invitation is for ${row.email}. Sign in with that address to accept it.`);
     }
@@ -319,6 +323,7 @@ export function acceptInvitation(db: Db, token: string, who: Context["user"]) {
       { organizationId: org.id, user: who },
       { action: "member.joined", entity: { type: "user", id: who.id }, after: { role: row.role } },
     );
+    if (organizationName) await rename(tx, { organizationId: org.id, user: who }, org, organizationName);
     await notify(tx, org.id, [row.invitedBy], { type: "member_joined", detail: who.name });
     return { organizationId: org.id };
   });
