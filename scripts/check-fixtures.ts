@@ -19,7 +19,7 @@ for (const app of apps) {
     }
   }
   try {
-    deepStrictEqual([scan.error, ...scan.runs.map((r) => r.error)], [null, null, null, null, null]);
+    deepStrictEqual([scan.error, ...scan.runs.map((r) => r.error)], [null, null, null, null, null, null]);
     deepStrictEqual(
       scan.findings
         .filter((f) => !f.package)

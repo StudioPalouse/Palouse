@@ -822,6 +822,27 @@
           }
         ]
       }
+    },
+    {
+      "name": "palouse",
+      "version": "1.0.0",
+      "ok": true,
+      "ms": 300,
+      "error": null,
+      "truncated": false,
+      "sarif": {
+        "version": "2.1.0",
+        "runs": [
+          {
+            "tool": {
+              "driver": {
+                "rules": []
+              }
+            },
+            "results": []
+          }
+        ]
+      }
     }
   ]
 }

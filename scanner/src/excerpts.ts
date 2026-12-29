@@ -16,6 +16,8 @@ export type SarifResult = {
   level?: string;
   message?: { text?: string };
   locations?: { physicalLocation?: Physical }[];
+  /** Only from our own checks, where one rule can be sure in one place and not in another. */
+  properties?: { confidence?: string };
 };
 export type Sarif = {
   version: string;
@@ -170,6 +172,7 @@ export function compact(sarif: Sarif, names: RuleNames): { sarif: Sarif; truncat
         ruleId: r.ruleId ?? "",
         ...(r.level ? { level: r.level } : {}),
         message: { text: cut(r.message?.text, 2_000) ?? "" },
+        ...(r.properties?.confidence ? { properties: { confidence: r.properties.confidence } } : {}),
         locations: at ? [{ physicalLocation: at }] : [],
       };
     });

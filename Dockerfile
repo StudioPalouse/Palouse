@@ -15,6 +15,7 @@ COPY packages/safe-fetch/package.json packages/safe-fetch/
 COPY packages/sarif/package.json packages/sarif/
 COPY packages/schemas/package.json packages/schemas/
 COPY packages/ui/package.json packages/ui/
+COPY scanner/package.json scanner/
 
 FROM base AS build
 RUN pnpm install --frozen-lockfile

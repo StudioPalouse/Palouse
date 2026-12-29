@@ -43,6 +43,21 @@ const scan = (by: Record<string, unknown> = {}, tools: Record<string, object> = 
 const trivy = (id: string, name: string, version: string, fixed = "") =>
   `Package: ${name}\nInstalled Version: ${version}\nVulnerability ${id}\nSeverity: HIGH\nFixed Version: ${fixed}\nLink: x`;
 
+describe("how sure our own checks are", () => {
+  const hit = { ruleId: "palouse-unauthenticated-route", level: "note" };
+  const withLow = () => {
+    const sarif = run([hit]);
+    for (const result of sarif.runs[0]?.results ?? []) Object.assign(result, { properties: { confidence: "low" } });
+    return sarif;
+  };
+  it("comes with each finding, and only our own checks may say it", () => {
+    expect(readScan(scan({ palouse: withLow() })).findings).toMatchObject([
+      { severity: "low", confidence: "low", tools: ["palouse"] },
+    ]);
+    expect(readScan(scan({ opengrep: withLow() })).findings[0]?.confidence).not.toBe("low");
+  });
+});
+
 describe("following a finding from scan to scan", () => {
   const at = (line: number, code = "db.query(a + b)") =>
     readScan(scan({ opengrep: run([{ ruleId: "rules.palouse-sql", line, code }]) })).findings[0]?.fingerprint;
@@ -180,7 +195,7 @@ describe("output that can't be trusted", () => {
     }
     expect(readScan({ version: 1, error: "Bad archive", tools: [] }).error).toBe("Bad archive");
     const partial = readScan({ ...scan(), tools: scan().tools.slice(1) });
-    expect(partial.runs.map((r) => r.ok)).toEqual([false, true, true, true]);
+    expect(partial.runs.map((r) => r.ok)).toEqual([false, true, true, true, true]);
     const odd = readScan(scan({ trivy: { runs: [{ results: [{ nope: 1 }] }] }, opengrep: "hello" }));
     expect(odd.runs.filter((r) => !r.ok).map((r) => r.tool)).toEqual(["opengrep", "trivy"]);
   });

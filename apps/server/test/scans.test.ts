@@ -156,7 +156,7 @@ describe("scanning an app", () => {
       error: null,
       counts: { high: 2, opened: 2, resolved: 0 },
     });
-    expect(done.runs).toHaveLength(4);
+    expect(done.runs).toHaveLength(5);
     expect(await app(id)).toMatchObject({ status: "needs_review", openFindings: { critical: 0, high: 2 } });
     gives();
     await scan(id);
@@ -401,7 +401,7 @@ describe("the AI review", () => {
     says([problem], [{ id: "n1", ...verdict }]);
     const done = await scanned(id);
     expect(done).toMatchObject({ status: "done", counts: { high: 1 }, review: { profile, filesRead: 1 } });
-    expect(done.runs).toHaveLength(5);
+    expect(done.runs).toHaveLength(6);
     const names = done.review.checks.map((c: { name: string }) => c.name);
     expect(names).toEqual(["Branch protection", "Secret scanning", "Git history"]);
     const [found] = await listed(id);

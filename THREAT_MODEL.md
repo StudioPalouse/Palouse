@@ -93,7 +93,7 @@ The [worker](apps/server/src/worker.ts) streams the archive. Bound input and exp
 | [Self-hosted](docker-compose.yml) | Networkless, unprivileged scanner with resource limits, read-only root and no Docker socket. Use a fresh job ID, validate the shared result file and clean up on failure too. |
 | [Hosted](apps/server/src/scan-fly.ts) | One disposable machine per scan, authenticated handoff, verified egress policy and [process isolation](docs/scanner-isolation.md). Refuse work if either layer fails. Destroy machines and sweep abandoned jobs. |
 
-Keep networked vulnerability database refresh separate from customer source. Treat scanner releases, rules, dependencies and CI actions as trusted code changes. Review their sources, pins, permissions and access to credentials.
+Keep networked vulnerability database refresh separate from customer source. Treat scanner releases, rules, dependencies and CI actions as trusted code changes. That includes the parser our [own checks](scanner/src/checks) use on customer code. They read it as text in a process of their own, with a limit on time and memory. Review their sources, pins, permissions and access to credentials.
 
 ### Scanner to worker, storage and optional AI
 

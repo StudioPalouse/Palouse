@@ -152,7 +152,7 @@ With every module off, navigation stays as it is today, and Apps is the home pag
 
 ## 3. Architecture
 
-TypeScript end to end, with Postgres as the only stateful service. The one exception is the scanners, which are existing third-party binaries.
+TypeScript end to end, with Postgres as the only stateful service. The one exception is four of the scanners, which are existing third-party binaries.
 
 | Layer | Choice | Why |
 |---|---|---|
@@ -162,7 +162,7 @@ TypeScript end to end, with Postgres as the only stateful service. The one excep
 | Jobs | Our own tables in Postgres | No Redis, and the queue follows the same row-level security as everything else. pg-boss makes and owns its tables, which doesn't fit that |
 | Auth | Better Auth: email and password, API tokens, OAuth for MCP clients | Sign-in only. Organizations and roles are ours, so they follow the same rules as other data. SSO/SCIM added in `/ee` |
 | Web | React, Vite, TanStack Router and Query, Tailwind | Typed routes, and a build with no server of its own |
-| Scanners | Opengrep, Gitleaks, Trivy, OSV-Scanner | Orchestrated, never reimplemented |
+| Scanners | Opengrep, Gitleaks, Trivy, OSV-Scanner, and our own checks | The first four are orchestrated, never reimplemented. Our own checks find what they can't, such as a route with no sign-in check, which takes several files to see |
 | AI review | Claude, through Anthropic's API | Optional and off by default. Reasons about what the app does, which fixed rules can't |
 
 ### Layout

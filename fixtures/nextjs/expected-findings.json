@@ -1,7 +1,9 @@
 {
   "findings": [
     "high config palouse-certificate-checks-off app/api/orders/route.ts:4",
-    "high code palouse-sql-from-strings app/api/orders/route.ts:10"
+    "high code palouse-sql-from-strings app/api/orders/route.ts:10",
+    "high code palouse-unauthenticated-route app/api/orders/route.ts:7",
+    "high code palouse-unauthenticated-route app/api/orders/route.ts:15"
   ],
   "packages": {
     "lodash@4.17.15 package-lock.json": [
@@ -13,8 +15,6 @@
     ]
   },
   "later": [
-    "Route with no sign-in check: GET app/api/orders/route.ts",
-    "Route with no sign-in check: POST app/api/orders/route.ts",
     "Any site can read the answer: app/api/orders/route.ts",
     "No security headers"
   ]
