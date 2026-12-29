@@ -61,12 +61,11 @@ curl -H "Authorization: Bearer $PALOUSE_TOKEN" http://localhost:3100/api/v1/apps
 
 ### Code that isn't on GitHub
 
-Some app builders only let you download the code. Add the app by hand, then upload the zip on its page. To send a folder from your computer or a script, use the command line tool, which needs Node 24 and git:
+Some app builders only let you download the code. Add the app by hand, then upload the zip on its page. To send a folder from your computer or a script, use the [command line tool](https://www.npmjs.com/package/palouse), which needs Node 22.13 or later and git:
 
 ```bash
-pnpm install && pnpm --filter ./apps/cli build
-node apps/cli/dist/cli.js login --url http://localhost:3100
-node apps/cli/dist/cli.js push --app "Invoice matcher" ~/Downloads/invoice-matcher
+npx palouse login --url http://localhost:3100
+npx palouse push --app "Invoice matcher" ~/Downloads/invoice-matcher
 ```
 
 It follows `.gitignore`, never sends `.env` files, and shows what it will send before it does. Then it waits for the scan and lists what's open. In a script, set `PALOUSE_TOKEN` and `PALOUSE_URL`, and add `--yes`. The token has to be one that can read and write.

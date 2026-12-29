@@ -7,7 +7,7 @@ The project's board is in the order we work: by milestone, and within one, whate
 | # | Milestone | Done when |
 |---|---|---|
 | 0 | **Spec and design** | SPEC.md, design tokens and screen mocks are approved. No product code before this |
-| 1 | **Registry, Git ingest, scanner pipeline** | `docker compose up`, point at a repo to register an app with its details filled in, and see normalized findings. All three fixture apps produce exactly their expected findings, and the scanner escape tests pass |
+| 1 | **Registry, Git ingest, scanner pipeline** (done) | `docker compose up`, point at a repo to register an app with its details filled in, and see normalized findings. All three fixture apps produce exactly their expected findings, and the scanner escape tests pass |
 | 2 | **AI-app rules and URL checks** | The rule pack catches every planted flaw in the fixtures and stays quiet on the fixed copy of each. A URL-only app can be registered and checked. SSRF tests pass |
 | 3 | **Policy, approvals, collaboration** | A pull request that adds a leaked key gets a failing check. A reviewer comments on and approves a business-critical release from a phone. The audit chain verifies |
 | 4 | **Design systems and building standards** | Set up a design system from tokens, npm or Storybook, publish a standard, see violations of both in a fixture, and export working agent instruction files |
