@@ -13,7 +13,7 @@ const limits = (readable: string[]) => [
   ...readable.map((path) => `--allow-fs-read=${path}`),
   // Older versions of Node don't limit the network, and don't know this.
   ...(process.allowedNodeEnvironmentFlags.has("--allow-net") ? ["--allow-net"] : []),
-  // The hosted server has 256MB for everything.
+  // The hosted server has 512MB for everything.
   "--max-old-space-size=64",
 ];
 const OURS = ["keys", "safe-fetch", "url-check"].map((name) => `${packages}${name}/*`);
