@@ -175,11 +175,13 @@ test("send in an artifact, decline it, send it again, and record an incident", a
     expect((await saved).ok()).toBe(true);
   };
   await page.goto("/organization");
+  await page.locator("#modules summary").click();
   await page.getByLabel(/^Artifacts/).uncheck();
   await saveModules();
   await page.goto("/artifacts");
   await expect(page.getByRole("heading", { name: "We can't find that" })).toBeVisible();
   await page.goto("/organization");
+  await page.locator("#modules summary").click();
   await page.getByLabel(/^Artifacts/).check();
   await saveModules();
   await page.goto("/artifacts");

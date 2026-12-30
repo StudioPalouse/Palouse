@@ -112,3 +112,17 @@ test("sign up a company, let a colleague in, and delete it", async ({ browser },
   await shot("no-organization");
   await context.close();
 });
+
+test("nothing on the page breaks our own security policy, and robots.txt is a real file", async ({ page }) => {
+  await page.addInitScript(() => {
+    const refused: string[] = [];
+    Object.assign(window, { refused });
+    document.addEventListener("securitypolicyviolation", (e) => refused.push(`${e.violatedDirective} ${e.blockedURI}`));
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { refused: string[] }).refused)).toEqual([]);
+  const robots = await page.request.get("/robots.txt");
+  expect(robots.headers()["content-type"]).toContain("text/plain");
+  expect(await robots.text()).toContain("User-agent: *");
+});

@@ -141,7 +141,7 @@ The menu has the same areas whatever is on. An item shows when its module is on,
 
 - **Search** opens from the page header, beside notifications, on every size. It covers apps, findings, requests, systems, services, vendors, people, teams, use cases, artifacts and incidents, and only what the person may open.
 - **Requests** lists requests for apps and for AI tools together, with a filter for each kind and for what's waiting on you. Members see their own requests for apps and everyone's requests for AI tools. Without AI governance it has only requests for apps.
-- **Settings** has Modules, AI council, and Import and export. **User settings** has Connected agents, and is called Account in the phone bar.
+- **Settings** has Modules, which starts closed and says what is on, AI council, and Import and export. **User settings** has Connected agents, and is called Account in the phone bar.
 - **Home** shows systems with an open problem, open incidents, what renews in the next 90 days or is overdue with the vendor's contact beside it, what waits for your review, what has no owner, counts for each part, and, for admins, the getting-started checklist. Recent activity shows only to people who may read the activity log.
 
 **Addresses.** New pages live at `/requests`, `/services`, `/vendors`, `/use-cases`, `/artifacts`, `/incidents`, `/ai-tools`, `/people`, `/teams`, `/search`, `/import`, `/council` and `/more`, after the organization's name. Those words can't be an organization's address, so one that already uses one gets a new address when this ships, such as `teams-2`.

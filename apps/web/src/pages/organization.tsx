@@ -60,6 +60,8 @@ export function Policies() {
 export function Organization() {
   const { org, organizations, aiReviewAvailable } = useMe();
   const isAdmin = org.role === "admin";
+  // Kept here, because saving starts the section below over.
+  const [modulesOpen, setModulesOpen] = useState(false);
   return (
     <>
       <PageHeader title={org.name} sub={`Organization settings. You're ${isAdmin ? "an" : "a"} ${org.role} here.`}>
@@ -77,7 +79,12 @@ export function Organization() {
         <>
           <Rename key={org.id} name={org.name} slug={org.slug} />
           <TwoStepSetting key={`${org.id}${org.requireTwoStep}`} required={org.requireTwoStep} />
-          <ModuleSetting key={`modules${org.id}${org.modules}`} on={org.modules} />
+          <ModuleSetting
+            key={`modules${org.id}${org.modules}`}
+            on={org.modules}
+            open={modulesOpen}
+            onOpen={setModulesOpen}
+          />
           {(aiReviewAvailable || org.aiReview) && (
             <AiReviewSetting key={`ai${org.id}${org.aiReview}`} on={org.aiReview} />
           )}
@@ -258,7 +265,15 @@ export function ModuleList({ on, onChange }: { on: Module[]; onChange: (on: Modu
   );
 }
 
-function ModuleSetting({ on }: { on: Module[] }) {
+/** Which ones are on, for when the list is closed. */
+function modulesInWords(on: Module[]) {
+  const ready = Object.entries(READY_MODULES) as [Module, { label: string }][];
+  const chosen = ready.filter(([key]) => on.includes(key)).map(([, { label }]) => label);
+  if (!chosen.length) return "None are on";
+  return chosen.length === ready.length ? "All of them are on" : `On: ${chosen.join(", ")}`;
+}
+
+function ModuleSetting({ on, open, onOpen }: { on: Module[]; open: boolean; onOpen: (open: boolean) => void }) {
   const [value, setValue] = useState(on);
   const changed = (Object.keys(READY_MODULES) as Module[]).filter((m) => value.includes(m) !== on.includes(m));
   const save = useMutation({
@@ -268,22 +283,28 @@ function ModuleSetting({ on }: { on: Module[] }) {
     onSuccess: () => queryClient.invalidateQueries(),
   });
   return (
-    <form
-      id="modules"
-      className="card flex max-w-[560px] flex-col gap-4 p-5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.mutate();
-      }}
-    >
-      <h2>Modules</h2>
-      <p>Turn on the parts of Palouse you want to use. Turning one off hides it, and keeps what's in it.</p>
-      <ModuleList on={value} onChange={setValue} />
-      {save.error && <Alert>{save.error.message}</Alert>}
-      <button type="submit" className="btn self-start" disabled={save.isPending || !changed.length}>
-        Save modules
-      </button>
-    </form>
+    <details id="modules" className="card max-w-[560px]" open={open} onToggle={(e) => onOpen(e.currentTarget.open)}>
+      <summary className="finding-row px-5 py-4">
+        <div className="min-w-0 flex-1">
+          <h2>Modules</h2>
+          <p className="small muted">{modulesInWords(on)}</p>
+        </div>
+      </summary>
+      <form
+        className="flex flex-col gap-4 border-t border-(--line) p-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <p>Turn on the parts of Palouse you want to use. Turning one off hides it, and keeps what's in it.</p>
+        <ModuleList on={value} onChange={setValue} />
+        {save.error && <Alert>{save.error.message}</Alert>}
+        <button type="submit" className="btn self-start" disabled={save.isPending || !changed.length}>
+          Save modules
+        </button>
+      </form>
+    </details>
   );
 }
 
