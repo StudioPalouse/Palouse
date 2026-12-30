@@ -20,6 +20,27 @@ test("choose modules, look after people and teams, search, and turn modules off"
   await check(page);
   await shot("overview-empty");
 
+  // The menu shrinks to icons, and stays that way after a reload. Phones have the bar at the bottom.
+  const shrink = page.getByRole("button", { name: "Full menu" });
+  if (phone) await expect(shrink).toBeHidden();
+  else {
+    const width = async () => (await menu.boundingBox())?.width;
+    const full = await width();
+    await expect(shrink).toHaveAttribute("aria-expanded", "true");
+    await shrink.click();
+    await expect(shrink).toHaveAttribute("aria-expanded", "false");
+    expect(await width()).toBe(64);
+    await check(page);
+    await shot("menu-small");
+    await open("Findings");
+    await page.reload();
+    await expect(menu.getByRole("link", { name: "Organization settings" })).toBeVisible();
+    expect(await width()).toBe(64);
+    await shrink.press("Enter");
+    await expect(shrink).toBeFocused();
+    expect(await width()).toBe(full);
+  }
+
   await open("Teams");
   await expect(page.getByText("No teams yet.")).toBeVisible();
   await page.getByRole("link", { name: "Add team" }).click();

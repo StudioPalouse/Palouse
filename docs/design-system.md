@@ -4,7 +4,7 @@ The shared look of Palouse and palouse.ai. Reviewers use these screens to decide
 
 ## The frame
 
-- Night, a near-black green, holds the navigation: the sidebar on a desktop, the bar at the bottom on a phone. It stays dark in both themes.
+- Night, a near-black green, holds the navigation: the sidebar on a desktop, the bar at the bottom on a phone. It stays dark in both themes. People can shrink the sidebar to icons, and the browser remembers it.
 - Everything people read or work on sits on solid `ground` and `surface`. There is no glass, blur, gradient or decorative background.
 - Page headers sit straight on the ground, without a box around them.
 - The only shadow is under a dialog.
