@@ -59,7 +59,7 @@ const STATUS = {
   unverified: "Unverified. Not every step could be followed, so check it first.",
 } as const;
 
-const FILTERS = { open: "Open", ruled_out: "Ruled out", resolved: "Fixed" } as const;
+const FILTERS = { open: "Open", ruled_out: "Ruled out", resolved: "Fixed", cleared: "Cleared" } as const;
 
 export const countsText = (counts: SeverityCounts) =>
   SEVERITIES.filter((s) => counts[s])
@@ -124,9 +124,11 @@ export function Findings() {
                 ? "Nothing ruled out. When the AI review finds code that makes a finding harmless, it moves here with the reason."
                 : state === "resolved"
                   ? "Nothing fixed yet. When a scan stops finding a problem, it moves here."
-                  : unscanned
-                    ? "Nothing open. Scan your other apps to check them too."
-                    : "Nothing open."}
+                  : state === "cleared"
+                    ? "Nothing cleared. When an app's web address is removed, its owner can clear what was found there."
+                    : unscanned
+                      ? "Nothing open. Scan your other apps to check them too."
+                      : "Nothing open."}
           </p>
         ))}
     </>
@@ -258,6 +260,7 @@ export function FindingDetail() {
               <h2>What to do</h2>
               <Severity level={f.severity} />
               {f.state === "resolved" && <State icon="ok" tone="ok" label="Fixed" />}
+              {f.state === "cleared" && <State icon="none" tone="muted" label="Cleared" />}
               {f.state === "ruled_out" && <State icon="none" tone="muted" label="Ruled out" />}
               {f.state === "open" && f.review && <strong>{PRIORITY[f.review.priority]}</strong>}
             </div>
@@ -357,9 +360,17 @@ export function FindingDetail() {
             <h2>History</h2>
             <ol className="flex flex-col gap-2.5">
               {f.events.map((e) => (
-                <li key={`${e.scanId}${e.type}`}>
+                <li key={`${e.at}${e.type}`}>
                   <Link to="/scans/$id" params={{ id: e.scanId }}>
-                    {{ opened: "Found", resolved: "Fixed", reopened: "Came back", ruled_out: "Ruled out" }[e.type]}
+                    {
+                      {
+                        opened: "Found",
+                        resolved: "Fixed",
+                        reopened: "Came back",
+                        ruled_out: "Ruled out",
+                        cleared: "Cleared",
+                      }[e.type]
+                    }
                   </Link>
                   <div className="small muted">
                     {formatMoment(e.at)}
@@ -562,6 +573,67 @@ export function AddressCheck({ app }: { app: App }) {
   );
 }
 
+/** Nothing can check these again, so a person decides what happens to them. */
+export function AddressRemoved({ app, left }: { app: App; left: { count: number; keys: number } }) {
+  const [asking, setAsking] = useState(false);
+  const clear = useMutation({
+    mutationFn: () => api.clearLeftFindings(app.id),
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+  const them = left.count === 1 ? "it" : "them";
+  return (
+    <section className="card flex flex-col gap-3 p-5" aria-labelledby="address-removed">
+      <h2 id="address-removed">Web address removed</h2>
+      <Notes
+        notes={[
+          `Palouse can't check this app's live site again, because its address was removed. ${plural(left.count, "finding")} from that site ${left.count === 1 ? "is" : "are"} still open.`,
+        ]}
+      />
+      {left.keys > 0 && (
+        <p className="max-w-[70ch]">
+          <strong>{plural(left.keys, "exposed key")}</strong> may still work, even with the site gone. Make sure someone
+          has replaced {left.keys === 1 ? "it" : "them"} first.
+        </p>
+      )}
+      {asking && (
+        <p className="max-w-[70ch]" role="status">
+          Clear {them}? {left.count === 1 ? "It moves" : "They move"} to Cleared, not Fixed, and the activity log shows
+          that you did it.
+        </p>
+      )}
+      {clear.error && <Alert>{clear.error.message}</Alert>}
+      <div className="flex flex-wrap gap-2">
+        {asking ? (
+          <>
+            {/* Where "Clear" was, so a double click changes nothing. */}
+            <button key="keep" type="button" className="btn" onClick={() => setAsking(false)}>
+              Keep {them}
+            </button>
+            <button
+              key="yes"
+              type="button"
+              className="btn danger"
+              disabled={clear.isPending}
+              onClick={() => clear.mutate()}
+            >
+              Yes, clear {them}
+            </button>
+          </>
+        ) : (
+          <>
+            <button key="clear" type="button" className="btn" onClick={() => setAsking(true)}>
+              Clear {plural(left.count, "finding")}
+            </button>
+            <Link to="/apps/$id/edit" params={{ id: app.id }} className="btn">
+              Add an address
+            </Link>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 /** Copies what to fix, written for a coding agent. Where it goes from there is up to the person. */
 function CopyPrompt({
   appId,
@@ -756,11 +828,12 @@ function Review({ review: r }: { review: ScanReview }) {
 }
 
 export function AppFindings({ app }: { app: App }) {
-  // Part of the key, so a finished scan brings new results without a reload.
-  const at = `${app.lastScan?.finishedAt} ${app.lastCheck?.finishedAt}`;
+  // Part of the key, so a finished scan brings new results without a reload. A change to the app does too, because
+  // removing its address hides the last check of it.
+  const at = `${app.updatedAt} ${app.lastScan?.finishedAt} ${app.lastCheck?.finishedAt}`;
   const findings = useQuery({ ...queries.findings("open", app.id, at), placeholderData: keepPreviousData });
   const history = useQuery({
-    ...queries.scans(app.id, [app.lastScan, app.lastCheck]),
+    ...queries.scans(app.id, [app.lastScan, app.lastCheck], app.updatedAt),
     placeholderData: keepPreviousData,
   });
   const error = findings.error ?? history.error;

@@ -6,7 +6,15 @@ import { useState } from "react";
 import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { CLASS_LABEL, formatDay, formatPlainDay, plural, TIER_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
-import { AddressCheck, AppFindings, countsText, isActive, ReleaseStatus, useScan } from "./findings.tsx";
+import {
+  AddressCheck,
+  AddressRemoved,
+  AppFindings,
+  countsText,
+  isActive,
+  ReleaseStatus,
+  useScan,
+} from "./findings.tsx";
 import { RequestList } from "./requests.tsx";
 import { UploadCode } from "./upload.tsx";
 
@@ -264,6 +272,7 @@ export function AppDetail() {
         <div className="flex min-w-0 flex-col gap-4">
           <ReleaseStatus app={app} />
           {app.canEdit && !app.source && !retired && app.status !== "scanning" && <UploadCode app={app} />}
+          {app.leftFindings && !retired && <AddressRemoved app={app} left={app.leftFindings} />}
           {app.canEdit && app.deployedUrl && !retired && <AddressCheck app={app} />}
           {app.canEdit && <AppFindings app={app} />}
         </div>

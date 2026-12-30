@@ -222,6 +222,10 @@ const cases: Record<string, () => Promise<void>> = {
     expect((await a.call("POST", `/apps/${ids.app}/source`, {})).status).toBe(404);
     expect((await b.call("GET", `/apps/${ids.app}/scans`)).body).toHaveLength(1);
   },
+  "POST /apps/:id/findings/clear": async () => {
+    expect((await b.call("POST", `/apps/${ids.app}/findings/clear`)).body).toEqual({ cleared: 0 });
+    expect((await a.call("POST", `/apps/${ids.app}/findings/clear`)).status).toBe(404);
+  },
   "POST /apps/:id/checks": async () => {
     const live = { deployedUrl: "https://secret-b.example", urlAuthorized: true };
     const { id } = (await b.call("POST", "/apps", { name: "Live B", riskTier: "team", ...live })).body;

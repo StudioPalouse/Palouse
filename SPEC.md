@@ -321,7 +321,7 @@ They all exist now. The number is the phase that added each one, from [docs/mile
 
 **App status** is derived, never edited by hand: `not_scanned`, `scanning`, `blocked`, `needs_review`, `approved`, `scan_failed`, `retired`. A failed scan never counts as a pass.
 
-**Finding state:** `open`, `resolved`, `waived`, `false_positive`, `ruled_out`. Only the AI review sets `ruled_out`, and the finding opens again after a scan that doesn't rule it out. A finding resolves itself only when the tool that reported it runs successfully, could read the file, and no longer reports it. If the repo keeps files out of the download, the scan fails. It reopens if it returns.
+**Finding state:** `open`, `resolved`, `waived`, `false_positive`, `ruled_out`, `cleared`. `cleared` is for what was found at a live address that the app no longer has: nothing can check it again, so someone who may edit the app puts it away. It never counts as fixed, and opens again if a later check finds it. Only the AI review sets `ruled_out`, and the finding opens again after a scan that doesn't rule it out. A finding resolves itself only when the tool that reported it runs successfully, could read the file, and no longer reports it. If the repo keeps files out of the download, the scan fails. It reopens if it returns.
 
 **Fingerprints** come from the rule, the file path and the normalized code around the match, not the line number, so findings survive unrelated edits. The same secret found by two tools becomes one finding with two sources.
 
@@ -575,7 +575,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Apps | `GET, POST /apps`, `GET, PATCH, DELETE /apps/:id`, `POST /apps/:id/source` (upload) |
 | Requests | `GET, POST /requests`, `GET, PATCH /requests/:id`, `POST /requests/:id/answer`, `POST /requests/:id/decision`. Closed to tokens. Pass its id to `POST /apps` to link the app |
 | Deployments | `POST /deployment-checks`, `POST /deployments`. For a pipeline's own token, which can do nothing else |
-| Scans | `POST /apps/:id/scans`, `GET /scans/:id`. `POST /apps/:id/checks` checks the live address, and is closed to tokens |
+| Scans | `POST /apps/:id/scans`, `GET /scans/:id`. `POST /apps/:id/checks` checks the live address, and `POST /apps/:id/findings/clear` puts away what was found at a removed one. Both are closed to tokens |
 | Notifications | `GET /notifications`, `POST /notifications/read` |
 | Fix prompt | `GET /apps/:id/fix-prompt`: open findings, or one of them, as text for a coding agent. Holds no secret values and no code |
 | Findings | `GET /findings`, `GET /findings/:id`, `POST /findings/:id/waivers`, `POST /findings/:id/state` |

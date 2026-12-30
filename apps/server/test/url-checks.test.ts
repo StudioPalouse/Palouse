@@ -191,6 +191,63 @@ describe("a check of a live address", () => {
   });
 });
 
+describe("when the address is removed", () => {
+  const remove = (id: string) => admin("PATCH", `/apps/${id}`, { deployedUrl: null });
+  const clear = (id: string, call = admin) => call("POST", `/apps/${id}/findings/clear`);
+
+  it("says what can't be checked again, and lets someone who may edit the app clear it", async () => {
+    const id = await addApp();
+    gives([HEADERS, KEY]);
+    await check(id);
+    expect((await app(id)).leftFindings).toBeNull();
+    expect((await clear(id)).status).toBe(409);
+    expect(await open(id)).toHaveLength(2);
+
+    await remove(id);
+    // Nothing is cleared until someone decides.
+    expect(await app(id)).toMatchObject({ leftFindings: { count: 2, keys: 1 }, openFindings: { critical: 1 } });
+    expect((await member("GET", `/apps/${id}`)).body.leftFindings).toBeNull();
+    expect((await clear(id, member)).status).toBe(403);
+    expect(await open(id)).toHaveLength(2);
+
+    expect((await clear(id)).body).toEqual({ cleared: 2 });
+    expect(await open(id)).toEqual([]);
+    expect(await app(id)).toMatchObject({ leftFindings: null });
+    const { findings } = (await admin("GET", `/findings?state=cleared&appId=${id}`)).body;
+    expect(findings).toHaveLength(2);
+    expect((await admin("GET", `/findings?state=resolved&appId=${id}`)).body.findings).toEqual([]);
+    const { events } = (await admin("GET", `/findings/${findings[0].id}`)).body;
+    expect(events.map((e: { type: string }) => e.type)).toEqual(["cleared", "opened"]);
+    const log = await ownerDb
+      .select()
+      .from(schema.auditEvent)
+      .where(and(eq(schema.auditEvent.organizationId, orgId), eq(schema.auditEvent.action, "app.findings_cleared")));
+    expect(log).toMatchObject([{ after: { cleared: 2 } }]);
+    expect((await clear(id)).body).toEqual({ cleared: 0 });
+
+    // The same problem at the next address opens it again.
+    await admin("PATCH", `/apps/${id}`, { deployedUrl: address(), urlAuthorized: true });
+    gives([KEY]);
+    expect(await check(id)).toMatchObject({ counts: { critical: 1, opened: 1 } });
+    expect(await open(id)).toHaveLength(1);
+  });
+
+  it("leaves findings in the code alone", async () => {
+    const id = await addApp();
+    gives([HEADERS]);
+    await check(id);
+    const [live] = await ownerDb.select().from(schema.finding).where(eq(schema.finding.appId, id));
+    if (!live) throw new Error("No finding");
+    const { id: _, ...rest } = live;
+    await ownerDb
+      .insert(schema.finding)
+      .values({ ...rest, fingerprint: "code", title: "In the code", tools: ["palouse"] });
+    await remove(id);
+    expect((await clear(id)).body).toEqual({ cleared: 1 });
+    expect(await open(id)).toEqual(["In the code"]);
+  });
+});
+
 describe("the weekly check", () => {
   const planned = (appId: string) =>
     ownerDb

@@ -98,6 +98,7 @@ export {
   CHECK_ADDRESS,
   checkedHost,
   claimScan,
+  clearLeftFindings,
   failScan,
   finishScan,
   getFinding,

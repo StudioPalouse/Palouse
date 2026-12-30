@@ -735,7 +735,7 @@ export type AddStaffInput = z.infer<typeof addStaffInput>;
 
 export const findingsQuery = z.strictObject({
   appId: z.uuid().optional(),
-  state: z.enum(["open", "ruled_out", "resolved"]).default("open"),
+  state: z.enum(["open", "ruled_out", "resolved", "cleared"]).default("open"),
 });
 
 export const fixPromptQuery = z.strictObject({ findingId: z.uuid().optional() });
@@ -766,6 +766,8 @@ export type App = {
   lastScan: ScanSummary | null;
   /** The last check of its live address. It says nothing about the code, so it never changes the status. */
   lastCheck: ScanSummary | null;
+  /** Open findings from its live address, when that address was removed. Nothing can check them again. */
+  leftFindings: { count: number; keys: number } | null;
   openFindings: SeverityCounts | null;
   openReach: ReachCounts | null;
   createdAt: string;
@@ -946,8 +948,9 @@ export type Finding = {
   firstSeenAt: string;
   lastSeenAt: string;
 };
-export type FindingState = "open" | "ruled_out" | "resolved";
-export type FindingEventType = "opened" | "resolved" | "reopened" | "ruled_out";
+/** Cleared means that a person put it away because it can't be checked anymore. Nobody knows if it was fixed. */
+export type FindingState = "open" | "ruled_out" | "resolved" | "cleared";
+export type FindingEventType = "opened" | "resolved" | "reopened" | "ruled_out" | "cleared";
 export type FindingDetail = Finding & {
   review: FindingReview | null;
   ruleId: string;

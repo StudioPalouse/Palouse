@@ -1286,7 +1286,7 @@ export const finding = pgTable(
     tools: jsonb("tools").$type<string[]>().notNull(),
     /** From the AI review of the last scan that had one. The severity never comes from here. */
     review: jsonb("review").$type<FindingReview>(),
-    state: text("state", { enum: ["open", "ruled_out", "resolved"] }).notNull(),
+    state: text("state", { enum: ["open", "ruled_out", "resolved", "cleared"] }).notNull(),
     firstSeenAt: at("first_seen_at").notNull(),
     lastSeenAt: at("last_seen_at").notNull(),
     lastScanId: uuid("last_scan_id").notNull(),
@@ -1309,7 +1309,7 @@ export const findingEvent = pgTable(
     organizationId: org(),
     findingId: uuid("finding_id").notNull(),
     scanId: uuid("scan_id").notNull(),
-    type: text("type", { enum: ["opened", "resolved", "reopened", "ruled_out"] }).notNull(),
+    type: text("type", { enum: ["opened", "resolved", "reopened", "ruled_out", "cleared"] }).notNull(),
     at: at("at").notNull(),
   },
   (t) => [

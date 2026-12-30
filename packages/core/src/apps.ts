@@ -95,6 +95,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         requestId: request && (ctx.role !== "member" || request.requestedBy === ctx.user.id) ? request.id : null,
         lastScan: editable ? (scanned?.last ?? null) : null,
         lastCheck: editable ? (scanned?.check ?? null) : null,
+        leftFindings: editable ? (scanned?.left ?? null) : null,
         openFindings: editable ? (scanned?.open ?? null) : null,
         openReach: editable ? (scanned?.reach ?? null) : null,
         createdAt: row.createdAt.toISOString(),

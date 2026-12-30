@@ -225,6 +225,57 @@ export function requestCheck(ctx: Context, appId: string): Promise<ScanSummary> 
   });
 }
 
+/** Only a check of the live address reported it, so no scan of the code can say whether it's still there. */
+const fromAddress = sql`${finding.tools} <@ '["live-page", "live-scripts"]'::jsonb`;
+
+/**
+ * Puts away what was found at an address that the app no longer has. A person decides that, because it doesn't mean
+ * anything was fixed. If a later check finds the same problem, it opens again.
+ */
+export function clearLeftFindings(ctx: Context, appId: string): Promise<{ cleared: number }> {
+  return inTenant(ctx, async (tx) => {
+    // Locked, so nobody gives it a new address in the meantime.
+    await tx
+      .select({ id: app.id })
+      .from(app)
+      .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, appId)))
+      .for("update");
+    const found = await scannable(tx, ctx, appId);
+    if (found.app.deployedUrl) throw new AppError(409, "This app has a web address, so check that again instead");
+    const cleared = await tx
+      .update(finding)
+      .set({ state: "cleared" })
+      .where(
+        and(
+          eq(finding.organizationId, ctx.organizationId),
+          eq(finding.appId, appId),
+          eq(finding.state, "open"),
+          fromAddress,
+        ),
+      )
+      .returning({ id: finding.id, scanId: finding.lastScanId });
+    if (!cleared.length) return { cleared: 0 };
+    const at = new Date();
+    for (const some of chunks(cleared)) {
+      await tx.insert(findingEvent).values(
+        some.map((f) => ({
+          organizationId: ctx.organizationId,
+          findingId: f.id,
+          scanId: f.scanId,
+          type: "cleared" as const,
+          at,
+        })),
+      );
+    }
+    await audit(tx, ctx, {
+      action: "app.findings_cleared",
+      entity: { type: "app", id: appId, name: found.app.name },
+      after: { cleared: cleared.length },
+    });
+    return { cleared: cleared.length };
+  });
+}
+
 /** What a worker needs to run one scan. `attempt` tells it apart from an earlier try that was given up on. */
 export type ScanJob = {
   id: string;
@@ -727,6 +778,24 @@ export async function scansByApp(tx: Tx, organizationId: string, appIds: string[
         .orderBy(scan.appId, scan.kind, desc(scan.createdAt))
     : [];
   const counts = await openCounts(tx, organizationId, appIds);
+  const live = appIds.length
+    ? await tx
+        .select({
+          appId: finding.appId,
+          count: count(),
+          keys: sql<number>`count(*) filter (where ${finding.category} = 'secrets')`.mapWith(Number),
+        })
+        .from(finding)
+        .where(
+          and(
+            eq(finding.organizationId, organizationId),
+            inArray(finding.appId, appIds),
+            eq(finding.state, "open"),
+            fromAddress,
+          ),
+        )
+        .groupBy(finding.appId)
+    : [];
   return (
     appId: string,
     now: { source: { repoId: string; folder: string; branch: string } | null; deployedUrl: string | null },
@@ -736,8 +805,10 @@ export async function scansByApp(tx: Tx, organizationId: string, appIds: string[
     // Results from a repo or an address that the app no longer has say nothing about it now.
     const last = code && sameCode(code.scan, now.source) ? summaryOf(code.scan, code.name) : null;
     const check = url && url.scan.url === now.deployedUrl ? summaryOf(url.scan, url.name) : null;
-    if (!last && !check) return null;
-    return { last, check, open: counts.bySeverity(appId), reach: counts.byReach(appId) };
+    const found = now.deployedUrl === null ? live.find((l) => l.appId === appId) : undefined;
+    const left = found ? { count: found.count, keys: found.keys } : null;
+    if (!last && !check && !left) return null;
+    return { last, check, left, open: counts.bySeverity(appId), reach: counts.byReach(appId) };
   };
 }
 

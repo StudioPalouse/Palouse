@@ -528,6 +528,8 @@ export function createServer(deps: {
     deps.onCheck();
     return c.json(check, 202);
   });
+  /** For findings at an address the app no longer has. Closed to tokens, because a person has to decide. */
+  api.post("/apps/:id/findings/clear", async (c) => c.json(await core.clearLeftFindings(c.get("ctx"), idParam(c))));
   api.post("/apps/:id/source", async (c) => {
     const ctx = c.get("ctx");
     const id = idParam(c);
