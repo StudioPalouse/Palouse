@@ -241,7 +241,7 @@ try {
   const tools = [...quick, ...slow];
   const leaks = tools.find((t) => t.name === "gitleaks")?.sarif;
   const finished = (name: string) => tools.some((t) => t.name === name && t.ok);
-  const own: Report = finished("palouse") ? await ownReport() : { unread: [], values: [] };
+  const own: Report = finished("palouse") ? await ownReport() : { unread: [], values: [], signs: null };
   if (leaks) {
     dropPublicKeys(leaks);
     await dropWebKeys(leaks, src);
@@ -296,6 +296,7 @@ try {
       vulnerabilityDataAt: dataAt,
       origins: await originsOf(src, reported),
       notLive,
+      signs: own.signs,
       tools,
     },
     secrets,

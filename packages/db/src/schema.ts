@@ -671,6 +671,8 @@ export const appSystem = pgTable(
     classification: text("classification", { enum: ["public", "internal", "confidential", "regulated"] }).notNull(),
     /** Where it was found in the code. Empty when a person added it. */
     evidence: jsonb("evidence").$type<string[]>().notNull().default([]),
+    /** It was found in the code once, and the last complete scan didn't see it. */
+    missing: boolean("missing").notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.appId, t.systemId] }),
@@ -679,6 +681,64 @@ export const appSystem = pgTable(
       "cascade",
     ),
     foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
+/** Systems that the last scan of an app saw in its code. Only suggestions, until someone adds one to the app. */
+export const seenSystem = pgTable(
+  "seen_system",
+  {
+    organizationId: org(),
+    appId: uuid("app_id").notNull(),
+    nameKey: text("name_key").notNull(),
+    name: text("name").notNull(),
+    evidence: jsonb("evidence").$type<string[]>().notNull(),
+    /** What it was recognized by, without places. When someone said no, only something new here asks again. */
+    signs: jsonb("signs").$type<string[]>().notNull(),
+    dismissed: boolean("dismissed").notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.appId, t.nameKey] }),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/** Hosts that the last scan saw an app call, and that nobody has a name for yet. */
+export const seenHost = pgTable(
+  "seen_host",
+  {
+    organizationId: org(),
+    appId: uuid("app_id").notNull(),
+    host: text("host").notNull(),
+    places: jsonb("places").$type<string[]>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.appId, t.host] }),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/** Other ways that code points to a system: the hosts it answers on, and names it had before. */
+export const systemAlias = pgTable(
+  "system_alias",
+  {
+    organizationId: org(),
+    kind: text("kind", { enum: ["host", "name"] }).notNull(),
+    /** A host, or a name the way systemKey writes it. */
+    value: text("value").notNull(),
+    systemId: uuid("system_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.kind, t.value] }),
+    index().on(t.organizationId, t.systemId),
+    foreignKey({
+      columns: [t.organizationId, t.systemId],
+      foreignColumns: [system.organizationId, system.id],
+    }).onDelete("cascade"),
   ],
 );
 

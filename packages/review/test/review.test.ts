@@ -35,6 +35,7 @@ const report = (findings: ScanFinding[] = [], source: Partial<NonNullable<ScanRe
   seen: 1,
   skipped: [],
   vulnerabilityDataAt: null,
+  signs: null,
   source: { files: [{ path: "src/a.ts", text: ROUTE, cut: false }], left: [], leftCount: 0, imports: [], ...source },
   review: null,
 });

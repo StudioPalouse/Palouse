@@ -96,6 +96,28 @@ test("scan an app and follow a finding", async ({ page }, info) => {
   await expect(page.getByText(/^Fix now. Update to marked/)).toBeVisible();
   await check(page);
   await shot("scanned");
+
+  // What the code uses is only a suggestion until someone answers.
+  const systems = page.getByRole("region", { name: "Systems it uses" });
+  await expect(systems.getByText("Found: api.twilio.com in src/api.ts, line 12")).toBeVisible();
+  await systems.getByRole("button", { name: "Zendesk isn't used" }).click();
+  await expect(systems.getByText(/^Zendesk won't be suggested again/)).toBeVisible();
+  await systems.getByRole("button", { name: "Add Twilio" }).click();
+  await systems.getByLabel("How sensitive is its data?").selectOption("Regulated");
+  await check(page);
+  await shot("seen-systems");
+  await systems.getByRole("button", { name: "Add Twilio" }).click();
+  await expect(systems.getByText("Twilio added.")).toBeVisible();
+  await systems.getByText(/other address(es)? it calls$/).click();
+  await systems.getByRole("button", { name: `Name ${info.project.name}.ridgeline.net` }).click();
+  await systems.getByLabel("Which system is it?").fill(`Dispatch ${info.project.name}`);
+  await systems.getByLabel("How sensitive is its data?").selectOption("Internal");
+  await check(page);
+  await shot("name-address");
+  await systems.getByRole("button", { name: "Save" }).click();
+  await expect(systems.getByText(`Dispatch ${info.project.name} added.`)).toBeVisible();
+  await check(page);
+
   const canRead = await allowCopying(page.context());
   await page.getByRole("button", { name: "Copy fix prompt" }).click();
   await expect(page.getByText(/^Copied \d+ findings/)).toBeVisible();

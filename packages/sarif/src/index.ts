@@ -58,6 +58,8 @@ export type ScanReport = {
   /** Files that weren't read, or not completely. Something missing there doesn't mean it's fixed. */
   skipped: string[];
   vulnerabilityDataAt: Date | null;
+  /** What the code says about the systems it uses. Null when that wasn't read. */
+  signs: Signs | null;
   /** The code, for the AI review. */
   source: Source | null;
   /** What the AI review said, once it has run. */
@@ -141,6 +143,22 @@ const source = z.object({
   leftCount: z.number().int().nonnegative(),
   imports: z.array(z.object({ name: z.string(), files: z.array(z.string()).max(20).nullable() })).max(5_000),
 });
+const signs = z.object({
+  list: z
+    .array(
+      z.object({
+        kind: z.enum(["package", "setting", "host", "file"]),
+        // Names only. Anything that looks like more than a name isn't one.
+        name: z.string().regex(/^[@*\w][\w@*./:-]{0,199}$/),
+        path: z.string().max(1_000),
+        line: z.number().int().positive().nullable(),
+        called: z.boolean(),
+      }),
+    )
+    .max(2_000),
+  complete: z.boolean(),
+});
+export type Signs = z.output<typeof signs>;
 /** The code for the AI review, with its secrets taken out in the scanner. It's never stored. */
 export type Source = z.output<typeof source>;
 const output = z.object({
@@ -167,6 +185,8 @@ const output = z.object({
     )
     .max(5_000)
     .default([]),
+  /** Missing from scanners that don't look for it. A bad one never costs a scan its findings. */
+  signs: signs.nullish().catch(null),
   /** Only when it was asked for. */
   source: source.optional(),
   /** Reported files that aren't part of the running app. Missing from scanners that don't check. */
@@ -366,6 +386,7 @@ export function readScan(raw: unknown): ScanReport {
     seen: 0,
     skipped: [],
     vulnerabilityDataAt: null,
+    signs: null,
     source: null,
     review: null,
   });
@@ -460,6 +481,11 @@ export function readScan(raw: unknown): ScanReport {
     seen: data.files.seen,
     skipped: data.files.skipped.slice(0, MAX_SKIPPED).map((p) => clean(p, 1_000)),
     vulnerabilityDataAt: data.vulnerabilityDataAt ? new Date(data.vulnerabilityDataAt) : null,
+    // Without Gitleaks, a secret could be in a name.
+    signs:
+      safe && data.signs && runs.some((r) => r.tool === "palouse" && r.ok)
+        ? { ...data.signs, list: data.signs.list.map((s) => ({ ...s, path: clean(s.path, 1_000) })) }
+        : null,
     source: (safe && data.source) || null,
     review: null,
   };
@@ -509,6 +535,7 @@ export function readUrlCheck(raw: unknown): ScanReport {
     seen: 0,
     skipped: [],
     vulnerabilityDataAt: null,
+    signs: null,
     source: null,
     review: null,
   };

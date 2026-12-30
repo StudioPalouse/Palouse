@@ -4,6 +4,7 @@ import { detect, type Entra, EntraError, type GitHub, GitHubError, mainAuthor, p
 import type { SafeGet } from "@palouse/safe-fetch";
 import {
   acceptInvitationInput,
+  addSeenSystemInput,
   agentAskingInput,
   aiProfileInput,
   aiRolloutInput,
@@ -32,6 +33,7 @@ import {
   decideAiRequestInput,
   decideRequestInput,
   deleteOrganizationInput,
+  dismissSeenSystemInput,
   exportQuery,
   findingsQuery,
   fixPromptQuery,
@@ -42,6 +44,7 @@ import {
   type Me,
   moduleOn,
   mustSetUpTwoStep,
+  nameHostInput,
   needsTwoStep,
   type Organization,
   onboardingInput,
@@ -458,6 +461,15 @@ export function createServer(deps: {
   api.get("/apps/:id", async (c) => c.json(await core.getApp(c.get("ctx"), idParam(c))));
   api.patch("/apps/:id", async (c) =>
     c.json(await core.updateApp(c.get("ctx"), idParam(c), await body(c, updateAppInput))),
+  );
+  api.post("/apps/:id/seen-systems/add", async (c) =>
+    c.json(await core.addSeenSystem(c.get("ctx"), idParam(c), await body(c, addSeenSystemInput))),
+  );
+  api.post("/apps/:id/seen-systems/dismiss", async (c) =>
+    c.json(await core.dismissSeenSystem(c.get("ctx"), idParam(c), (await body(c, dismissSeenSystemInput)).key)),
+  );
+  api.post("/apps/:id/hosts", async (c) =>
+    c.json(await core.nameHost(c.get("ctx"), idParam(c), await body(c, nameHostInput))),
   );
 
   api.get("/requests", async (c) => c.json(await core.listRequests(c.get("ctx"))));

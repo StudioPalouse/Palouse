@@ -33,6 +33,10 @@ export function SecurityPolicy() {
         <li>Each scan gets its own machine with no internet access. The machine is destroyed when the scan ends.</li>
         <li>We don't keep your code. A finding keeps a few lines around the problem, so you can see it.</li>
         <li>
+          We note which systems your code works with: the packages it uses, the names of settings and the web hosts it
+          calls, each with its file and line. We don't keep a setting's value or the rest of an address.
+        </li>
+        <li>
           Your code goes to an AI company only if an admin turns on <Link to="/ai-policy">AI review</Link>. It's off to
           start with.
         </li>

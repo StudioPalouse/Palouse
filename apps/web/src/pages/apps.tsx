@@ -4,8 +4,9 @@ import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, modulesOn, queries, queryClient } from "../api.ts";
-import { CLASS_LABEL, formatDay, formatPlainDay, plural, TIER_LABEL } from "../format.ts";
+import { formatDay, formatPlainDay, plural, TIER_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
+import { AppSystems, Evidence } from "./app-systems.tsx";
 import {
   AddressCheck,
   AddressRemoved,
@@ -327,24 +328,9 @@ export function AppDetail() {
               )}
             </dl>
           </section>
-          <section className="card flex flex-col gap-2.5 p-5">
-            <h2>Systems it uses</h2>
-            {app.systems.length === 0 && <p>None listed.</p>}
-            {app.systems.map((s) => (
-              <div key={s.id}>
-                {s.name}
-                <div className="small muted">{CLASS_LABEL[s.classification]} data</div>
-                <Evidence items={s.evidence} />
-              </div>
-            ))}
-          </section>
+          <AppSystems app={app} />
         </aside>
       </div>
     </>
   );
-}
-
-/** Where Palouse found something in the code. */
-export function Evidence({ items = [] }: { items?: string[] | undefined }) {
-  return items.length ? <div className="small muted [overflow-wrap:anywhere]">Found: {items.join(", ")}</div> : null;
 }

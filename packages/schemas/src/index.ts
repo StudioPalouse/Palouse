@@ -96,6 +96,20 @@ export const systemKey = (value: string) =>
 const systemName = name.refine((v) => systemKey(v) !== "", "Use at least one letter or number");
 export const appSystemInput = z.strictObject({ name: systemName, classification: z.enum(CLASSIFICATIONS) });
 export type AppSystemInput = z.infer<typeof appSystemInput>;
+/** Adds a system that a scan saw in the app's code. Only a person can say how sensitive the data is. */
+export const addSeenSystemInput = z.strictObject({
+  key: z.string().min(1).max(200),
+  classification: z.enum(CLASSIFICATIONS),
+});
+export type AddSeenSystemInput = z.infer<typeof addSeenSystemInput>;
+export const dismissSeenSystemInput = z.strictObject({ key: z.string().min(1).max(200) });
+/** Says which system a host belongs to, so every app that calls it is recognized from then on. */
+export const nameHostInput = z.strictObject({
+  host: z.string().min(1).max(200),
+  name: systemName,
+  classification: z.enum(CLASSIFICATIONS),
+});
+export type NameHostInput = z.infer<typeof nameHostInput>;
 /** The parts of Palouse that an admin turns on. Apps, findings, policies and requests for apps are always there. */
 export const MODULES = ["systems", "services", "vendors", "use_cases", "artifacts", "incidents", "ai"] as const;
 export type Module = (typeof MODULES)[number];
@@ -744,6 +758,8 @@ export const readNotificationsInput = z.strictObject({ ids: z.array(z.uuid()).ma
 
 // What the API returns. Dates are ISO strings.
 export type PersonRef = { id: string; name: string };
+/** A host that an app calls, and that Palouse has no name for. */
+export type SeenHost = { host: string; places: string[] };
 export type App = {
   id: string;
   slug: string;
@@ -757,7 +773,14 @@ export type App = {
   deployedAt: string | null;
   riskTier: RiskTier;
   status: AppStatus;
-  systems: (PersonRef & { classification: Classification; evidence: string[] })[];
+  systems: (PersonRef & {
+    classification: Classification;
+    evidence: string[];
+    /** It was found in the code once, and the last scan didn't see it. A person decides whether to take it off. */
+    missing: boolean;
+  })[];
+  /** What the last scan saw in the code and nobody has confirmed. Null for people who can't edit the app. */
+  seen: { systems: { key: string; name: string; evidence: string[] }[]; hosts: SeenHost[] } | null;
   source: AppSource | null;
   canEdit: boolean;
   /** The request it came from, for people who can open that. */
