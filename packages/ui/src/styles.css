@@ -145,6 +145,18 @@
     font: inherit;
     font-weight: 400;
   }
+  /* Beside a list's filters. On a wide screen it's as wide as the page's buttons above it. */
+  @media (width >= 40rem) {
+    .list-search {
+      margin-left: auto;
+      max-width: 280px;
+    }
+  }
+  @media (width >= 64rem) {
+    .list-search {
+      max-width: max(280px, var(--page-actions, 0px));
+    }
+  }
   .input::placeholder {
     color: var(--muted);
     opacity: 1;
@@ -469,9 +481,13 @@
 
   .bell {
     position: relative;
-    width: 44px;
-    min-height: 44px;
+    width: 36px;
     padding: 0;
+  }
+  @media (width < 64rem), (pointer: coarse) {
+    .bell {
+      width: 44px;
+    }
   }
   .bell-count {
     position: absolute;

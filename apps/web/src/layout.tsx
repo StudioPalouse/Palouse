@@ -2,7 +2,7 @@ import type { AppRequest, Role } from "@palouse/schemas";
 import { Icon, type IconName, Wordmark } from "@palouse/ui";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, Outlet, useLocation } from "@tanstack/react-router";
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useLayoutEffect, useRef } from "react";
 import { currentOrg, modulesOn, queries } from "./api.ts";
 import { Bell } from "./pages/notifications.tsx";
 import { SwitchOrganization } from "./pages/organization.tsx";
@@ -256,8 +256,26 @@ export function PageHeader({
   back?: ReactNode;
   children?: ReactNode;
 }) {
+  const header = useRef<HTMLElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  // How far the buttons reach from the right edge, so a search box under them can be just as wide.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const measure = () => {
+      const from = actions.current?.getBoundingClientRect().left;
+      const to = header.current?.getBoundingClientRect().right;
+      if (from !== undefined && to !== undefined) root.style.setProperty("--page-actions", `${to - from}px`);
+    };
+    const watch = new ResizeObserver(measure);
+    for (const el of [header.current, actions.current]) if (el) watch.observe(el);
+    measure();
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty("--page-actions");
+    };
+  }, []);
   return (
-    <header className="flex flex-wrap items-center gap-x-4 gap-y-3 pb-1">
+    <header ref={header} className="flex flex-wrap items-center gap-x-4 gap-y-3 pb-1">
       <div className="min-w-0 flex-[1_1_180px]">
         {back}
         <h1 className="[overflow-wrap:anywhere]">{title}</h1>
@@ -271,7 +289,11 @@ export function PageHeader({
         )}
         <Bell />
       </div>
-      {children && <div className="flex flex-wrap gap-2 max-lg:basis-full">{children}</div>}
+      {children && (
+        <div ref={actions} className="flex flex-wrap gap-2 max-lg:basis-full">
+          {children}
+        </div>
+      )}
     </header>
   );
 }

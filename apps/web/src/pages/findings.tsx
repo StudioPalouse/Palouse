@@ -104,7 +104,7 @@ export function Findings() {
           type="search"
           aria-label="Search findings"
           placeholder="Search findings, apps, packages"
-          className="input sm:ml-auto sm:max-w-[280px]"
+          className="input list-search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
