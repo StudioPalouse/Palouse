@@ -7,16 +7,18 @@ import {
   type FindingState,
   type ReachCounts,
   type Scan,
+  type ScanKind,
   type ScanStep,
   type ScanSummary,
   SEVERITIES,
   type SeverityCounts,
   TOOL_LABEL,
 } from "@palouse/schemas";
-import { and, asc, count, desc, eq, inArray, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { addJob } from "./jobs.ts";
 import { notify } from "./notifications.ts";
 
 const { app, appSource, finding, findingEvent, organization, person, scan, scanRun, sourceConnection, user } = schema;
@@ -36,6 +38,9 @@ export const ownerJoin = and(eq(person.organizationId, app.organizationId), eq(p
 
 const summaryOf = (row: ScanRow, requestedBy: string | null): ScanSummary => ({
   id: row.id,
+  kind: row.kind,
+  url: row.url,
+  scheduled: row.trigger === "schedule",
   status: row.status,
   step: row.status === "running" ? row.step : null,
   requestedBy,
@@ -62,6 +67,7 @@ export function mayUpload(ctx: Context, appId: string): Promise<void> {
         and(
           eq(scan.organizationId, ctx.organizationId),
           eq(scan.appId, appId),
+          eq(scan.kind, "code"),
           inArray(scan.status, ["queued", "running"]),
         ),
       );
@@ -159,11 +165,114 @@ export function requestScan(ctx: Context, appId: string): Promise<ScanSummary> {
         and(
           eq(scan.organizationId, ctx.organizationId),
           eq(scan.appId, appId),
+          eq(scan.kind, "code"),
           inArray(scan.status, ["queued", "running"]),
         ),
       );
     if (!active) throw new AppError(409, "The last scan just finished. Try again.");
     return summaryOf(active.scan, active.name);
+  });
+}
+
+/** The host to check, if this person may ask for it. For counting requests before one is added. */
+export function checkedHost(ctx: Context, appId: string): Promise<string> {
+  return inTenant(ctx, async (tx) => new URL(addressOf((await scannable(tx, ctx, appId)).app)).hostname);
+}
+function addressOf(row: typeof app.$inferSelect): string {
+  if (!row.deployedUrl) throw new AppError(409, "Add the app's web address first, so there's something to check");
+  if (!row.urlAuthorizedAt) {
+    throw new AppError(409, "Edit the app and confirm that you're allowed to have its address checked");
+  }
+  return row.deployedUrl;
+}
+
+/** Puts a check of the live address in the queue. Pressing the button twice gives back the one that's waiting. */
+export function requestCheck(ctx: Context, appId: string): Promise<ScanSummary> {
+  return inTenant(ctx, async (tx) => {
+    const found = await scannable(tx, ctx, appId);
+    const url = addressOf(found.app);
+    const [row] = await tx
+      .insert(scan)
+      .values({
+        organizationId: ctx.organizationId,
+        appId,
+        kind: "url",
+        trigger: "manual",
+        requestedBy: ctx.user.id,
+        folder: "",
+        url,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (row) {
+      await audit(tx, ctx, { action: "url_check.requested", entity: { type: "app", id: appId, name: found.app.name } });
+      return summaryOf(row, ctx.user.name);
+    }
+    const [active] = await tx
+      .select({ scan, name: user.name })
+      .from(scan)
+      .leftJoin(user, eq(user.id, scan.requestedBy))
+      .where(
+        and(
+          eq(scan.organizationId, ctx.organizationId),
+          eq(scan.appId, appId),
+          eq(scan.kind, "url"),
+          inArray(scan.status, ["queued", "running"]),
+        ),
+      );
+    if (!active) throw new AppError(409, "The last check just finished. Try again.");
+    return summaryOf(active.scan, active.name);
+  });
+}
+
+/** Only a check of the live address reported it, so no scan of the code can say whether it's still there. */
+const fromAddress = sql`${finding.tools} <@ '["live-page", "live-scripts"]'::jsonb`;
+
+/**
+ * Puts away what was found at an address that the app no longer has. A person decides that, because it doesn't mean
+ * anything was fixed. If a later check finds the same problem, it opens again.
+ */
+export function clearLeftFindings(ctx: Context, appId: string): Promise<{ cleared: number }> {
+  return inTenant(ctx, async (tx) => {
+    // Locked, so nobody gives it a new address in the meantime.
+    await tx
+      .select({ id: app.id })
+      .from(app)
+      .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, appId)))
+      .for("update");
+    const found = await scannable(tx, ctx, appId);
+    if (found.app.deployedUrl) throw new AppError(409, "This app has a web address, so check that again instead");
+    const cleared = await tx
+      .update(finding)
+      .set({ state: "cleared" })
+      .where(
+        and(
+          eq(finding.organizationId, ctx.organizationId),
+          eq(finding.appId, appId),
+          eq(finding.state, "open"),
+          fromAddress,
+        ),
+      )
+      .returning({ id: finding.id, scanId: finding.lastScanId });
+    if (!cleared.length) return { cleared: 0 };
+    const at = new Date();
+    for (const some of chunks(cleared)) {
+      await tx.insert(findingEvent).values(
+        some.map((f) => ({
+          organizationId: ctx.organizationId,
+          findingId: f.id,
+          scanId: f.scanId,
+          type: "cleared" as const,
+          at,
+        })),
+      );
+    }
+    await audit(tx, ctx, {
+      action: "app.findings_cleared",
+      entity: { type: "app", id: appId, name: found.app.name },
+      after: { cleared: cleared.length },
+    });
+    return { cleared: cleared.length };
   });
 }
 
@@ -173,6 +282,8 @@ export type ScanJob = {
   organizationId: string;
   appId: string;
   attempt: number;
+  /** The address to check. Null for a scan of the code. */
+  url: string | null;
   folder: string;
   /** Null when the code was uploaded. */
   repo: {
@@ -188,9 +299,12 @@ export type ScanJob = {
   aiReview: boolean;
 };
 
-/** Takes the scan that has waited longest, or one whose worker disappeared. */
-export async function claimScan(db: Db): Promise<ScanJob | null> {
-  const free = or(eq(scan.status, "queued"), and(eq(scan.status, "running"), lt(scan.leaseUntil, new Date())));
+/** Takes the scan of this kind that has waited longest, or one whose worker disappeared. */
+export async function claimScan(db: Db, kind: ScanKind = "code"): Promise<ScanJob | null> {
+  const free = and(
+    eq(scan.kind, kind),
+    or(eq(scan.status, "queued"), and(eq(scan.status, "running"), lt(scan.leaseUntil, new Date()))),
+  );
   const waiting = await withScope(db, { worker: true }, (tx) =>
     tx
       .select({ id: scan.id, organizationId: scan.organizationId })
@@ -221,6 +335,11 @@ export async function claimScan(db: Db): Promise<ScanJob | null> {
         );
         return null;
       }
+      // Asked again just before the request, because a lot can change while it waits.
+      if (row.kind === "url" && !(await mayCheck(tx, row))) {
+        await fail(tx, row, MOVED);
+        return null;
+      }
       const [source] = await tx
         .select()
         .from(appSource)
@@ -244,6 +363,7 @@ export async function claimScan(db: Db): Promise<ScanJob | null> {
         organizationId,
         appId: row.appId,
         attempt: row.attempts,
+        url: row.url,
         folder: row.folder,
         repo:
           row.repoId === null || row.branch === null
@@ -314,21 +434,106 @@ export function reviewedBefore(db: Db, job: ScanJob): Promise<ScanFinding[]> {
   });
 }
 
+const MOVED = "The app's address was changed or taken away before the check was done. Check the new one.";
+/** Whether this is still the app's address, and someone confirmed that it may be checked. */
+async function mayCheck(tx: Tx, row: Pick<ScanRow, "organizationId" | "appId" | "url">): Promise<boolean> {
+  const [found] = await tx
+    .select({ id: app.id })
+    .from(app)
+    .where(
+      and(
+        eq(app.organizationId, row.organizationId),
+        eq(app.id, row.appId),
+        eq(app.deployedUrl, row.url ?? ""),
+        isNotNull(app.urlAuthorizedAt),
+        isNull(app.retiredAt),
+      ),
+    );
+  return !!found;
+}
+
+/** Looks at an address again each week, once someone has asked for the first check. */
+export const CHECK_ADDRESS = "check_address";
+const WEEK = 7 * 86_400_000;
+
+/**
+ * Puts the weekly check in the queue. Each check plans the next one, so this does nothing when there has been
+ * another since, or when the app has moved, was retired or has no address anymore. Then someone has to ask again.
+ */
+export function repeatCheck(
+  db: Db,
+  job: { organizationId: string | null; payload: Record<string, string> },
+): Promise<boolean> {
+  const { organizationId } = job;
+  const { appId = "", scanId = "" } = job.payload;
+  if (!organizationId) return Promise.resolve(false);
+  return withScope(db, { organizationId }, async (tx) => {
+    const [last] = await tx
+      .select()
+      .from(scan)
+      .where(and(eq(scan.organizationId, organizationId), eq(scan.appId, appId), eq(scan.kind, "url")))
+      .orderBy(desc(scan.createdAt))
+      .limit(1);
+    if (last?.id !== scanId || !(await mayCheck(tx, last))) return false;
+    const added = await tx
+      .insert(scan)
+      .values({ organizationId, appId, kind: "url", trigger: "schedule", folder: "", url: last.url })
+      .onConflictDoNothing()
+      .returning({ id: scan.id });
+    return added.length > 0;
+  });
+}
+
+/** Nobody asked for a weekly check, so it's only news when something changed. */
+async function isNews(tx: Tx, row: ScanRow, after: Record<string, unknown>) {
+  if (row.trigger !== "schedule") return true;
+  if (after.result === "done") return Number(after.opened) > 0;
+  const [before] = await tx
+    .select({ status: scan.status })
+    .from(scan)
+    .where(
+      and(
+        eq(scan.organizationId, row.organizationId),
+        eq(scan.appId, row.appId),
+        eq(scan.kind, row.kind),
+        ne(scan.id, row.id),
+      ),
+    )
+    .orderBy(desc(scan.createdAt))
+    .limit(1);
+  return before?.status !== "failed" || Number(after.opened ?? 0) > 0;
+}
+
 async function record(tx: Tx, row: ScanRow, after: Record<string, unknown>) {
   const [found] = await tx
     .select({ name: app.name, owner: person.userId })
     .from(app)
     .leftJoin(person, ownerJoin)
     .where(and(eq(app.organizationId, row.organizationId), eq(app.id, row.appId)));
-  await notify(tx, row.organizationId, [row.requestedBy, found?.owner], {
-    type: after.result === "done" ? "scan_done" : "scan_failed",
-    appId: row.appId,
-    scanId: row.id,
-  });
+  if (await isNews(tx, row, after)) {
+    await notify(tx, row.organizationId, [row.requestedBy, found?.owner], {
+      type: after.result === "done" ? "scan_done" : "scan_failed",
+      appId: row.appId,
+      scanId: row.id,
+    });
+  }
+  if (row.kind === "url" && (await mayCheck(tx, row))) {
+    await addJob(tx, {
+      organizationId: row.organizationId,
+      type: CHECK_ADDRESS,
+      payload: { appId: row.appId, scanId: row.id },
+      runAt: new Date(Date.now() + WEEK),
+      key: `${CHECK_ADDRESS}:${row.id}`,
+    });
+  }
   await audit(
     tx,
     { organizationId: row.organizationId, user: PALOUSE },
-    { action: "scan.finished", entity: { type: "app", id: row.appId, name: found?.name ?? "" }, after },
+    {
+      action: row.kind === "url" ? "url_check.finished" : "scan.finished",
+      entity: { type: "app", id: row.appId, name: found?.name ?? "" },
+      after,
+    },
   );
 }
 async function fail(tx: Tx, row: ScanRow, error: string) {
@@ -405,11 +610,13 @@ export function finishScan(
       .select()
       .from(appSource)
       .where(and(eq(appSource.organizationId, organizationId), eq(appSource.appId, appId)));
-    if (!sameCode(row, source ?? null)) {
+    if (row.kind === "url") {
+      if (!(await mayCheck(tx, row))) return fail(tx, row, MOVED);
+    } else if (!sameCode(row, source ?? null)) {
       return fail(tx, row, "The app was linked to another repo or branch during the scan. Scan it again.");
     }
     // It was read just now, so whatever GitHub said about it before is over.
-    if (source?.problem) {
+    if (row.kind === "code" && source?.problem) {
       await tx
         .update(appSource)
         .set({ problem: null })
@@ -460,6 +667,7 @@ export function finishScan(
             reach: latest("reach"),
             title: latest("title"),
             message: latest("message"),
+            path: latest("path"),
             line: latest("line"),
             snippet: latest("snippet"),
             package: latest("package"),
@@ -508,7 +716,9 @@ export function finishScan(
     const error = broken.length
       ? noList
         ? `${broken.join(" and ")} couldn't check for known vulnerabilities, because the list of them isn't downloaded yet. A new Palouse needs a few minutes for that. Wait, then scan again. Until then this doesn't count as a pass.`
-        : `${broken.join(" and ")} didn't finish, so this scan doesn't count as a pass. You can still see what the others found.`
+        : row.kind === "url"
+          ? `${report.runs.find((r) => !r.ok)?.error ?? "Part of the app couldn't be read"}, so this check isn't complete. You can still see what the rest of it found.`
+          : `${broken.join(" and ")} didn't finish, so this scan doesn't count as a pass. You can still see what the others found.`
       : hidden
         ? `The repo keeps ${hidden === 1 ? "1 file" : `${hidden} files`} out of downloads, so nobody checked ${hidden === 1 ? "it" : "them"}. Remove "export-ignore" from its .gitattributes files, then scan again.`
         : null;
@@ -557,22 +767,48 @@ const sameCode = (row: ScanRow, source: { repoId: string; folder: string; branch
   row.folder === (source?.folder ?? "") &&
   row.branch === (source?.branch ?? null);
 
-/** The newest scan of each app, and its open findings. For the apps list. */
+/** The newest scan of each app, the newest check of its address, and its open findings. For the apps list. */
 export async function scansByApp(tx: Tx, organizationId: string, appIds: string[]) {
   const rows = appIds.length
     ? await tx
-        .selectDistinctOn([scan.appId], { scan, name: user.name })
+        .selectDistinctOn([scan.appId, scan.kind], { scan, name: user.name })
         .from(scan)
         .leftJoin(user, eq(user.id, scan.requestedBy))
         .where(and(eq(scan.organizationId, organizationId), inArray(scan.appId, appIds)))
-        .orderBy(scan.appId, desc(scan.createdAt))
+        .orderBy(scan.appId, scan.kind, desc(scan.createdAt))
     : [];
   const counts = await openCounts(tx, organizationId, appIds);
-  return (appId: string, source: { repoId: string; folder: string; branch: string } | null) => {
-    const last = rows.find((r) => r.scan.appId === appId);
-    // Results from a repo the app is no longer linked to say nothing about it now.
-    if (!last || !sameCode(last.scan, source)) return null;
-    return { last: summaryOf(last.scan, last.name), open: counts.bySeverity(appId), reach: counts.byReach(appId) };
+  const live = appIds.length
+    ? await tx
+        .select({
+          appId: finding.appId,
+          count: count(),
+          keys: sql<number>`count(*) filter (where ${finding.category} = 'secrets')`.mapWith(Number),
+        })
+        .from(finding)
+        .where(
+          and(
+            eq(finding.organizationId, organizationId),
+            inArray(finding.appId, appIds),
+            eq(finding.state, "open"),
+            fromAddress,
+          ),
+        )
+        .groupBy(finding.appId)
+    : [];
+  return (
+    appId: string,
+    now: { source: { repoId: string; folder: string; branch: string } | null; deployedUrl: string | null },
+  ) => {
+    const newest = (kind: ScanKind) => rows.find((r) => r.scan.appId === appId && r.scan.kind === kind);
+    const [code, url] = [newest("code"), newest("url")];
+    // Results from a repo or an address that the app no longer has say nothing about it now.
+    const last = code && sameCode(code.scan, now.source) ? summaryOf(code.scan, code.name) : null;
+    const check = url && url.scan.url === now.deployedUrl ? summaryOf(url.scan, url.name) : null;
+    const found = now.deployedUrl === null ? live.find((l) => l.appId === appId) : undefined;
+    const left = found ? { count: found.count, keys: found.keys } : null;
+    if (!last && !check && !left) return null;
+    return { last, check, left, open: counts.bySeverity(appId), reach: counts.byReach(appId) };
   };
 }
 
@@ -700,9 +936,11 @@ export function getFinding(ctx: Context, id: string): Promise<FindingDetail> {
       tools: row.tools,
       review: row.review,
       sourceUrl:
-        last.commit && row.path
-          ? `https://github.com/${last.fullName}/blob/${encodeURIComponent(last.commit)}/${path}${row.line ? `#L${row.line}` : ""}`
-          : null,
+        last.kind === "url"
+          ? row.path
+          : last.commit && row.path
+            ? `https://github.com/${last.fullName}/blob/${encodeURIComponent(last.commit)}/${path}${row.line ? `#L${row.line}` : ""}`
+            : null,
       events: events.map((e) => ({ ...e, at: e.at.toISOString() })),
     };
   });

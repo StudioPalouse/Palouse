@@ -48,6 +48,15 @@ Build [context](packages/core/src/context.ts) from checked membership. Enforce a
 - Judge an image by its first bytes and never by what a browser or server calls it. Serve it with its own type, `nosniff` and a policy that lets it load, run and reach nothing. Uploads can't be SVG.
 - Image addresses name the organization in the query, because a page can't send a header with one. Only image routes read it, and membership is checked as it is for the header.
 
+### Checks of live addresses
+
+- The [check](packages/url-check/src/index.ts) opens an address that a person typed and reads whatever comes back, so both the address and the answer are hostile. Every request goes through the [guarded client](packages/safe-fetch/src/index.ts), which also allows port 80 here. It stays on the registered host, with or without `www`, and scripts have to come from the page's own origin.
+- Someone has to confirm that the address may be checked, and changing it asks again. That's checked when a check is asked for, again when it starts, again before results are saved, and before each weekly one.
+- It runs in [a process of its own](apps/server/src/check-process.ts) with an empty environment, no file access beyond its own code, and limits on time, memory and output. The server [validates the answer](packages/sarif/src/index.ts). Its network isn't cut off, because it needs one. On the hosted version it shares the server's machine, so the guarded client is what keeps it out of the private network.
+- Never send anything but GET and HEAD, follow a link, guess a path, or use a key it finds. Limits per app, organization and website keep Palouse from being used to flood one. The route is closed to tokens.
+- Say the same thing for a name that doesn't exist and one that leads to a private address, so nobody learns which names exist inside.
+- It sees one page from outside. It never counts as a scan of the code or changes an app's status.
+
 ### Submissions and incidents
 
 - Anyone can send in a use case or an artifact, so treat what they hold as untrusted text that everyone reads. An owner of the system or an admin decides, and that's checked in the transaction that saves the decision. The decision names the version that was read, so nobody approves something that changed since.
@@ -110,7 +119,7 @@ Commit governed writes and [audit events](packages/core/src/audit.ts) together. 
 
 Apply these requirements when the relevant paths are introduced. See [the port checklist](docs/port-checklist.md) for status.
 
-- Guard outbound URL checks and webhooks against internal destinations through DNS resolution and redirects, with the guarded client that icons use.
+- Guard webhooks against internal destinations through DNS resolution and redirects, with the guarded client that icons and URL checks use.
 - Verify external account ownership and webhook authenticity and freshness. Ticket changes must never resolve a finding or approve a release.
 - Keep agent tools within user scope. Reserve approvals, waivers and policy publication for people. Enforce reviewer eligibility, conflicts and commit binding for decisions.
 

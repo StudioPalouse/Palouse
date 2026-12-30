@@ -222,6 +222,19 @@ const cases: Record<string, () => Promise<void>> = {
     expect((await a.call("POST", `/apps/${ids.app}/source`, {})).status).toBe(404);
     expect((await b.call("GET", `/apps/${ids.app}/scans`)).body).toHaveLength(1);
   },
+  "POST /apps/:id/findings/clear": async () => {
+    expect((await b.call("POST", `/apps/${ids.app}/findings/clear`)).body).toEqual({ cleared: 0 });
+    expect((await a.call("POST", `/apps/${ids.app}/findings/clear`)).status).toBe(404);
+  },
+  "POST /apps/:id/checks": async () => {
+    const live = { deployedUrl: "https://secret-b.example", urlAuthorized: true };
+    const { id } = (await b.call("POST", "/apps", { name: "Live B", riskTier: "team", ...live })).body;
+    expect((await b.call("POST", `/apps/${id}/checks`)).status).toBe(202);
+    expect((await a.call("POST", `/apps/${id}/checks`)).status).toBe(404);
+    expect((await b.call("GET", `/apps/${id}/scans`)).body).toHaveLength(1);
+    // The other tests count what's here.
+    await ownerDb.delete(schema.app).where(eq(schema.app.id, id));
+  },
   "GET /scans/:id": async () => {
     expect((await b.call("GET", `/scans/${ids.scan}`)).status).toBe(200);
     expect((await a.call("GET", `/scans/${ids.scan}`)).status).toBe(404);

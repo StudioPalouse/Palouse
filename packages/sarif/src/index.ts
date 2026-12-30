@@ -464,3 +464,90 @@ export function readScan(raw: unknown): ScanReport {
     review: null,
   };
 }
+
+const part = z.object({ ok: z.boolean(), ms: z.number().nonnegative(), error: z.string().nullable() });
+const urlCheck = z.object({
+  error: z.string().nullable(),
+  page: part,
+  scripts: part,
+  problems: z
+    .array(
+      z.object({
+        rule: z.enum([
+          "palouse-service-key-live",
+          "palouse-security-headers",
+          "palouse-cookie-settings",
+          "palouse-no-https",
+        ]),
+        about: z.string().max(100),
+        severity: z.enum(SEVERITIES),
+        title: z.string(),
+        message: z.string(),
+        // It's shown as a link.
+        path: z
+          .string()
+          .max(3_000)
+          .regex(/^https?:\/\//),
+      }),
+    )
+    .max(50),
+  notes: z.array(z.string()).max(10),
+  files: z.number().int().nonnegative(),
+});
+/**
+ * What the check of a live address sends back. It read an outside website, so it's checked like the scanner's answer.
+ * Its own tool names keep its findings apart: a scan of the code never closes one, and it never closes one of theirs.
+ */
+export function readUrlCheck(raw: unknown): ScanReport {
+  const read = urlCheck.safeParse(raw);
+  const data = read.data;
+  const report = {
+    runs: [],
+    findings: [],
+    notes: [],
+    files: 0,
+    seen: 0,
+    skipped: [],
+    vulnerabilityDataAt: null,
+    source: null,
+    review: null,
+  };
+  if (!data) return { ...report, error: "The check's results couldn't be read" };
+  if (data.error) return { ...report, error: clean(data.error, 500) };
+  const run = (tool: string, p: z.output<typeof part>): ToolRun => ({
+    tool,
+    version: "1",
+    ok: p.ok,
+    ms: Math.round(p.ms),
+    error: p.ok ? null : clean(p.error ?? "It stopped with an error", 200),
+    complete: true,
+  });
+  return {
+    ...report,
+    error: null,
+    runs: [run("live-page", data.page), run("live-scripts", data.scripts)],
+    findings: data.problems.map((p) => {
+      const key = p.rule === "palouse-service-key-live";
+      return {
+        // Not the path: a script gets a new name every time the app is built.
+        fingerprint: hash("live", p.rule, p.about),
+        category: key ? "secrets" : "config",
+        severity: p.severity,
+        confidence: "high",
+        reach: "live",
+        ruleId: p.rule,
+        title: clean(p.title, 200),
+        message: clean(p.message, 1_500),
+        path: clean(p.path, 1_000),
+        line: null,
+        snippet: null,
+        package: null,
+        link: null,
+        tools: [key ? "live-scripts" : "live-page"],
+        review: null,
+      };
+    }),
+    notes: data.notes.map((n) => clean(n, 1_000)),
+    files: data.files,
+  };
+}

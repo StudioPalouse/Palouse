@@ -95,7 +95,10 @@ export {
   updateRequest,
 } from "./requests.ts";
 export {
+  CHECK_ADDRESS,
+  checkedHost,
   claimScan,
+  clearLeftFindings,
   failScan,
   finishScan,
   getFinding,
@@ -104,6 +107,8 @@ export {
   listScans,
   mayUpload,
   releaseScan,
+  repeatCheck,
+  requestCheck,
   requestScan,
   requestUploadScan,
   reviewedBefore,

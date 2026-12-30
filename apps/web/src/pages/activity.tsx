@@ -21,6 +21,7 @@ const ACTIONS: Record<string, string> = {
   "app.updated": "changed",
   "app.retired": "retired",
   "app.repo_changed": "saw a change to the repo of",
+  "app.findings_cleared": "cleared findings that can't be checked again on",
   "app.restored": "brought back",
   "request.requested": "asked for the app",
   "request.changed": "changed the request for",
@@ -31,6 +32,8 @@ const ACTIONS: Record<string, string> = {
   "request.added": "added an app for the request",
   "scan.requested": "started a scan of",
   "scan.finished": "finished scanning",
+  "url_check.requested": "started a check of the live address of",
+  "url_check.finished": "finished checking the live address of",
   "scan.uploaded": "uploaded code to scan for",
   "system.created": "added the system",
   "system.deleted": "deleted the system",
@@ -301,8 +304,9 @@ function Entry({ event }: { event: AuditEvent }) {
       ))}
       {aboutEntry(event) && <p className="small [overflow-wrap:anywhere]">{aboutEntry(event)}</p>}
       {typed.length > 0 && <p className="small">Changed: {typed.join(", ")}</p>}
+      {event.action === "app.findings_cleared" && <p className="small">Findings: {show(event.after?.cleared)}</p>}
       {event.after?.ownRequest === true && <p className="small">Decided on their own request</p>}
-      {event.action === "scan.finished" && event.after && (
+      {(event.action === "scan.finished" || event.action === "url_check.finished") && event.after && (
         <p className="small [overflow-wrap:anywhere]">
           {event.after.result === "failed"
             ? `It failed. ${show(event.after.error ?? "Some checks didn't finish.")} `

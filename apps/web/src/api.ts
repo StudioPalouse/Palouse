@@ -242,10 +242,10 @@ export const queries = {
       `/v1/findings?state=${state}${appId ? `&appId=${encodeURIComponent(appId)}` : ""}`,
     ),
   finding: (id: string) => get<FindingDetail>(["findings", id], `/v1/findings/${encodeURIComponent(id)}`),
-  /** `last` is part of the key, so the list is read again when a scan starts or ends. */
-  scans: (appId: string, last: ScanSummary | null) =>
+  /** The newest ones are part of the key, so the list is read again when one starts or ends. So is `at`. */
+  scans: (appId: string, last: (ScanSummary | null)[], at: string) =>
     get<ScanSummary[]>(
-      ["scans", appId, last?.id ?? "", last?.status ?? ""],
+      ["scans", appId, at, ...last.map((s) => `${s?.id} ${s?.status}`)],
       `/v1/apps/${encodeURIComponent(appId)}/scans`,
     ),
   scan: (id: string) => get<Scan>(["scan", id], `/v1/scans/${encodeURIComponent(id)}`),
@@ -306,6 +306,8 @@ export const api = {
   decideRequest: (id: string, input: DecideRequestInput) =>
     call<AppRequestDetail>("POST", `/v1/requests/${id}/decision`, input),
   scan: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/scans`),
+  checkAddress: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/checks`),
+  clearLeftFindings: (id: string) => call<{ cleared: number }>("POST", `/v1/apps/${id}/findings/clear`),
   uploadCode: (id: string, zip: File) => call<ScanSummary>("POST", `/v1/apps/${id}/source`, zip),
   fixPrompt: (appId: string, findingId?: string) =>
     call<FixPrompt>("GET", `/v1/apps/${appId}/fix-prompt${findingId ? `?findingId=${findingId}` : ""}`),

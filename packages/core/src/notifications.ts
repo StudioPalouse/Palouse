@@ -75,6 +75,7 @@ export function listNotifications(ctx: Context): Promise<Notifications> {
         artifact: { id: artifact.id, name: artifact.name },
         aiRequest: { id: aiRequest.id, name: aiRequest.title },
         counts: scan.counts,
+        scanKind: scan.kind,
       })
       .from(notification)
       .leftJoin(app, and(eq(app.organizationId, notification.organizationId), eq(app.id, notification.appId)))
@@ -118,7 +119,16 @@ export function listNotifications(ctx: Context): Promise<Notifications> {
       .limit(1);
     return {
       notifications: rows.map(
-        ({ notification: n, app: about, request, useCase: used, artifact: made, aiRequest: asked, counts }) => ({
+        ({
+          notification: n,
+          app: about,
+          request,
+          useCase: used,
+          artifact: made,
+          aiRequest: asked,
+          counts,
+          scanKind,
+        }) => ({
           id: n.id,
           type: n.type,
           app: about,
@@ -127,6 +137,7 @@ export function listNotifications(ctx: Context): Promise<Notifications> {
           artifact: made,
           aiRequest: asked,
           scanId: n.scanId,
+          scanKind,
           counts,
           detail: n.detail,
           read: n.readAt !== null,

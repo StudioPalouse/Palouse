@@ -27,6 +27,8 @@ export const microsoft = await startFakeMicrosoft();
 export const entraClient = createEntra(microsoft.config);
 /** Nothing runs scans unless a test says what should. All test files share one queue. */
 export const scans: { onScan: () => void } = { onScan: () => {} };
+/** The same for checks of live addresses. */
+export const checks: { onCheck: () => void } = { onCheck: () => {} };
 /** What the stand-in for GitHub signs its messages with. */
 export const HOOK_SECRET = "only-for-tests";
 export const uploadsDir = await mkdtemp(path.join(tmpdir(), "palouse-uploads-"));
@@ -43,6 +45,7 @@ export const server = createServer({
   github: githubClient,
   entra: entraClient,
   onScan: () => scans.onScan(),
+  onCheck: () => checks.onCheck(),
   uploads,
   readPublic: (...args) => sites.get(...args),
 });
