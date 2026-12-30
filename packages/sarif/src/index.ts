@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 import {
   compareVersions,
   type FindingReview,
+  type ListedPackage,
+  PACKAGE_GAPS,
   type Package,
+  type PackageGap,
   packageAdvice,
   type Reach,
   type ScanReview,
@@ -60,6 +63,8 @@ export type ScanReport = {
   vulnerabilityDataAt: Date | null;
   /** What the code says about the systems it uses. Null when that wasn't read. */
   signs: Signs | null;
+  /** Every package in its lockfiles, and which files are missing. Null when they weren't listed. */
+  packages: Packages | null;
   /** The code, for the AI review. */
   source: Source | null;
   /** What the AI review said, once it has run. */
@@ -159,6 +164,37 @@ const signs = z.object({
   complete: z.boolean(),
 });
 export type Signs = z.output<typeof signs>;
+const packages = z.object({
+  list: z
+    .array(
+      z.object({
+        ecosystem: z.string().regex(/^[a-z][a-z0-9.+-]{0,30}$/),
+        name: z.string(),
+        version: z.string(),
+        path: z.string(),
+        direct: z.boolean().nullable(),
+        dev: z.boolean(),
+      }),
+    )
+    .max(20_000),
+  missing: z.array(z.object({ path: z.string(), why: z.enum(PACKAGE_GAPS) })).max(200),
+  cut: z.boolean(),
+});
+export type Packages = { list: ListedPackage[]; missing: { path: string; why: PackageGap }[]; cut: boolean };
+function readPackages({ list, missing, cut }: z.output<typeof packages>): Packages {
+  const cleaned = list.map((p) => ({
+    ...p,
+    name: clean(p.name, 300),
+    version: clean(p.version, 200),
+    path: clean(p.path, 1_000),
+  }));
+  const named = cleaned.filter((p) => p.name && p.version && p.path);
+  return {
+    list: named,
+    missing: missing.map((m) => ({ ...m, path: clean(m.path, 1_000) })),
+    cut: cut || named.length < list.length,
+  };
+}
 /** The code for the AI review, with its secrets taken out in the scanner. It's never stored. */
 export type Source = z.output<typeof source>;
 const output = z.object({
@@ -187,6 +223,7 @@ const output = z.object({
     .default([]),
   /** Missing from scanners that don't look for it. A bad one never costs a scan its findings. */
   signs: signs.nullish().catch(null),
+  packages: packages.nullish().catch(null),
   /** Only when it was asked for. */
   source: source.optional(),
   /** Reported files that aren't part of the running app. Missing from scanners that don't check. */
@@ -387,6 +424,7 @@ export function readScan(raw: unknown): ScanReport {
     skipped: [],
     vulnerabilityDataAt: null,
     signs: null,
+    packages: null,
     source: null,
     review: null,
   });
@@ -486,6 +524,7 @@ export function readScan(raw: unknown): ScanReport {
       safe && data.signs && runs.some((r) => r.tool === "palouse" && r.ok)
         ? { ...data.signs, list: data.signs.list.map((s) => ({ ...s, path: clean(s.path, 1_000) })) }
         : null,
+    packages: safe && data.packages ? readPackages(data.packages) : null,
     source: (safe && data.source) || null,
     review: null,
   };
@@ -538,6 +577,7 @@ export function readUrlCheck(raw: unknown): ScanReport {
     skipped: [],
     vulnerabilityDataAt: null,
     signs: null,
+    packages: null,
     source: null,
     review: null,
   };

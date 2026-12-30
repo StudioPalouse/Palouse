@@ -80,6 +80,7 @@ const scan = async (appId: string, list: Sign[], complete = true) => {
       skipped: [],
       vulnerabilityDataAt: null,
       signs: { list, complete },
+      packages: null,
       source: null,
       review: null,
     },

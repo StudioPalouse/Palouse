@@ -16,6 +16,7 @@ import {
   ReleaseStatus,
   useScan,
 } from "./findings.tsx";
+import { AppPackages } from "./packages.tsx";
 import { RequestList } from "./requests.tsx";
 import { UploadCode } from "./upload.tsx";
 
@@ -329,6 +330,7 @@ export function AppDetail() {
             </dl>
           </section>
           <AppSystems app={app} />
+          {app.canEdit && <AppPackages app={app} />}
         </aside>
       </div>
     </>

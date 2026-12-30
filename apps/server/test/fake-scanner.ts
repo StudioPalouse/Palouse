@@ -18,6 +18,14 @@ const answer = JSON.stringify({
     ],
     complete: true,
   },
+  packages: {
+    list: [
+      { ecosystem: "npm", name: "marked", version: "0.3.5", path: "package-lock.json", direct: true, dev: false },
+      { ecosystem: "npm", name: "minimist", version: "1.2.0", path: "package-lock.json", direct: true, dev: true },
+    ],
+    missing: [{ path: "old/bun.lockb", why: "unread" }],
+    cut: false,
+  },
 });
 /** What the real one adds when the AI review is on. */
 const source = {

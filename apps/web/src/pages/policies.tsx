@@ -37,6 +37,10 @@ export function SecurityPolicy() {
           calls, each with its file and line. We don't keep a setting's value or the rest of an address.
         </li>
         <li>
+          We keep the names and versions of the packages in your lockfiles, from the last scan that could read them.
+          Members see them only for apps whose findings they can see.
+        </li>
+        <li>
           Your code goes to an AI company only if an admin turns on <Link to="/ai-policy">AI review</Link>. It's off to
           start with.
         </li>

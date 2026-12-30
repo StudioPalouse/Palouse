@@ -3,7 +3,8 @@ import { compareVersions, type FixPrompt, PRIORITIES, type ScanReview, SEVERITIE
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
-import { mostUrgent, visibleTo } from "./scans.ts";
+import { mostUrgent } from "./scans.ts";
+import { visibleTo } from "./visible.ts";
 
 const { app, appSource, finding, person, scan } = schema;
 type Row = typeof finding.$inferSelect;

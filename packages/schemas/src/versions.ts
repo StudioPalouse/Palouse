@@ -26,6 +26,41 @@ export function compareVersions(a: string, b: string): number {
   return x.pre.localeCompare(y.pre, "en", { numeric: true });
 }
 
+/**
+ * Reads versions as people and advisories write them: "4.17.20", "4.17.x", "<4.17.21", ">=1.0, <1.2.6", with "||"
+ * between choices. The answer is null for a version that can't be compared. Null instead of a test for a bad range.
+ */
+export function versionRange(text: string): ((version: string) => boolean | null) | null {
+  const tests: ((version: string) => boolean)[][] = [];
+  for (const choice of text.split("||")) {
+    const all: ((version: string) => boolean)[] = [];
+    const rest = choice.replace(
+      /\s{0,20}(<=|>=|==?|!=|<|>)\s{0,20}([^\s,<>=!]+)|\s{0,20}([^\s,<>=!]+)/g,
+      (_, how, given, bare) => {
+        const wanted = String(given ?? bare);
+        const line = /^v?(\d+(?:\.\d+)*)\.[x*]$/i.exec(wanted)?.[1];
+        if (line && (!how || /^==?$/.test(how))) {
+          const depth = line.split(".").length;
+          all.push((v) => same(v, line, depth));
+        } else if (parts(wanted) && !/[x*]$/i.test(wanted)) {
+          all.push((v) => {
+            const order = compareVersions(v, wanted);
+            if (how === "<") return order < 0;
+            if (how === "<=") return order <= 0;
+            if (how === ">") return order > 0;
+            if (how === ">=") return order >= 0;
+            return how === "!=" ? order !== 0 : order === 0;
+          });
+        } else return "?";
+        return "";
+      },
+    );
+    if (!all.length || /[^\s,]/.test(rest)) return null;
+    tests.push(all);
+  }
+  return (version) => (parts(version) ? tests.some((all) => all.every((fits) => fits(version))) : null);
+}
+
 /** "8.3.7, 8.2.5, 7.3.8" is one fix for each line of releases. */
 const fixesIn = (fixedIn: string) =>
   fixedIn

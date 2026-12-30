@@ -118,6 +118,31 @@ test("scan an app and follow a finding", async ({ page }, info) => {
   await expect(systems.getByText(`Dispatch ${info.project.name} added.`)).toBeVisible();
   await check(page);
 
+  // The list of what it's built from, with the file that couldn't be read.
+  const packages = page.getByRole("region", { name: "Packages" });
+  await expect(packages.getByText("2 packages, 1 only for development.")).toBeVisible();
+  await packages.getByText("Not complete: 1 file").click();
+  await expect(packages.getByText("old/bun.lockb couldn't be read.")).toBeVisible();
+  const saving = page.waitForEvent("download");
+  await packages.getByRole("button", { name: "Download as CycloneDX" }).click();
+  expect((await saving).suggestedFilename()).toMatch(/^palouse-.+-packages-.+\.cdx\.json$/);
+  await check(page);
+  const here = page.url();
+  await page.goto("/findings");
+  await page.getByRole("link", { name: "Search packages" }).click();
+  await page.getByLabel("Package", { exact: true }).fill("marked");
+  await page.getByLabel("Versions (optional)").fill("newest");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByText(/^Write the versions like/)).toBeVisible();
+  await page.getByLabel("Versions (optional)").fill("<4");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const using = page.getByRole("region", { name: "Apps that use it" });
+  await expect(using.getByText("marked 0.3.5").first()).toBeVisible();
+  await page.getByText(/not fully checked$/).click();
+  await check(page);
+  await shot("packages");
+  await page.goto(here);
+
   const canRead = await allowCopying(page.context());
   await page.getByRole("button", { name: "Copy fix prompt" }).click();
   await expect(page.getByText(/^Copied \d+ findings/)).toBeVisible();

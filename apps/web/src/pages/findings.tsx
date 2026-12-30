@@ -91,7 +91,11 @@ export function Findings() {
         ]
           .filter(Boolean)
           .join(" ")}
-      />
+      >
+        <Link to="/packages" className="btn">
+          Search packages
+        </Link>
+      </PageHeader>
       <div className="flex flex-wrap items-center gap-2">
         <fieldset className="choices" aria-label="Show">
           {(Object.keys(FILTERS) as (keyof typeof FILTERS)[]).map((key) => (

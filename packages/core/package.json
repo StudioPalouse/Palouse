@@ -6,11 +6,17 @@
   "license": "AGPL-3.0-only",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@cyclonedx/cyclonedx-library": "^10.5.1",
     "@palouse/db": "workspace:*",
     "@palouse/ingest": "workspace:*",
     "@palouse/safe-fetch": "workspace:*",
     "@palouse/sarif": "workspace:*",
     "@palouse/schemas": "workspace:*",
     "drizzle-orm": "^0.45.4"
+  },
+  "devDependencies": {
+    "ajv": "^8.21.0",
+    "ajv-formats": "^3.0.1",
+    "ajv-formats-draft2019": "^1.6.1"
   }
 }

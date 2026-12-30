@@ -3,8 +3,8 @@ import type { Notifications } from "@palouse/schemas";
 import { and, count, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { seenAiRequests } from "./ai-access.ts";
 import { type Context, inTenant } from "./context.ts";
-import { visibleTo } from "./scans.ts";
 import { seenArtifacts, seenUseCases } from "./submission-access.ts";
+import { visibleTo } from "./visible.ts";
 
 const { aiRequest, app, appRequest, artifact, member, notification, person, scan, useCase } = schema;
 type News = Pick<

@@ -134,6 +134,18 @@ beforeAll(async () => {
     .insert(schema.seenSystem)
     .values({ ...seen, nameKey: "netsuite", name: "NetSuite", evidence: ["Secret B file"], signs: ["host:x"] });
   await ownerDb.insert(schema.seenHost).values({ ...seen, host: "erp.secret-b.net", places: ["Secret B file"] });
+  await ownerDb
+    .insert(schema.packageList)
+    .values({ ...seen, scanId: ids.scan, listedAt: new Date(), missing: [], cut: false });
+  await ownerDb.insert(schema.appPackage).values({
+    ...seen,
+    ecosystem: "npm",
+    name: "secret-b",
+    nameKey: "secret-b",
+    version: "1.0.0",
+    path: "package-lock.json",
+    dev: false,
+  });
   const [person] = await ownerDb.select().from(schema.member).where(eq(schema.member.organizationId, b.id));
   const [news] = await ownerDb
     .insert(schema.notification)
@@ -248,6 +260,20 @@ const cases: Record<string, () => Promise<void>> = {
     expect((await b.call("GET", "/findings")).body.findings).toHaveLength(1);
     await seesNothing("/findings");
     await seesNothing(`/findings?appId=${ids.app}`);
+  },
+  "GET /packages": async () => {
+    expect((await b.call("GET", "/packages?name=secret-b")).body.results).toHaveLength(1);
+    const { results, unchecked } = (await a.call("GET", "/packages?name=secret-b")).body;
+    expect(results).toEqual([]);
+    expect(unchecked.map((u: { id: string }) => u.id)).not.toContain(ids.app);
+  },
+  "GET /apps/:id/packages": async () => {
+    expect((await b.call("GET", `/apps/${ids.app}/packages`)).body.total).toBe(1);
+    expect((await a.call("GET", `/apps/${ids.app}/packages`)).status).toBe(404);
+  },
+  "GET /apps/:id/packages/download": async () => {
+    expect((await b.call("GET", `/apps/${ids.app}/packages/download`)).status).toBe(200);
+    expect((await a.call("GET", `/apps/${ids.app}/packages/download`)).status).toBe(404);
   },
   "GET /findings/:id": async () => {
     expect((await b.call("GET", `/findings/${ids.finding}`)).status).toBe(200);
