@@ -1,8 +1,13 @@
 import { schema, type Tx } from "@palouse/db";
 import {
   aiProfileInput,
+  amountText,
+  COST_PERIOD_LABEL,
+  COST_PERIODS,
+  type Cost,
   CRITICALITIES,
   CRITICALITY_LABEL,
+  CURRENCIES,
   createPersonInput,
   createSystemInput,
   createTeamInput,
@@ -17,6 +22,7 @@ import {
   OWNER_KINDS,
   OWNER_LABEL,
   type OwnerKind,
+  parseAmount,
   parseCsv,
   RISK_LEVEL_LABEL,
   RISK_LEVELS,
@@ -32,7 +38,7 @@ import { type Context, inTenant, requireModule, requireRole } from "./context.ts
 import { addPerson, addTeam, changePerson, type PersonRow, type TeamRow } from "./directory.ts";
 import { AppError } from "./errors.ts";
 import { DATASET_MODULE, inOwnerCell, KIND_LABEL } from "./export.ts";
-import { addOwner, addSystem, holdSystems, updateDetails } from "./systems.ts";
+import { addOwner, addSystem, costOf, holdSystems, type SystemRow, updateDetails } from "./systems.ts";
 import { addVendor, changeVendor } from "./vendors.ts";
 
 const { aiProfile, person, systemOwner, team, vendor } = schema;
@@ -57,6 +63,27 @@ function yesOrNo(header: string, cell: string): boolean {
   if (["yes", "y", "true", "1"].includes(plain(cell))) return true;
   if (["no", "n", "false", "0"].includes(plain(cell))) return false;
   throw bad(`${header}: use Yes or No`);
+}
+
+/** Spreadsheets write it as 1,200. */
+function wholeNumber(header: string, cell: string): number {
+  const digits = cell.replace(/^\d{1,3}(,\d{3})+$/, (n) => n.replaceAll(",", ""));
+  if (!/^\d+$/.test(digits)) throw bad(`${header}: Enter a whole number`);
+  return Number(digits);
+}
+/** A cell that's blank keeps what's there now, so a file can correct only the currency. */
+function costFrom(cells: Cells, now: Cost | null): Cost | undefined {
+  if (!cells.cost && !cells.currency && !cells.costPeriod) return undefined;
+  const amount = cells.cost ?? (now && amountText(now));
+  const currency = cells.currency?.toUpperCase() ?? now?.currency;
+  const period = cells.costPeriod
+    ? oneOf("Cost period", cells.costPeriod, COST_PERIODS, COST_PERIOD_LABEL)
+    : now?.period;
+  if (!amount || !currency || !period) throw bad("Fill in Cost, Currency and Cost period together");
+  if (!CURRENCIES.includes(currency)) throw bad(`Currency: "${short(currency)}" isn't a currency code such as USD`);
+  const parsed = parseAmount(amount, currency);
+  if (parsed === null) throw bad(`Cost: "${short(amount)}" isn't an amount in ${currency}, such as 1200`);
+  return { amount: parsed, currency, period };
 }
 
 type Reader<T> = {
@@ -153,6 +180,7 @@ async function holdPeople(tx: Tx, ctx: Context) {
   };
 }
 
+const costNow = (row: SystemRow | undefined) => (row ? costOf(row) : null);
 const systems: Importer = async (tx, ctx) => {
   const known = new Map((await holdSystems(tx, ctx)).map((s) => [s.nameKey, s]));
   const people = await holdPeople(tx, ctx);
@@ -183,8 +211,13 @@ const systems: Importer = async (tx, ctx) => {
   }
 
   return async (cells) => {
+    const cost = costFrom(cells, costNow(known.get(systemKey(cells.name ?? ""))));
     const wanted = read("systems", createSystemInput, {
       ...filled(cells, "name", "vendorName", "category", "description", "url", "statusPageUrl"),
+      ...filled(cells, "renewalDate", "contractUrl"),
+      ...(cells.noticeDays && { noticeDays: wholeNumber("Notice days", cells.noticeDays) }),
+      ...(cells.seats && { seats: wholeNumber("Seats", cells.seats) }),
+      ...(cost && { cost }),
       ...(cells.kind && { kind: oneOf("Kind", cells.kind, SYSTEM_KINDS, KIND_LABEL) }),
       ...(cells.lifecycle && { lifecycle: oneOf("Lifecycle", cells.lifecycle, LIFECYCLES, LIFECYCLE_LABEL) }),
       ...(cells.criticality && {
@@ -198,8 +231,18 @@ const systems: Importer = async (tx, ctx) => {
       throw bad("This is a service. Turn on Services in the organization's settings first.");
     }
     const { name, ...details } = wanted;
+    const now = costNow(current);
+    // Each part is a column of its own.
+    const costChanges = cost
+      ? [
+          ...(now?.amount !== cost.amount ? ["cost"] : []),
+          ...(now?.currency !== cost.currency ? ["currency"] : []),
+          ...(now?.period !== cost.period ? ["costPeriod"] : []),
+        ]
+      : [];
     const same = {
       ...current,
+      ...(!costChanges.length && { cost: wanted.cost }),
       // "Microsoft Corp" is the Microsoft that's already there.
       ...(current?.vendorName &&
         wanted.vendorName &&
@@ -209,7 +252,9 @@ const systems: Importer = async (tx, ctx) => {
     const system = current ? await updateDetails(tx, ctx, current, changes) : await addSystem(tx, ctx, wanted);
     if (!system) throw new AppError(409, "Someone just added a system with this name. Try again.");
     known.set(system.nameKey, system);
-    const changed = current ? Object.keys(changes) : Object.keys(cells);
+    const changed = current
+      ? [...Object.keys(changes).filter((key) => key !== "cost"), ...costChanges]
+      : Object.keys(cells);
     for (const owner of named) {
       const personId = await ownerOf(system.id, owner);
       const key = owns(system.id, personId, owner.kind);
@@ -307,18 +352,18 @@ const aiTools: Importer = async (tx, ctx) => {
     const on = listed.find((s) => s.nameKey === systemKey(cells.name ?? ""));
     if (!on) throw bad(`There's no system called "${short(cells.name ?? "")}". Add it to Systems first.`);
     const current = known.get(on.id);
-    const {
-      riskLevel,
-      expectedUsers: users,
-      ...texts
-    } = filled(cells, "riskLevel", "reviewDue", "expectedUsers", "conditions", "notes");
-    // Spreadsheets write it as 1,200.
-    const expectedUsers = users?.replace(/^\d{1,3}(,\d{3})+$/, (n) => n.replaceAll(",", ""));
-    if (expectedUsers !== undefined && !/^\d+$/.test(expectedUsers)) throw bad("Expected users: Enter a whole number");
+    const { riskLevel, expectedUsers, ...texts } = filled(
+      cells,
+      "riskLevel",
+      "reviewDue",
+      "expectedUsers",
+      "conditions",
+      "notes",
+    );
     const wanted = {
       ...texts,
       ...(riskLevel ? { riskLevel: oneOf("Risk level", riskLevel, RISK_LEVELS, RISK_LEVEL_LABEL) } : {}),
-      ...(expectedUsers ? { expectedUsers: Number(expectedUsers) } : {}),
+      ...(expectedUsers ? { expectedUsers: wholeNumber("Expected users", expectedUsers) } : {}),
     };
     const kept = current && {
       riskLevel: current.riskLevel,

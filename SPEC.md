@@ -28,7 +28,7 @@ Palouse has one sign-in, one database and one list of systems. Apps, findings, p
 
 | Module | What it adds | Needs |
 |---|---|---|
-| **Systems** | Details for each system: description, category, lifecycle, criticality, owners, support route, status updates and logo. People and Teams pages, the starter catalog, and import and export | Nothing |
+| **Systems** | Details for each system: description, category, lifecycle, criticality, owners, support route, status updates, logo, and renewal date, cost, seats and contract link. People and Teams pages, the starter catalog, and import and export | Nothing |
 | **Services** | Outside providers such as payroll or banking, listed apart from systems | Systems |
 | **Vendors** | A record for each vendor with a contact, status page and security page. Without it, systems still show the vendor's name | Systems |
 | **Use cases** | What the business uses each system for | Systems |
@@ -56,7 +56,8 @@ Either way, Palouse adds the link between an app and a system: which apps use it
 ### How the parts connect
 
 - **Systems named by a scan or an app form** arrive with only a name. They start as a system, active, with medium criticality and no owner, so they show under "Needs attention" on the Overview.
-- **Combining two systems** moves everything that belongs to the one that goes: app links, owners, status updates, logo, use cases, artifacts, incident impacts, AI records and requests. Where both have a value, the one that stays keeps its own, and blanks are filled from the other. For how sensitive the data is, AI risk level and AI capability rulings, the stricter one wins. For usage on the same day, the one that stays wins.
+- **Combining two systems** moves everything that belongs to the one that goes: app links, owners, status updates, logo, use cases, artifacts, incident impacts, AI records and requests. Where both have a value, the one that stays keeps its own, and blanks are filled from the other. For how sensitive the data is, AI risk level and AI capability rulings, the stricter one wins. For usage on the same day, the one that stays wins. Cost moves together with its currency and period.
+- **Cost, seats and the contract link** go only to admins, reviewers and that system's owners. `packages/core` leaves them out for everyone else, on the page and in lists, exports, the API and MCP. MCP never gives out the contract link, and the activity log says only that it changed.
 - **Deleting a system** is refused while an app or an artifact depends on it, including a retired app. The message names them.
 - **An artifact is a light record.** It has a "Register as an app" action that opens the app form with its details filled in. Once the app is saved, the artifact links to it. Apps themselves are never artifacts, so "app" isn't one of the artifact types.
 - **An artifact's environment is a label** that someone typed in. It has nothing to do with the environments in section 8, which come from pipelines.
@@ -75,7 +76,9 @@ Everyone can do what a member can. An empty cell means no.
 | **Systems and services** | | | | | |
 | See systems, services, vendors, people, teams and incidents, and export them | Yes | Yes | Yes | Yes | Yes |
 | Rename or combine systems | | Rename | | Yes | Yes |
-| Edit details, support route and logo | | Yes | | | Yes |
+| See when a system renews and its notice days | Yes | Yes | Yes | Yes | Yes |
+| See its cost, seats and contract link | | Yes | | Yes | Yes |
+| Edit details, support route, renewal, cost and logo | | Yes | | | Yes |
 | Name and remove owners | | Yes | | | Yes |
 | Post and remove status updates | | Yes | | | Yes |
 | Add systems, from the form or the starter catalog | | | | | Yes |
@@ -136,7 +139,7 @@ With every module off, navigation stays as it is today, and Apps is the home pag
 - **Search** opens from the page header, beside notifications, on every size. It covers apps, findings, requests, systems, services, vendors, people, teams, use cases, artifacts and incidents, and only what the person may open.
 - **Requests** lists requests for apps and for AI tools together, with a filter for each kind and for what's waiting on you. Members see their own requests for apps and everyone's requests for AI tools. Without AI governance, requests for apps stay on the Apps page.
 - **Organization settings** gains Modules, AI council, and Import and export. **Account** gains Connected agents.
-- **The Overview** shows systems with an open problem, open incidents, what waits for your review, what has no owner, counts for each part, and, for admins, the getting-started checklist. Recent activity shows only to people who may read the activity log.
+- **The Overview** shows systems with an open problem, open incidents, what renews in the next 90 days or is overdue with the vendor's contact beside it, what waits for your review, what has no owner, counts for each part, and, for admins, the getting-started checklist. Recent activity shows only to people who may read the activity log.
 
 **Addresses.** New pages live at `/requests`, `/services`, `/vendors`, `/use-cases`, `/artifacts`, `/incidents`, `/ai-tools`, `/people`, `/teams`, `/search`, `/import`, `/council` and `/more`, after the organization's name. Those words can't be an organization's address, so one that already uses one gets a new address when this ships, such as `teams-2`.
 
@@ -285,7 +288,7 @@ They all exist now. The number is the phase that added each one, from [docs/mile
 | Table | Phase | Key fields |
 |---|---|---|
 | `organization_settings` | 2 | One row per organization: modules that are on, and when the checklist was dismissed. No row means nothing was chosen. It's a table of its own because the admin portal's login can read all of `organization`. People can read the row of an organization they belong to before it's chosen, because the menu depends on it |
-| `system`, more fields | 2 | kind (system, service), description, category, vendor name, link, status page, lifecycle (evaluating, pilot, active, sunsetting, retired), criticality (low, medium, high, critical), whether people build on it, support kind (email, form), support contact, support team. Phase 3a adds `vendor_id`, and the vendor name becomes a copy of that vendor's |
+| `system`, more fields | 2 | kind (system, service), description, category, vendor name, link, status page, lifecycle (evaluating, pilot, active, sunsetting, retired), criticality (low, medium, high, critical), whether people build on it, support kind (email, form), support contact, support team. Phase 3a adds `vendor_id`, and the vendor name becomes a copy of that vendor's. Later: renewal date, notice days, cost (a whole number of the currency's smallest unit, with its currency and period), seats, contract link |
 | `person`, `team`, more fields | 2 | Person: job title, team. Team: description |
 | `system_owner` | 2 | system, person, kind (business, technical, admin, champion). Unique on all three |
 | `vendor` | 3a | name, name_key, website, status page, security page, contact name, email and phone, notes. Unique on name_key |

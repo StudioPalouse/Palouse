@@ -23,6 +23,7 @@ import {
   plural,
   RISK_LEVEL_LABEL,
   ROLLOUT_STATUS_LABEL,
+  today,
 } from "../format.ts";
 import { PageHeader } from "../layout.tsx";
 import { AiRequestRow, Risk } from "./ai-requests.tsx";
@@ -30,8 +31,6 @@ import { Linked, Listing, Row, textIn } from "./directory.tsx";
 import { Behind, SmallForm, useChange } from "./system.tsx";
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
-/** Where the person is, written as 2026-12-31. */
-const today = () => new Date().toLocaleDateString("en-CA");
 
 const aboutTool = (t: AiTool) =>
   [

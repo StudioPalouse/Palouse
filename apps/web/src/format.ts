@@ -1,4 +1,13 @@
-import type { Classification, ReviewStatus, RiskTier, Role, SystemKind } from "@palouse/schemas";
+import {
+  amountText,
+  type Classification,
+  type Cost,
+  decimalsOf,
+  type ReviewStatus,
+  type RiskTier,
+  type Role,
+  type SystemKind,
+} from "@palouse/schemas";
 
 export {
   AI_REQUEST_KIND_LABEL,
@@ -7,6 +16,7 @@ export {
   ARTIFACT_STATUS_LABEL,
   ARTIFACT_TYPE_LABEL,
   CAPABILITY_RULING_LABEL,
+  COST_PERIOD_LABEL,
   CRITICALITY_LABEL,
   IMPACT_LABEL,
   INCIDENT_STATUS_LABEL,
@@ -50,5 +60,21 @@ const moment = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle
 export const formatDay = (iso: string) => day.format(new Date(iso));
 /** For dates with no time, which would otherwise shift by a day west of UTC. */
 export const formatPlainDay = (date: string) => plainDay.format(new Date(date));
+/** Where the person is, written as 2026-12-31. */
+export const today = () => new Date().toLocaleDateString("en-CA");
+/** The last day to tell the vendor, for a renewal date and how many days it needs. */
+export const noticeBy = (date: string, days: number) =>
+  new Date(Date.parse(date) - days * 86_400_000).toISOString().slice(0, 10);
+/** "$1,200.50 a year". Cents show only when there are some. */
+export function formatCost({ amount, currency, period }: Cost) {
+  const decimals = amount % 10 ** decimalsOf(currency) ? decimalsOf(currency) : 0;
+  const money = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+  return `${money.format(Number(amountText({ amount, currency })))} a ${period}`;
+}
 export const formatMoment = (iso: string) => moment.format(new Date(iso));
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

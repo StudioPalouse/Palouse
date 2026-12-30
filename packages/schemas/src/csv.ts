@@ -72,6 +72,13 @@ export const DATASET_COLUMNS: Record<Dataset, Column[]> = {
     { header: "Criticality", key: "criticality" },
     { header: "Platform", key: "isPlatform", also: ["is platform"] },
     { header: "Owners", key: "owners" },
+    { header: "Renewal date", key: "renewalDate", also: ["renewal", "renews", "renews on"] },
+    { header: "Notice days", key: "noticeDays", also: ["notice", "notice period"] },
+    { header: "Cost", key: "cost" },
+    { header: "Currency", key: "currency" },
+    { header: "Cost period", key: "costPeriod", also: ["billing period"] },
+    { header: "Seats", key: "seats", also: ["seat count", "licenses"] },
+    { header: "Contract link", key: "contractUrl", also: ["contract", "contract url"] },
     { header: "Open status", key: "problem", exportOnly: true },
   ],
   people: [

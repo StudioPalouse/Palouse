@@ -33,7 +33,7 @@ const results = (body: { rows: Row[] }) => body.rows.map((r) => [r.action, r.cha
 const errors = (body: { rows: Row[] }) => body.rows.map((r) => r.error);
 
 const FILE = [
-  "Name,Kind,Vendor,Lifecycle,Criticality,Platform,Status page,Owners,Seat count",
+  "Name,Kind,Vendor,Lifecycle,Criticality,Platform,Status page,Owners,Cost center",
   "Teams,System,Microsoft,Active,High,No,,Jane Doe <jane@example.com> (Business owner); sam@example.com; Lee Park (Administrator),300",
   "Microsoft Copilot,system,microsoft,pilot,medium,yes,,,",
   'Principal 401(k),Service,Principal,,critical,,https://status.principal.example,"Jane Doe <jane@example.com> (Technical)",',
@@ -47,7 +47,7 @@ describe("importing systems", () => {
     expect(await preview("systems", FILE)).toMatchObject({
       applied: false,
       counts: { create: 3, error: 0 },
-      ignored: ["Seat count"],
+      ignored: ["Cost center"],
     });
     expect([await list("/systems"), await list("/vendors"), (await log()).length]).toEqual([[], [], before]);
 
@@ -140,6 +140,56 @@ describe("importing systems", () => {
       new Set(["This is a service. Turn on Services in the organization's settings first."]),
     );
     expect(await text("systems")).not.toContain("Benefits");
+  });
+});
+
+describe("renewals and cost in a file", () => {
+  const HEAD = "Name,Renewal date,Notice days,Cost,Currency,Cost period,Seats,Contract link";
+  const LINK = "https://files.example/contract/9";
+
+  it("come in, go out and come back the same, and correct one part at a time", async () => {
+    const row = `Teams,2027-03-31,"1,000","12,000.50",usd,year,"1,200",${LINK}`;
+    expect(results(await load("systems", `${HEAD}\n${row}\nBox,,,900,JPY,Month,0,`))).toMatchObject([
+      ["create", expect.anything()],
+      ["create", expect.anything()],
+    ]);
+    const details = async (name: string) =>
+      (await list("/systems")).find((s: { name: string }) => s.name === name).details;
+    expect(await details("Teams")).toMatchObject({
+      renewalDate: "2027-03-31",
+      noticeDays: 1000,
+      contract: { cost: { amount: 1_200_050, currency: "USD", period: "year" }, seats: 1200, url: LINK },
+    });
+    expect((await details("Box")).contract).toEqual({
+      cost: { amount: 900, currency: "JPY", period: "month" },
+      seats: 0,
+      url: null,
+    });
+    const file = await text("systems");
+    expect(file).toContain(`2027-03-31,1000,12000.50,USD,Year,1200,${LINK}`);
+    expect((await preview("systems", file)).counts).toMatchObject({ unchanged: 2, update: 0, error: 0 });
+    // Only the currency, so the amount stays what people read.
+    expect(results(await load("systems", "Name,Currency\nBox,EUR"))).toEqual([["update", ["Currency"]]]);
+    expect((await details("Box")).contract.cost).toEqual({ amount: 90_000, currency: "EUR", period: "month" });
+    expect(results(await load("systems", "Name,Cost,Cost period\nTeams,13000,year"))).toEqual([["update", ["Cost"]]]);
+  });
+
+  it("say what's wrong with a cell, and need a cost's three parts", async () => {
+    const wrong: [string, RegExp][] = [
+      ["31/03/2027,,,,,,", /Renewal date: Enter a date like/],
+      [",soon,,,,,", /Notice days: Enter a whole number/],
+      [",,12,,,,", /Cost, Currency and Cost period together/],
+      [",,12,DOLLAR,year,,", /Currency: "DOLLAR"/],
+      [",,12.505,USD,year,,", /Cost: "12.505"/],
+      [",,-12,USD,year,,", /Cost: "-12"/],
+      [",,12,USD,decade,,", /Cost period: "decade"/],
+      [",,,,,2.5,", /Seats: Enter a whole number/],
+      [",,,,,,http://files.example/x", /Contract link: Enter a web address that starts with https/],
+    ];
+    const { rows } = await preview("systems", [HEAD, ...wrong.map(([row], i) => `S${i},${row}`)].join("\n"));
+    rows.forEach((r: Row, i: number) => {
+      expect(r.error).toMatch(wrong[i]?.[1] as RegExp);
+    });
   });
 });
 

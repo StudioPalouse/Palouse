@@ -1,6 +1,10 @@
 import {
+  amountText,
+  COST_PERIODS,
+  type CostPeriod,
   CRITICALITIES,
   type CreateSystemInput,
+  CURRENCIES,
   helpDesk,
   helpLink,
   LIFECYCLES,
@@ -8,6 +12,7 @@ import {
   LOGO_TYPES,
   OWNER_KINDS,
   type OwnerKind,
+  parseAmount,
   type SystemStatus as Status,
   type SystemKind,
   type SystemPage,
@@ -21,15 +26,20 @@ import { type ReactNode, useState } from "react";
 import { ApiError, api, modulesOn, queries, queryClient } from "../api.ts";
 import {
   CLASS_LABEL,
+  COST_PERIOD_LABEL,
   CRITICALITY_LABEL,
+  formatCost,
   formatMoment,
+  formatPlainDay,
   IMPACT_LABEL,
   KIND_PATH,
   LIFECYCLE_LABEL,
+  noticeBy,
   OWNER_LABEL,
   plural,
   SYSTEM_STATUS_LABEL,
   TIER_LABEL,
+  today,
 } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { SiteIcon, SystemLogo } from "../logo.tsx";
@@ -227,6 +237,7 @@ export function SystemDetail() {
               <VendorContact vendor={vendor} />
             </Card>
           )}
+          <RenewalCard system={system} />
           {details.canEdit && <LogoCard system={system} />}
           <RenameCard system={system} />
           {system.canDelete && (
@@ -462,6 +473,137 @@ function SupportForm({ system, close }: { system: SystemPage; close: () => void 
           </option>
         ))}
       </SelectField>
+    </SmallForm>
+  );
+}
+
+function RenewalCard({ system }: { system: SystemPage }) {
+  const { renewalDate, noticeDays, contract, canEdit, kind } = system.details;
+  const { cost, seats, url } = contract ?? {};
+  const anything = renewalDate || noticeDays !== null || cost || typeof seats === "number" || url;
+  return (
+    <Card title="Renewal">
+      {anything ? (
+        <dl className="facts w-full">
+          <dt>Renews</dt>
+          <dd>
+            {renewalDate ? formatPlainDay(renewalDate) : "Not set"}
+            {renewalDate && renewalDate < today() && <strong className="font-semibold">, and that's overdue</strong>}
+          </dd>
+          {noticeDays !== null && (
+            <>
+              <dt>Notice</dt>
+              <dd>
+                {plural(noticeDays, "day")}
+                {renewalDate && `, so tell the vendor by ${formatPlainDay(noticeBy(renewalDate, noticeDays))}`}
+              </dd>
+            </>
+          )}
+          {contract && (
+            <>
+              <dt>Cost</dt>
+              <dd>{cost ? formatCost(cost) : "Not set"}</dd>
+              <dt>Seats</dt>
+              <dd>{seats?.toLocaleString("en-US") ?? "Not set"}</dd>
+              <dt>Contract</dt>
+              <dd className="[overflow-wrap:anywhere]">{url ? <Out href={url} /> : "Not set"}</dd>
+            </>
+          )}
+        </dl>
+      ) : (
+        <p>Nobody has said when it renews yet.{!canEdit && ` An admin or one of this ${kind}'s owners can.`}</p>
+      )}
+      <p className="small muted">
+        {contract
+          ? `Only admins, reviewers and this ${kind}'s owners see the cost, seats and contract.`
+          : `Admins, reviewers and this ${kind}'s owners can also see its cost, seats and contract.`}
+      </p>
+      {canEdit && (
+        <Behind label={anything ? "Change renewal" : "Add renewal details"}>
+          {(close) => <RenewalForm system={system} close={close} />}
+        </Behind>
+      )}
+    </Card>
+  );
+}
+
+const CURRENCY_NAMES = new Intl.DisplayNames("en-US", { type: "currency" });
+
+function RenewalForm({ system, close }: { system: SystemPage; close: () => void }) {
+  const { renewalDate, noticeDays, contract } = system.details;
+  const save = useChange(async (form: FormData) => {
+    const number = (key: string) => (textIn(form, key) ? Number(textIn(form, key)) : null);
+    const [typed, currency] = [textIn(form, "cost"), textIn(form, "currency")];
+    const amount = typed ? parseAmount(typed, currency) : null;
+    if (typed && amount === null) throw new Error(`Enter the cost as an amount in ${currency}, such as 1200`);
+    await api.updateSystem(system.id, {
+      renewalDate: textIn(form, "renewalDate") || null,
+      noticeDays: number("noticeDays"),
+      cost: amount === null ? null : { amount, currency, period: textIn(form, "period") as CostPeriod },
+      seats: number("seats"),
+      contractUrl: textIn(form, "contractUrl") || null,
+    });
+  }, close);
+  return (
+    <SmallForm save={save} action="Save" onCancel={close} onSubmit={save.mutate}>
+      <TextField
+        label="Renewal date"
+        name="renewalDate"
+        type="date"
+        min="2000-01-01"
+        defaultValue={renewalDate ?? ""}
+      />
+      <TextField
+        label="Notice days"
+        name="noticeDays"
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={1095}
+        defaultValue={noticeDays ?? ""}
+        hint="How long before that date the vendor needs to hear you're leaving."
+      />
+      <TextField
+        label="Cost"
+        name="cost"
+        inputMode="decimal"
+        autoComplete="off"
+        maxLength={30}
+        defaultValue={contract?.cost ? amountText(contract.cost) : ""}
+        hint="The total, not the price of one seat."
+      />
+      <SelectField label="Currency" name="currency" defaultValue={contract?.cost?.currency ?? "USD"}>
+        {CURRENCIES.map((c) => (
+          <option key={c} value={c}>
+            {c}, {CURRENCY_NAMES.of(c)}
+          </option>
+        ))}
+      </SelectField>
+      <SelectField label="Paid every" name="period" defaultValue={contract?.cost?.period ?? "year"}>
+        {COST_PERIODS.map((p) => (
+          <option key={p} value={p}>
+            {COST_PERIOD_LABEL[p]}
+          </option>
+        ))}
+      </SelectField>
+      <TextField
+        label="Seats"
+        name="seats"
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={10_000_000}
+        defaultValue={contract?.seats ?? ""}
+      />
+      <TextField
+        label="Link to the contract"
+        name="contractUrl"
+        type="url"
+        maxLength={2000}
+        autoComplete="off"
+        placeholder="https://"
+        defaultValue={contract?.url ?? ""}
+      />
     </SmallForm>
   );
 }

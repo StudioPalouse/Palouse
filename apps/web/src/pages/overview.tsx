@@ -1,15 +1,17 @@
-import type { GettingStarted } from "@palouse/schemas";
+import type { GettingStarted, Overview as OverviewData, Renewal } from "@palouse/schemas";
 import { Alert, Icon } from "@palouse/ui";
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps } from "@tanstack/react-router";
+import { useState } from "react";
 import { api, modulesOn, queries, queryClient } from "../api.ts";
-import { formatMoment, KIND_PATH, plural, SYSTEM_STATUS_LABEL } from "../format.ts";
+import { formatMoment, formatPlainDay, KIND_PATH, noticeBy, plural, SYSTEM_STATUS_LABEL, today } from "../format.ts";
 import { moreGroups, PageHeader, useMe } from "../layout.tsx";
 import { ActivityEntries } from "./activity.tsx";
 import { Apps } from "./apps.tsx";
 import { LinkGroup, Row } from "./directory.tsx";
 import { incidentRow } from "./incidents.tsx";
 import { SwitchOrganization } from "./organization.tsx";
+import { phoneLink } from "./vendors.tsx";
 
 /** The first page. Without modules that's the apps, as it was before there were any. */
 export const Home = () => (modulesOn() ? <Overview /> : <Apps />);
@@ -24,6 +26,7 @@ function Overview() {
     submissions,
     aiRequests,
     incidents,
+    renewals,
     waiting,
     appsWithoutOwner,
     systemsWithoutOwner,
@@ -48,6 +51,7 @@ function Overview() {
     !problems.length &&
     !incidents?.length &&
     !waitingFor &&
+    !renewals.total &&
     !appsWithoutOwner.total &&
     !systemsWithoutOwner.total &&
     !artifactsWithoutOwner.total;
@@ -118,6 +122,7 @@ function Overview() {
           ))}
         </LinkGroup>
       )}
+      {renewals.total > 0 && <Renewals {...renewals} />}
       {appsWithoutOwner.total > 0 && (
         <LinkGroup title={`Apps with no owner (${appsWithoutOwner.total})`}>
           {appsWithoutOwner.first.map((a) => (
@@ -158,6 +163,84 @@ function Overview() {
         </section>
       )}
     </>
+  );
+}
+
+const SOME = 5;
+/** What's overdue comes first, because the soonest date is at the top. */
+function Renewals({ total, first }: OverviewData["renewals"]) {
+  const [all, setAll] = useState(false);
+  const overdue = first.filter((r) => r.renewalDate < today()).length;
+  return (
+    <>
+      <LinkGroup title={`Renewing in the next 90 days (${total}${overdue ? `, ${overdue} overdue` : ""})`}>
+        {(all ? first : first.slice(0, SOME)).map((r) => (
+          <RenewalRow key={r.id} renewal={r} />
+        ))}
+      </LinkGroup>
+      {!all && first.length > SOME && (
+        <button type="button" className="btn self-start" onClick={() => setAll(true)}>
+          Show all renewals
+        </button>
+      )}
+      {all && total > first.length && (
+        <p className="small muted px-1">
+          These are the first {first.length}. Download the list of systems to see the rest.
+        </p>
+      )}
+    </>
+  );
+}
+
+function RenewalRow({ renewal: { id, name, kind, renewalDate, noticeDays, vendor } }: { renewal: Renewal }) {
+  const overdue = renewalDate < today();
+  const notice = !overdue && noticeDays ? noticeBy(renewalDate, noticeDays) : null;
+  return (
+    <li className="flex flex-wrap items-center border-b border-(--line) last:border-0">
+      <Link to={KIND_PATH[kind]} params={{ id }} className="finding-row min-w-0 flex-[1_1_220px]">
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="font-semibold [overflow-wrap:anywhere]">{name}</span>
+          <span className="small muted">
+            {overdue ? (
+              <strong className="font-semibold">Overdue since {formatPlainDay(renewalDate)}</strong>
+            ) : (
+              `Renews ${formatPlainDay(renewalDate)}`
+            )}
+            {notice &&
+              (notice < today()
+                ? ". The time to give notice has passed"
+                : `. Give notice by ${formatPlainDay(notice)}`)}
+          </span>
+        </span>
+      </Link>
+      {vendor && <VendorLink vendor={vendor} />}
+    </li>
+  );
+}
+
+/** Straight to whoever to write to or call, or to the vendor's page when nobody is named there yet. */
+function VendorLink({ vendor }: { vendor: NonNullable<Renewal["vendor"]> }) {
+  const { contactName, contactEmail, contactPhone } = vendor;
+  const who = contactName ?? vendor.name;
+  const look = "px-4 py-3 max-w-full [overflow-wrap:anywhere]";
+  if (contactEmail) {
+    return (
+      <a href={`mailto:${contactEmail}`} className={look}>
+        Email {who}
+      </a>
+    );
+  }
+  if (contactPhone) {
+    return (
+      <a href={phoneLink(contactPhone)} className={look}>
+        Call {who}
+      </a>
+    );
+  }
+  return (
+    <Link to="/vendors/$id" params={{ id: vendor.id }} className={look}>
+      {who}
+    </Link>
   );
 }
 
