@@ -35,7 +35,7 @@ test("fill the list from setup, a file and Microsoft Entra, then export it", asy
   await shot("setup-team");
   await page.getByRole("button", { name: "Finish", exact: true }).click();
 
-  await expect(heading("Overview")).toBeVisible();
+  await expect(heading("Home")).toBeVisible();
   const steps = page.getByRole("region", { name: "Getting started" });
   await expect(steps.getByText("(done)")).toHaveCount(2);
   await expect(steps.getByText(/^1 has no owner yet/)).toBeVisible();

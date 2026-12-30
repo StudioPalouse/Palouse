@@ -12,7 +12,7 @@ import {
 } from "@palouse/schemas";
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, type SQL } from "drizzle-orm";
 import { audit, changesTo } from "./audit.ts";
-import { type Context, inTenant, requireModule, requireRole } from "./context.ts";
+import { type Context, inTenant, requireAnyModule, requireRole } from "./context.ts";
 import { AppError, isDuplicate, notFound } from "./errors.ts";
 import { artifactRefs, useCaseRefs } from "./submission-access.ts";
 import { shownSystems } from "./system-access.ts";
@@ -80,7 +80,7 @@ async function onePerson(tx: Tx, ctx: Context, id: string) {
 }
 
 export function getPerson(ctx: Context, id: string): Promise<PersonDetail> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   return inTenant(ctx, async (tx) => {
     const found = await onePerson(tx, ctx, id);
     const systems = await tx
@@ -140,7 +140,7 @@ async function lockPerson(tx: Tx, ctx: Context, id: string) {
 }
 
 export function updatePerson(ctx: Context, id: string, input: UpdatePersonInput): Promise<Person> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   requireRole(ctx, "admin");
   return inTenant(ctx, async (tx) => {
     const current = await lockPerson(tx, ctx, id);
@@ -179,7 +179,7 @@ export const listed = (names: string[]) =>
   names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
 
 export function deletePerson(ctx: Context, id: string): Promise<void> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   requireRole(ctx, "admin");
   return inTenant(ctx, async (tx) => {
     const current = await lockPerson(tx, ctx, id);
@@ -274,7 +274,7 @@ async function oneTeam(tx: Tx, ctx: Context, id: string) {
 }
 
 export function getTeam(ctx: Context, id: string): Promise<TeamDetail> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   return inTenant(ctx, async (tx) => ({
     ...(await oneTeam(tx, ctx, id)),
     people: await loadPeople(tx, ctx, eq(person.teamId, id)),
@@ -313,7 +313,7 @@ async function lockTeam(tx: Tx, ctx: Context, id: string) {
 }
 
 export function updateTeam(ctx: Context, id: string, input: UpdateTeamInput): Promise<Team> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   requireRole(ctx, "admin");
   return inTenant(ctx, async (tx) => {
     const current = await lockTeam(tx, ctx, id);
@@ -333,7 +333,7 @@ export function updateTeam(ctx: Context, id: string, input: UpdateTeamInput): Pr
 
 /** Its people, apps, systems, use cases and requests for AI tools stay, without a team. */
 export function deleteTeam(ctx: Context, id: string): Promise<void> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   requireRole(ctx, "admin");
   return inTenant(ctx, async (tx) => {
     const current = await lockTeam(tx, ctx, id);

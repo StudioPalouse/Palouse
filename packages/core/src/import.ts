@@ -34,10 +34,10 @@ import {
 import { asc, eq } from "drizzle-orm";
 import { writeProfile } from "./ai-tools.ts";
 import { auditAll, type Entry } from "./audit.ts";
-import { type Context, inTenant, requireModule, requireRole } from "./context.ts";
+import { type Context, inTenant, requireRole } from "./context.ts";
 import { addPerson, addTeam, changePerson, type PersonRow, type TeamRow } from "./directory.ts";
 import { AppError } from "./errors.ts";
-import { DATASET_MODULE, inOwnerCell, KIND_LABEL } from "./export.ts";
+import { inOwnerCell, KIND_LABEL, requireDataset } from "./export.ts";
 import { addOwner, addSystem, costOf, holdSystems, type SystemRow, updateDetails } from "./systems.ts";
 import { addVendor, changeVendor } from "./vendors.ts";
 
@@ -415,7 +415,7 @@ export async function importCsv(
   dataset: Dataset,
   { csv, apply }: { csv: string; apply: boolean },
 ): Promise<ImportResult> {
-  requireModule(ctx, DATASET_MODULE[dataset]);
+  requireDataset(ctx, dataset);
   requireRole(ctx, "admin");
   if (csv.includes("\0")) throw bad("That isn't a CSV file. In your spreadsheet, choose to save or download as CSV.");
   const [headings = [], ...lines] = parseCsv(csv);

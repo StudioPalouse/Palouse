@@ -11,11 +11,11 @@ import {
 import { and, asc, desc, eq, ilike, isNull, or } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { seenAiRequests } from "./ai-access.ts";
-import { type Context, inTenant, requireModule } from "./context.ts";
+import { type Context, inTenant, requireAnyModule } from "./context.ts";
 import { visible as visibleRequests } from "./requests.ts";
 import { mostUrgent } from "./scans.ts";
 import { seenArtifacts, seenIncidents, seenUseCases } from "./submission-access.ts";
-import { shownSystems } from "./system-access.ts";
+import { listedSystems } from "./system-access.ts";
 import { ownerJoin, visibleTo } from "./visible.ts";
 
 const { aiRequest, app, appRequest, artifact, finding, incident, person, system, team, useCase, vendor } = schema;
@@ -25,7 +25,7 @@ const DETAIL_MAX = 140;
 
 /** Looks through everything this person may open, and nothing else. */
 export async function search(ctx: Context, q: string): Promise<SearchHit[]> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   if (q.length < SEARCH_MIN) return [];
   const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   const has = (...columns: AnyPgColumn[]) => or(...columns.map((c) => ilike(c, pattern)));
@@ -49,7 +49,7 @@ export async function search(ctx: Context, q: string): Promise<SearchHit[]> {
       .from(system)
       .where(
         and(
-          shownSystems(ctx),
+          listedSystems(ctx),
           or(
             has(system.name, system.vendorName, system.category, system.description),
             // "net suite" finds NetSuite.

@@ -4,11 +4,11 @@ import { and, asc, count, desc, eq, inArray, isNull, lte, ne, or, type SQL } fro
 import { awaitingYou } from "./ai-requests.ts";
 import { loadTools } from "./ai-tools.ts";
 import { listAudit } from "./audit.ts";
-import { type Context, inTenant, requireModule } from "./context.ts";
+import { type Context, inTenant, requireAnyModule } from "./context.ts";
 import { incidentRefs } from "./incidents.ts";
 import { seenArtifacts, seenUseCases } from "./submission-access.ts";
 import { awaitingReview } from "./submissions.ts";
-import { shownSystems, withoutOwner } from "./system-access.ts";
+import { listedSystems, withoutOwner } from "./system-access.ts";
 import { openProblems } from "./system-status.ts";
 import { ownerJoin, visibleTo } from "./visible.ts";
 
@@ -20,7 +20,7 @@ const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOS
 
 /** What needs someone, and how much there is. Counts only what this person may open. */
 export async function getOverview(ctx: Context): Promise<Overview> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   const activity = ctx.role === "member" ? null : await listAudit(ctx, { limit: FIRST });
   return inTenant(ctx, async (tx) => {
     const inUse = and(eq(app.organizationId, ctx.organizationId), isNull(app.retiredAt));
@@ -33,7 +33,7 @@ export async function getOverview(ctx: Context): Promise<Overview> {
         await tx
           .select({ n: count() })
           .from(system)
-          .where(and(shownSystems(ctx), where)),
+          .where(and(listedSystems(ctx), where)),
       );
     const nobodys = withoutOwner(tx);
     const listed = and(seenArtifacts(tx, ctx), eq(artifact.reviewStatus, "approved"));
@@ -61,7 +61,7 @@ export async function getOverview(ctx: Context): Promise<Overview> {
               ),
             ),
         ),
-        systems: await systems(eq(system.kind, "system")),
+        systems: moduleOn(ctx.modules, "systems") ? await systems(eq(system.kind, "system")) : null,
         services: moduleOn(ctx.modules, "services") ? await systems(eq(system.kind, "service")) : null,
         vendors: moduleOn(ctx.modules, "vendors") ? one(await total(vendor)) : null,
         useCases: moduleOn(ctx.modules, "use_cases")
@@ -83,7 +83,7 @@ export async function getOverview(ctx: Context): Promise<Overview> {
         await tx
           .select(named)
           .from(system)
-          .where(and(shownSystems(ctx), inArray(system.id, [...problems.keys()])))
+          .where(and(listedSystems(ctx), inArray(system.id, [...problems.keys()])))
           .orderBy(asc(system.name))
       ).flatMap((s) => {
         const problem = problems.get(s.id);
@@ -120,7 +120,7 @@ export async function getOverview(ctx: Context): Promise<Overview> {
         first: await tx
           .select(named)
           .from(system)
-          .where(and(shownSystems(ctx), nobodys))
+          .where(and(listedSystems(ctx), nobodys))
           .orderBy(asc(system.name))
           .limit(FIRST),
       },
@@ -158,7 +158,7 @@ async function renewals(tx: Tx, ctx: Context, renewing: SQL | undefined): Promis
     })
     .from(system)
     .leftJoin(vendor, and(eq(vendor.organizationId, system.organizationId), eq(vendor.id, system.vendorId)))
-    .where(and(shownSystems(ctx), renewing))
+    .where(and(listedSystems(ctx), renewing))
     .orderBy(asc(system.renewalDate), asc(system.name))
     .limit(MOST_RENEWALS);
   const vendors = moduleOn(ctx.modules, "vendors");

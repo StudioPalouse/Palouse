@@ -25,6 +25,8 @@ services:
       PALOUSE_SIGN_UP: open
       # Each run says which address it comes from, as the proxy does when hosted, so one can't use up the other's tries.
       PALOUSE_CLIENT_IP_HEADER: x-test-address
+      # Every test uses the same admin, all at once.
+      PALOUSE_REQUESTS_PER_MINUTE: "1200"
       # The tests must not depend on other people's websites.
       PALOUSE_SITE_ICONS: "false"
       GITHUB_API_URL: http://localhost:8090

@@ -324,7 +324,7 @@ test("ask for a new app, decide on it and add it", async ({ page }, info) => {
   await shot("request");
 
   await page.goto("/");
-  await page.getByRole("button", { name: "See requests" }).click();
+  await page.getByRole("link", { name: "See requests" }).click();
   await check(page);
   await shot("requests");
   await page.getByRole("link", { name: new RegExp(name) }).click();
@@ -414,6 +414,8 @@ test("change the organization, and read how data is looked after", async ({ page
   await images.fill(`node:22-*\nregistry.example.com/${info.project.name}/*`);
   await page.getByRole("button", { name: "Save images" }).click();
   await expect(page.getByText("Scans report every Dockerfile that builds on something else.")).toBeVisible();
+  // The browser logs the refusal itself.
+  forgive("400");
 
   await page.getByRole("button", { name: "Delete organization" }).click();
   const remove = page.getByRole("button", { name: "Delete for everyone" });
@@ -503,7 +505,7 @@ test("the menu stays put while the next area loads", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Apps", level: 1 })).toBeVisible();
   const menu = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
   // Longer than the router waits before it shows that it's loading.
-  await page.route("**/api/v1/systems", async (route) => {
+  await page.route("**/api/v1/members", async (route) => {
     await new Promise((r) => setTimeout(r, 1_800));
     await route.continue();
   });
@@ -518,11 +520,11 @@ test("the menu stays put while the next area loads", async ({ page }) => {
     };
     look();
   });
-  await menu.getByRole("link", { name: "Systems" }).click();
+  await menu.getByRole("link", { name: "People" }).click();
   await expect(page.getByText("Loading", { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Systems", level: 1 })).toBeVisible();
-  await menu.getByRole("link", { name: "Members" }).click();
-  await expect(page.getByRole("heading", { name: "Members", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "People", level: 1 })).toBeVisible();
+  await menu.getByRole("link", { name: "Findings" }).click();
+  await expect(page.getByRole("heading", { name: "Findings", level: 1 })).toBeVisible();
   // Also shows that the page was never loaded again, or this would be gone.
   const seen = await page.evaluate(() => (window as unknown as { seen: { hidden: number; frames: number } }).seen);
   expect(seen.frames).toBeGreaterThan(30);

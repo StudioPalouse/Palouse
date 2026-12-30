@@ -1,8 +1,9 @@
 import { type Invitation, type Member, ROLES, type Role } from "@palouse/schemas";
 import { Alert, SelectField, TextField } from "@palouse/ui";
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { api, queries, queryClient } from "../api.ts";
+import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { formatDay, plural, ROLE_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
 
@@ -11,6 +12,17 @@ export const roleOptions = ROLES.map((r) => (
     {ROLE_LABEL[r]}
   </option>
 ));
+
+/** Everyone who's listed, or only those who can sign in. Without modules there's only the second. */
+export const PeopleParts = () =>
+  modulesOn() && (
+    <nav className="choices self-start" aria-label="Show">
+      <Link to="/people" activeOptions={{ exact: true }}>
+        Everyone
+      </Link>
+      <Link to="/members">Members</Link>
+    </nav>
+  );
 
 export function Members() {
   const { org } = useMe();
@@ -22,7 +34,8 @@ export function Members() {
   });
   return (
     <>
-      <PageHeader title="Members" sub={`${plural(members.length, "person", "people")} can sign in to ${org.name}.`} />
+      <PageHeader title="People" sub={`${plural(members.length, "person", "people")} can sign in to ${org.name}.`} />
+      <PeopleParts />
       {isAdmin && <Requests />}
       {isAdmin && <Invite />}
       {change.error && <Alert>{change.error.message}</Alert>}

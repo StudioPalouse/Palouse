@@ -23,7 +23,7 @@ import {
   USE_CASE_STATUS_LABEL,
 } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
-import { Invited, roleOptions } from "./people.tsx";
+import { Invited, PeopleParts, roleOptions } from "./people.tsx";
 
 const ACCESS: Record<PersonAccess, string> = {
   member: "Can sign in",
@@ -162,6 +162,7 @@ export function People() {
           </Link>
         )}
       </PageHeader>
+      <PeopleParts />
       <Listing
         items={people}
         what="people"

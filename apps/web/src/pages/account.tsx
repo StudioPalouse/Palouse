@@ -15,7 +15,7 @@ export function Account() {
   const navigate = useNavigate();
   return (
     <>
-      <PageHeader title="Account" sub={user.email}>
+      <PageHeader title="User settings" sub={user.email}>
         <button
           type="button"
           className="btn"

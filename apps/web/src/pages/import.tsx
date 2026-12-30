@@ -40,13 +40,14 @@ const DATASETS: Record<Dataset, { title: string; about: string; matches: string 
     matches: "Rows match a system or service by name, so add those first. Blank cells change nothing.",
   },
 };
-const MODULE: Record<Dataset, Module> = {
+/** Null for what comes with any module. */
+const MODULE: Record<Dataset, Module | null> = {
   systems: "systems",
-  people: "systems",
+  people: null,
   vendors: "vendors",
   "ai-inventory": "ai",
 };
-const useDatasets = () => (Object.keys(DATASETS) as Dataset[]).filter((d) => modulesOn(MODULE[d]));
+const useDatasets = () => (Object.keys(DATASETS) as Dataset[]).filter((d) => modulesOn(MODULE[d] ?? undefined));
 
 export function ImportExport() {
   const { org } = useMe();
@@ -65,7 +66,7 @@ export function ImportExport() {
       </PageHeader>
       {isAdmin ? (
         <>
-          <Entra />
+          {modulesOn("systems") && <Entra />}
           <ImportFile />
         </>
       ) : (

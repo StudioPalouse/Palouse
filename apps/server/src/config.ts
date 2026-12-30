@@ -78,6 +78,8 @@ export const config = {
   /** The header a trusted proxy puts the visitor's address in. Leave unset when nothing sits in front of Palouse. */
   clientIpHeader: env.PALOUSE_CLIENT_IP_HEADER || undefined,
   rateLimit: production,
+  /** For each person or token. Only the browser tests change it, because they all share one admin. */
+  requestsPerMinute: Number(env.PALOUSE_REQUESTS_PER_MINUTE) || 300,
   github: {
     app: githubApp(),
     // Only the browser tests change these, to use a stand-in for GitHub.

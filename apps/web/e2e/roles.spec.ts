@@ -8,7 +8,7 @@ test("an admin, a system's owner and a member each open every page they have", a
   const modules = [/^Systems/, /^Services/, /^Vendors/, /^Use cases/, /^Artifacts/, /^Security incidents/, /^AI gov/];
   const { page, context, errors, phone } = await newcomer(browser, size, "roles", modules);
   const heading = (on: Page, name: string, level = 1) => on.getByRole("heading", { name, level, exact: true });
-  await expect(heading(page, "Overview")).toBeVisible();
+  await expect(heading(page, "Home")).toBeVisible();
   const olive = await colleague(browser, page, "Olive Hart", `olive@${size}-roles.example`, errors);
   const mia = await colleague(browser, page, "Mia Tran", `mia@${size}-roles.example`, errors);
 

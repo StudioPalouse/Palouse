@@ -40,22 +40,34 @@ type Item = {
     | "/more";
   icon: IconName;
   label: string;
-  /** Left out of the bar on phones, which only has room for six. The account page links to it there. */
-  wideOnly?: true;
+  /** A shorter name for the bar on phones. */
+  short?: string;
+  /** Shown as part of the item above it. */
+  part?: true;
 };
-const ACCOUNT: Item = { to: "/account", icon: "account", label: "Account" };
-/** The first items in the phone bar when a module is on. The More page has the rest. */
-const MAIN: Item[] = [
-  { to: "/", icon: "home", label: "Overview" },
-  { to: "/apps", icon: "apps", label: "Apps" },
-  { to: "/findings", icon: "findings", label: "Findings" },
-  { to: "/systems", icon: "systems", label: "Systems" },
-];
-const [OVERVIEW, APPS, FINDINGS, SYSTEMS] = MAIN as [Item, Item, Item, Item];
-
-/** In the phone bar as well when AI governance is on. Otherwise requests for apps are on the Apps page. */
+/** Its own name is too long for the bar on phones. */
+const ACCOUNT: Item = { to: "/account", icon: "account", label: "User settings", short: "Account" };
+const HOME: Item = { to: "/", icon: "home", label: "Home" };
+const FINDINGS: Item = { to: "/findings", icon: "findings", label: "Findings" };
+const SYSTEMS: Item = { to: "/systems", icon: "systems", label: "Systems" };
 const REQUESTS: Item = { to: "/requests", icon: "requests", label: "Requests" };
-const inBar = () => (modulesOn("ai") ? [...MAIN, REQUESTS] : MAIN);
+const ACTIVITY: Item = { to: "/activity", icon: "activity", label: "Activity" };
+/** Without modules, Apps is the home page, and the people are the ones who can sign in. */
+const apps = (): Item => ({ to: modulesOn() ? "/apps" : "/", icon: "apps", label: "Apps" });
+const people = (): Item => ({ to: modulesOn() ? "/people" : "/members", icon: "people", label: "People" });
+
+/** The bar on phones, which has room for six. With a module on, the More page has the rest. */
+const barItems = (role: Role): Item[] =>
+  modulesOn()
+    ? [
+        HOME,
+        apps(),
+        FINDINGS,
+        ...(modulesOn("systems") ? [SYSTEMS] : []),
+        REQUESTS,
+        { to: "/more", icon: "more", label: "More" },
+      ]
+    : [apps(), FINDINGS, REQUESTS, people(), ...(role === "member" ? [] : [ACTIVITY]), ACCOUNT];
 
 /** Whether a request for an app needs something from this person. */
 export const needsYou = (r: AppRequest, role: Role) =>
@@ -65,8 +77,8 @@ function useWaiting() {
   const { org } = useMe();
   const on = modulesOn("ai");
   const { data: ai = [] } = useQuery({ ...queries.aiRequests, enabled: on });
-  const { data: apps = [] } = useQuery({ ...queries.requests, enabled: on });
-  return on ? ai.filter((r) => r.waitsForYou).length + apps.filter((r) => needsYou(r, org.role)).length : 0;
+  const { data: apps = [] } = useQuery(queries.requests);
+  return ai.filter((r) => r.waitsForYou).length + apps.filter((r) => needsYou(r, org.role)).length;
 }
 const Count = ({ n }: { n: number }) => (
   <>
@@ -77,41 +89,54 @@ const Count = ({ n }: { n: number }) => (
   </>
 );
 
-/** The sidebar when a module is on. */
-const sidebarGroups = (role: Role): { label: string; items: Item[] }[] => [
-  { label: "Overview", items: [OVERVIEW, ...(modulesOn("ai") ? [REQUESTS] : [])] },
-  { label: "Development", items: [APPS, FINDINGS, { to: "/policies", icon: "policies", label: "Policies" }] },
-  {
-    label: "Catalog",
-    items: [
-      SYSTEMS,
-      ...(modulesOn("services") ? [{ to: "/services", icon: "services", label: "Services" } as const] : []),
-      ...(modulesOn("vendors") ? [{ to: "/vendors", icon: "vendors", label: "Vendors" } as const] : []),
-      ...(modulesOn("use_cases") ? [{ to: "/use-cases", icon: "use-cases", label: "Use cases" } as const] : []),
-      ...(modulesOn("artifacts") ? [{ to: "/artifacts", icon: "artifacts", label: "Artifacts" } as const] : []),
-      ...(modulesOn("incidents") ? [{ to: "/incidents", icon: "incidents", label: "Incidents" } as const] : []),
-      ...(modulesOn("ai") ? [{ to: "/ai-tools", icon: "ai-tools", label: "AI tools" } as const] : []),
-    ],
-  },
-  {
-    label: "Organization",
-    items: [
-      { to: "/people", icon: "people", label: "People" },
-      { to: "/teams", icon: "teams", label: "Teams" },
-      { to: "/members", icon: "members", label: "Members" },
-      ...(role === "member" ? [] : [{ to: "/activity", icon: "activity", label: "Activity" } as const]),
-    ],
-  },
-];
-/** What the phone bar has no room for, under the same headings. */
-export const moreGroups = (role: Role) =>
-  [
-    ...sidebarGroups(role).map((g) => ({ ...g, items: g.items.filter((i) => !inBar().includes(i)) })),
+/** What's in the menu, by area. An item shows when its module is on, and an area when it has an item. */
+const areas = (role: Role): { label: string; items: Item[] }[] => {
+  const when = (on: boolean, item: Item) => (on ? [item] : []);
+  const any = modulesOn();
+  return [
+    { label: "Home", items: when(any, HOME) },
     {
-      label: "You",
-      items: [ACCOUNT, { to: "/organization", icon: "members", label: "Organization settings" } as Item],
+      label: "Review",
+      items: [
+        REQUESTS,
+        ...when(modulesOn("incidents"), { to: "/incidents", icon: "incidents", label: "Incidents" }),
+        ...when(role !== "member", ACTIVITY),
+      ],
     },
-  ].filter((g) => g.items.length > 0);
+    { label: "Build", items: [apps(), FINDINGS, { to: "/policies", icon: "policies", label: "Policies" } as const] },
+    {
+      label: "Manage",
+      items: [
+        ...when(modulesOn("systems"), SYSTEMS),
+        ...when(modulesOn("ai"), {
+          to: "/ai-tools",
+          icon: "ai-tools",
+          label: "AI tools",
+          ...(modulesOn("systems") ? { part: true } : {}),
+        }),
+        ...when(modulesOn("artifacts"), { to: "/artifacts", icon: "artifacts", label: "Artifacts" }),
+        ...when(modulesOn("services"), { to: "/services", icon: "services", label: "Services" }),
+        ...when(modulesOn("vendors"), { to: "/vendors", icon: "vendors", label: "Vendors" }),
+        ...when(modulesOn("use_cases"), { to: "/use-cases", icon: "use-cases", label: "Use cases" }),
+      ],
+    },
+    {
+      label: "Organization",
+      items: [
+        ...when(any, { to: "/teams", icon: "teams", label: "Teams" }),
+        people(),
+        { to: "/organization", icon: "settings", label: "Settings" } as const,
+      ],
+    },
+  ].filter((a) => a.items.length > 0);
+};
+/** What the phone bar has no room for, under the same headings. */
+export const moreGroups = (role: Role) => {
+  const inBar = new Set(barItems(role).map((i) => i.to));
+  return [...areas(role), { label: "You", items: [ACCOUNT] }]
+    .map((g) => ({ ...g, items: g.items.filter((i) => !inBar.has(i.to)) }))
+    .filter((g) => g.items.length > 0);
+};
 
 /** Requests for apps live under "/apps", so that link can't claim everything below it. */
 const exact = (to: string) => (to === "/apps" ? { activeOptions: { exact: true } } : {});
@@ -129,7 +154,7 @@ const NavLink = ({
 }) => (
   <Link
     to={item.to}
-    className="nav"
+    className={item.part && !tip ? "nav nav-part" : "nav"}
     title={tip ? item.label : undefined}
     {...exact(item.to)}
     {...(current ? here : {})}
@@ -156,40 +181,26 @@ export function Shell() {
   const { user, org, organizations } = useMe();
   const path = useLocation({ select: (l) => l.pathname });
   const waiting = useWaiting();
-  const inRequests = modulesOn("ai") && path.startsWith("/apps/requests/");
-  const inApps = !inRequests && /^\/(apps|scans)\//.test(path);
-  const inFindings = path === "/packages";
-  const inOrganization = /^\/(organization|security|ai-policy|council)$/.test(path);
-  /** App and scan pages belong to Apps, though their address doesn't start with its "/". */
-  const current = (to: string) =>
-    (to === "/" && inApps) || (to === "/findings" && inFindings) || (to === "/account" && inOrganization) ? here : {};
-  const on = modulesOn();
-  const items: Item[] = [
-    { to: "/", icon: "apps", label: "Apps" },
-    { to: "/findings", icon: "findings", label: "Findings" },
-    { to: "/policies", icon: "policies", label: "Policies", wideOnly: true },
-    { to: "/systems", icon: "systems", label: "Systems" },
-    { to: "/members", icon: "members", label: "Members" },
-    ...(org.role === "member" ? [] : [{ to: "/activity", icon: "activity", label: "Activity" } as const]),
-    ACCOUNT,
-  ];
-  const groups = moreGroups(org.role);
-  const inMore = path === "/more" || groups.some((g) => g.items.some((i) => path.startsWith(i.to)));
-  const bar: Item[] = on
-    ? [...inBar(), { to: "/more", icon: "more", label: "More" }]
-    : items.filter((item) => !item.wideOnly);
-  /** With modules on, scan pages belong to Apps, and whatever isn't in the bar belongs to More. */
-  const currentInBar = (to: string) =>
-    on
-      ? (to === "/apps" && inApps) ||
-        (to === "/findings" && inFindings) ||
-        (to === "/requests" && inRequests) ||
-        (to === "/more" && (inMore || inOrganization))
-        ? here
-        : {}
-      : to === "/account" && path === "/policies"
-        ? here
-        : current(to);
+  const inMore = path === "/more" || moreGroups(org.role).some((g) => g.items.some((i) => path.startsWith(i.to)));
+  /** Pages that belong to an item, though their address doesn't start with its own. */
+  const under = (to: string) => {
+    if (path.startsWith("/apps/requests/")) return to === "/requests";
+    if (/^\/(apps|scans)\//.test(path)) return to === apps().to;
+    if (path === "/packages") return to === "/findings";
+    if (path === "/members") return to === people().to;
+    return /^\/(security|ai-policy|council|import)$/.test(path) && to === "/organization";
+  };
+  const areasShown = areas(org.role);
+  const bar = barItems(org.role);
+  /** Without modules there's no More page, and the account page links to what isn't in the bar. */
+  const last = modulesOn() ? "/more" : "/account";
+  const currentInBar = (to: string) => {
+    const shown = bar.some((i) => under(i.to) || (i.to !== "/" && path.startsWith(i.to)));
+    const elsewhere = modulesOn()
+      ? inMore || under("/organization") || under("/people")
+      : /^\/policies|^\/organization/.test(path) || under("/organization");
+    return under(to) || (to === last && !shown && elsewhere) ? here : {};
+  };
   return (
     <>
       <a href="#main" className="btn sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">
@@ -218,48 +229,35 @@ export function Shell() {
               <Icon name="sidebar" size={18} />
             </button>
           </div>
-          {on
-            ? sidebarGroups(org.role).map((g) => (
-                // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form controls
-                <div key={g.label} role="group" aria-label={g.label} className="flex flex-col gap-0.5">
-                  {g.label !== "Overview" && (
-                    <p className="nav-group small text-(--onNightMuted)" aria-hidden="true">
-                      <span className="nav-label">{g.label}</span>
-                    </p>
-                  )}
-                  {g.items.map((item) => (
-                    <NavLink
-                      key={item.to}
-                      item={item}
-                      current={(item.to === "/apps" && inApps) || (item.to === "/requests" && inRequests)}
-                      waiting={item.to === "/requests" ? waiting : 0}
-                      tip={small}
-                    />
-                  ))}
-                </div>
-              ))
-            : items.map((item) => (
-                <NavLink key={item.to} item={item} current={item.to === "/" && inApps} tip={small} />
+          {areasShown.map((a) => (
+            // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form controls
+            <div key={a.label} role="group" aria-label={a.label} className="flex flex-col gap-0.5">
+              {a.label !== "Home" && (
+                <p className="nav-group small text-(--onNightMuted)" aria-hidden="true">
+                  <span className="nav-label">{a.label}</span>
+                </p>
+              )}
+              {a.items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  item={item}
+                  current={under(item.to)}
+                  waiting={item.to === "/requests" ? waiting : 0}
+                  tip={small}
+                />
               ))}
+            </div>
+          ))}
           <div className="mt-auto flex flex-col gap-2 pt-4">
             {organizations.length > 1 && !small && (
               <div className="px-1">
                 <SwitchOrganization />
               </div>
             )}
-            {on && <NavLink item={ACCOUNT} tip={small} />}
-            <Link
-              to="/organization"
-              className={small ? "nav" : "nav flex-col items-start! gap-0! py-2"}
-              title={small ? `${org.name}, organization settings` : undefined}
-              {...(inOrganization ? here : {})}
-            >
-              {small && <Icon name="settings" />}
-              <span className="nav-label [overflow-wrap:anywhere]">{org.name}</span>
-              <span className="nav-label small font-normal">Organization settings</span>
-            </Link>
+            <NavLink item={ACCOUNT} tip={small} />
             {!small && (
               <div className="small px-3 pb-1">
+                <div className="[overflow-wrap:anywhere]">{org.name}</div>
                 {user.name}, {org.role}
               </div>
             )}
@@ -279,7 +277,7 @@ export function Shell() {
         {bar.map((item) => (
           <Link key={item.to} to={item.to} className="tab" {...exact(item.to)} {...currentInBar(item.to)}>
             <Icon name={item.icon} size={18} />
-            {item.label}
+            {item.short ?? item.label}
             {item.to === "/requests" && waiting > 0 && <Count n={waiting} />}
           </Link>
         ))}

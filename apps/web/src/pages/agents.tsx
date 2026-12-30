@@ -1,4 +1,4 @@
-import { type AgentAccess, type AnswerAgentInput, type ConnectedAgent, moduleOn } from "@palouse/schemas";
+import { type AgentAccess, type AnswerAgentInput, anyModuleOn, type ConnectedAgent } from "@palouse/schemas";
 import { Alert, Loading, SelectField } from "@palouse/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -46,7 +46,7 @@ export function AllowAgent() {
   if (!me.data || !agent.data) return <Loading />;
   const { name, website, returnsTo, asksToWrite } = agent.data;
   const { user, organizations } = me.data;
-  const usable = organizations.filter((o) => moduleOn(o.modules, "systems"));
+  const usable = organizations.filter((o) => anyModuleOn(o.modules));
   return (
     <Door title={`Connect ${name}?`}>
       <ConfirmCode />
@@ -207,7 +207,7 @@ export function YourAgents() {
   const { org, agentsCanSignIn } = useMe();
   const { data = [], error } = useQuery({ ...queries.agents, enabled: agentsCanSignIn });
   const mine = data.filter((a) => a.isYours);
-  if (!agentsCanSignIn || !(mine.length || moduleOn(org.modules, "systems"))) return null;
+  if (!agentsCanSignIn || !(mine.length || anyModuleOn(org.modules))) return null;
   return (
     <section className="card flex max-w-[560px] flex-col gap-4 p-5" aria-labelledby="agents">
       <h2 id="agents">Connected agents</h2>

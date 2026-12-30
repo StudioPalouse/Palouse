@@ -119,42 +119,42 @@ export type Module = (typeof MODULES)[number];
 export const READY_MODULES: Partial<Record<Module, { label: string; about: string }>> = {
   systems: {
     label: "Systems",
-    about:
-      "Keep your list of systems here, with who owns each one, where to get help and whether it's working. Adds an overview, search, and pages for your people and teams.",
+    about: "Keep your list of systems here, with who owns each one, where to get help and whether it's working.",
   },
   services: {
     label: "Services",
-    about: "List outside services apart from systems, such as payroll, benefits or a retirement plan. Needs Systems.",
+    about: "List outside services apart from systems, such as payroll, benefits or a retirement plan.",
   },
   vendors: {
     label: "Vendors",
-    about:
-      "Keep a page for each company behind your systems, with who to call there and where it posts outages. Needs Systems.",
+    about: "Keep a page for each company behind your systems, with who to call there and where it posts outages.",
   },
   use_cases: {
     label: "Use cases",
     about:
-      "Keep a list of what your company uses its systems for. Anyone can add one, and a system's owner reviews it. Needs Systems.",
+      "Keep a list of what your company uses its systems for. Anyone can add one, and a system's owner reviews it.",
   },
   artifacts: {
     label: "Artifacts",
     about:
-      "Keep a list of the flows, forms, bots and reports that people build on your systems. Anyone can add one, and the system's owner reviews it. Needs Systems.",
+      "Keep a list of the flows, forms, bots and reports that people build on your systems. Anyone can add one, and the system's owner reviews it.",
   },
   incidents: {
     label: "Security incidents",
-    about:
-      "Record security incidents at your vendors, which of your systems they affect and what the vendor said. Needs Systems.",
+    about: "Record security incidents at your vendors, which of your systems they affect and what the vendor said.",
   },
   ai: {
     label: "AI governance",
     about:
-      "Decide which AI tools your company may use. People ask for one, your AI council decides, and the ones it approves are listed with what each may be used for. Needs Systems.",
+      "Decide which AI tools your company may use. People ask for one, your AI council decides, and the ones it approves are listed with what each may be used for.",
   },
 };
-/** Every module builds on Systems, so with that off they're all off. What was chosen for them is kept. */
-export const moduleOn = (chosen: readonly Module[], module: Module) =>
-  chosen.includes("systems") && chosen.includes(module);
+export const moduleOn = (chosen: readonly Module[], module: Module) => chosen.includes(module);
+/**
+ * Whether the parts that every module shares are there: Home, search, people, teams, and a page for each system that
+ * something is linked to. The Systems module adds the list of systems to that, and no other module needs it.
+ */
+export const anyModuleOn = (chosen: readonly Module[]) => chosen.length > 0;
 const readyModule = z.enum(MODULES).refine((m) => m in READY_MODULES, "This isn't ready to turn on yet");
 
 export const SYSTEM_KINDS = ["system", "service"] as const;
@@ -1468,8 +1468,8 @@ export type Overview = {
   counts: {
     apps: number;
     findings: number;
-    systems: number;
-    /** Null when that module is off. */
+    /** This and the ones below are null when that module is off. */
+    systems: number | null;
     services: number | null;
     vendors: number | null;
     useCases: number | null;

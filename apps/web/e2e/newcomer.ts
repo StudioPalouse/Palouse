@@ -74,6 +74,6 @@ export async function colleague(browser: Browser, page: Page, name: string, emai
   await theirs.getByLabel("Confirm password").fill("a long test password");
   await theirs.getByRole("button", { name: "Create account" }).click();
   await theirs.getByRole("button", { name: "Skip for 7 days" }).click();
-  await expect(theirs.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
+  await expect(theirs.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
   return theirs;
 }

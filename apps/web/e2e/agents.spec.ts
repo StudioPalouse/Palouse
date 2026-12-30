@@ -55,7 +55,7 @@ test("connect an assistant, ask it who owns a system, and disconnect it", async 
   const size = info.project.name;
   const { page, context, errors, shot, code } = await newcomer(browser, size, "agents", [/^Systems/]);
   const base = new URL(baseURL ?? "").origin;
-  await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
   await page.goto("/systems/new");
   await page.getByLabel("Name", { exact: true }).fill("NetSuite");
   await page.getByRole("button", { name: "Add system" }).click();

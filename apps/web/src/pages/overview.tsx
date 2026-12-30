@@ -57,7 +57,7 @@ function Overview() {
     !artifactsWithoutOwner.total;
   return (
     <>
-      <PageHeader title="Overview" sub={`What ${org.name} runs on, and what needs someone.`} />
+      <PageHeader title="Home" sub={`What ${org.name} runs on, and what needs someone.`} />
       <ul
         className="card grid grid-cols-2 overflow-hidden sm:grid-cols-[repeat(auto-fit,minmax(110px,1fr))]"
         aria-label="Counts"

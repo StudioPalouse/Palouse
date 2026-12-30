@@ -37,6 +37,22 @@ const KIND = {
 export const Systems = () => (modulesOn() ? <SystemList kind="system" /> : <AppSystems />);
 export const Services = () => <SystemList kind="service" />;
 
+/** For a page that needs one to choose from. With Systems off, there's no list in the menu to add it from. */
+export function AddSystemFirst() {
+  const { org } = useMe();
+  return (
+    <p className="card p-4">
+      {org.role === "admin" ? (
+        <>
+          There are no systems yet. <Link to="/systems/new">Add a system</Link> first.
+        </>
+      ) : (
+        "There are no systems yet. Ask an admin to add one first."
+      )}
+    </p>
+  );
+}
+
 const STATUS: Record<SystemUpdate["status"], [tone: string, icon: IconName]> = {
   operational: ["ok", "ok"],
   degraded: ["medium", "warn"],

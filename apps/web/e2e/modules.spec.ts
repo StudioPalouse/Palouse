@@ -12,11 +12,11 @@ test("choose modules, look after people and teams, search, and turn modules off"
   const size = info.project.name;
   const { page, context, errors, shot, menu, open, phone } = await newcomer(browser, size, "modules", [/^Systems/]);
 
-  await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Getting started" })).toBeVisible();
   await page.getByRole("button", { name: "Hide this" }).click();
   await expect(page.getByText("Nothing needs attention right now.")).toBeVisible();
-  await expect(menu.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+  await expect(menu.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
   await check(page);
   await shot("overview-empty");
 
@@ -34,7 +34,7 @@ test("choose modules, look after people and teams, search, and turn modules off"
     await shot("menu-small");
     await open("Findings");
     await page.reload();
-    await expect(menu.getByRole("link", { name: "Organization settings" })).toBeVisible();
+    await expect(menu.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
     expect(await width()).toBe(64);
     await shrink.press("Enter");
     await expect(shrink).toBeFocused();
@@ -70,6 +70,11 @@ test("choose modules, look after people and teams, search, and turn modules off"
   await expect(page.getByRole("link", { name: /^Tomas Reyes/ })).toBeVisible();
   await check(page);
   await shot("people");
+  await page.getByRole("navigation", { name: "Show" }).getByRole("link", { name: "Members" }).click();
+  await expect(page.getByRole("list", { name: "Members" }).getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByText("Tomas Reyes")).toBeHidden();
+  await check(page);
+  await shot("people-members");
 
   await page.goto("/apps/new/by-hand");
   await page.getByLabel("Name", { exact: true }).fill("Load board");
@@ -114,10 +119,34 @@ test("choose modules, look after people and teams, search, and turn modules off"
   await page.getByRole("button", { name: "Delete for everyone" }).click();
   await expect(page.getByText("No teams yet.")).toBeVisible();
 
+  // Each module stands on its own, and an area is there while something in it is on.
+  const names = () => menu.getByRole("link").allInnerTexts();
   await page.goto("/organization");
+  await page.getByLabel(/^Artifacts/).check();
   await page.getByLabel(/^Systems/).uncheck();
   await page.getByRole("button", { name: "Save modules" }).click();
-  await expect(menu.getByRole("link", { name: "Overview" })).toBeHidden();
+  await expect(menu.getByRole("link", { name: "Systems" })).toBeHidden();
+  await expect(menu.getByRole("link", { name: "Home", exact: true })).toBeVisible();
+  if (!phone) {
+    await expect(menu.getByRole("group", { name: "Manage" }).getByRole("link")).toHaveText(["Artifacts"]);
+    await check(page);
+    await shot("menu-one-module");
+  }
+  await open("Artifacts");
+  await open("Teams");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await check(page);
+  await page.goto("/organization");
+  await page.getByLabel(/^Artifacts/).uncheck();
+  await page.getByRole("button", { name: "Save modules" }).click();
+  await expect(menu.getByRole("link", { name: "Home", exact: true })).toBeHidden();
+  await expect(menu.getByRole("group", { name: "Manage" })).toBeHidden();
+  expect((await names()).map((n) => n.trim())).toEqual(
+    phone
+      ? ["Apps", "Findings", "Requests", "People", "Activity", "Account"]
+      : ["Requests", "Activity", "Apps", "Findings", "Policies", "People", "Settings", "User settings"],
+  );
   await check(page);
   await shot("modules-off");
   await page.goto("/apps");
@@ -139,7 +168,7 @@ test("keep systems, their owners, vendors and status", async ({ browser }, info)
   const modules = [/^Systems/, /^Services/, /^Vendors/];
   const { page, context, errors, shot, menu, open, phone } = await newcomer(browser, size, "catalog", modules);
   const heading = (name: string, level = 1) => page.getByRole("heading", { name, level, exact: true });
-  await expect(heading("Overview")).toBeVisible();
+  await expect(heading("Home")).toBeVisible();
 
   // Pick two from the list.
   await menu.getByRole("link", { name: "Systems" }).click();
@@ -272,7 +301,7 @@ test("keep systems, their owners, vendors and status", async ({ browser }, info)
   await page.getByRole("link", { name: /^Jira wall board/ }).click();
   await expect(page.getByText("From its vendor")).toBeVisible();
 
-  await menu.getByRole("link", { name: "Overview" }).click();
+  await menu.getByRole("link", { name: "Home", exact: true }).click();
   await expect(heading("Not working as usual (1)", 2)).toBeVisible();
   await expect(heading("Systems and services with no owner (3)", 2)).toBeVisible();
   const renewing = page

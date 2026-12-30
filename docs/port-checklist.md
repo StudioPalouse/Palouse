@@ -25,19 +25,19 @@ Phase 7 compared all of this with Patch's code again. [What's different on purpo
 | Organization address fixed after creation | Have it. In Palouse the address follows the name | | |
 | API tokens, read or write | Have it. New routes are added to the scopes | | |
 | Activity log | Have it. New records follow Palouse's rules on what it may hold | | |
-| Activity feed on the Overview and on each record | Port, for admins and reviewers only, like the log itself | 2 on | #126 for the Overview |
+| Activity feed on Home and on each record | Port, for admins and reviewers only, like the log itself | 2 on | #126 for Home |
 | Rate limits, same-origin check, content security policy | Have it | | |
 | Email sending | Have it | | |
 | Admin center: organizations, suspend, delete, members, admins, log | Have it, as the admin portal | | |
 | Admin center: read an organization's catalog | Drop. Palouse staff can't see customers' records | | |
 | Dark mode | Have it. It follows the device. The switch to override it is dropped with Patch's page frame | | |
 | Sidebar that shrinks to icons, groups that fold | Drop. Part of Patch's page frame | | |
-| Groups in the navigation, phone menu | Port, as the grouped sidebar and the More page | 2 | #126 |
+| Groups in the navigation, phone menu | Port, as the grouped sidebar and the More page | 2 | #126, regrouped in #180 |
 | Count of requests waiting for you, in the navigation | Port | 5 | #148 |
-| Turning features on and off | Port, as modules. Off to start with, where Patch's start on | 2 | #126 for Systems. Each of the others is offered when its phase ships |
-| Overview: counts, what needs attention | Port | 2 | #126, and each later phase added its own part. #150 adds artifacts with no owner |
-| Overview: open problems | Port | 3a | #129 |
-| Overview: open incidents, waiting for your review | Port | 4 | #147 |
+| Turning features on and off | Port, as modules. Off to start with, where Patch's start on | 2 | #126 for Systems. Each works without the others since #180. Each of the others is offered when its phase ships |
+| Home: counts, what needs attention | Port | 2 | #126, and each later phase added its own part. #150 adds artifacts with no owner |
+| Home: open problems | Port | 3a | #129 |
+| Home: open incidents, waiting for your review | Port | 4 | #147 |
 | Search across records, with the keyboard | Port, and add apps, findings and requests | 2 | #126. Each phase adds its records |
 | First-run setup: choose, add systems, invite people | Port, joined to Palouse's setup | 2 (modules), 3b | #146 |
 | Getting-started checklist, and dismissing it | Port. Patch's step for choosing features is left out, because the checklist only exists once that's done | 3b | #146 |
@@ -204,8 +204,8 @@ Under `/api/v1` in both. Patch's paths and tokens stop working. Palouse uses `PA
 | `/sign-in`, `/sign-up`, `/onboarding`, `/forgot-password`, `/reset-password`, `/accept-invitation/$id` | Have it | Palouse's own | | |
 | `/admin` and the pages under it | Have it | The admin portal | | |
 | `/activity` | Have it | Same | | |
-| `/settings`, `/settings/$section` | Have it | Account, Organization settings and Members, with new sections | 2 on | #126 for Modules |
-| `/` | Port | The Overview | 2 | #126 for what exists so far |
+| `/settings`, `/settings/$section` | Have it | User settings, Settings and People, with new sections | 2 on | #126 for Modules |
+| `/` | Port | Home | 2 | #126 for what exists so far |
 | `/people`, `/people/new`, `/people/$id`, `/people/$id/edit` | Port | Same | 2 | #126 |
 | `/teams`, `/teams/new`, `/teams/$id`, `/teams/$id/edit` | Port | Same | 2 | #126 |
 | `/systems`, `/systems/new`, `/systems/$id`, `/systems/$id/edit` | Port | Same | 3a | #129 |

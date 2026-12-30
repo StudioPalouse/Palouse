@@ -1,8 +1,9 @@
 import { type App, CLASSIFICATIONS, type Classification, type SeenHost } from "@palouse/schemas";
 import { Alert, SelectField, TextField } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { api, queries, queryClient } from "../api.ts";
+import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { CLASS_LABEL, plural } from "../format.ts";
 
 /** Where Palouse found something in the code. */
@@ -29,6 +30,11 @@ export function AppSystems({ app }: { app: App }) {
         {said}
       </p>
       {app.systems.length === 0 && <p>None listed.</p>}
+      {!modulesOn("systems") && app.systems.length > 0 && (
+        <Link to="/systems" className="small inline-flex min-h-6 items-center self-start">
+          See every system
+        </Link>
+      )}
       {app.systems.map((s) => (
         <div key={s.id}>
           {s.name}
