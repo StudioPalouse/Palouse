@@ -25,7 +25,7 @@ export * from "./csv.ts";
 export * from "./money.ts";
 export { STARTER_STANDARDS } from "./starters.ts";
 export { matchVendor, vendorKey } from "./vendor-match.ts";
-export { compareVersions, packageAdvice, updateFor } from "./versions.ts";
+export { compareVersions, packageAdvice, updateFor, versionRange } from "./versions.ts";
 
 export const ROLES = ["admin", "reviewer", "member"] as const;
 export type Role = (typeof ROLES)[number];
@@ -785,6 +785,11 @@ export const findingsQuery = z.strictObject({
   state: z.enum(["open", "ruled_out", "resolved", "cleared"]).default("open"),
 });
 
+export const packagesQuery = z.strictObject({
+  name: z.string().trim().min(2, "Type at least 2 letters of the name").max(200),
+  version: z.string().trim().max(100).optional(),
+});
+
 export const fixPromptQuery = z.strictObject({ findingId: z.uuid().optional() });
 /** Without ids, all of them. */
 export const readNotificationsInput = z.strictObject({ ids: z.array(z.uuid()).max(100).optional() });
@@ -934,6 +939,43 @@ export type Package = {
   ids: string[];
   /** The app's own packages that bring it in. Empty when the app asks for it directly, null when that isn't known. */
   via: string[] | null;
+};
+/** Why a file's packages aren't in an app's list. */
+export const PACKAGE_GAPS = ["unread", "unpinned", "no_lockfile"] as const;
+export type PackageGap = (typeof PACKAGE_GAPS)[number];
+export const GAP_LABEL: Record<PackageGap, string> = {
+  unread: "couldn't be read",
+  unpinned: "has packages without an exact version",
+  no_lockfile: "has no lockfile",
+};
+export type ListedPackage = {
+  /** The type in a package URL, such as "npm" or "pypi". */
+  ecosystem: string;
+  name: string;
+  version: string;
+  path: string;
+  /** Whether the app asks for it itself. Null when the file doesn't say. */
+  direct: boolean | null;
+  /** Only needed to build or test. */
+  dev: boolean;
+};
+export type AppPackages = {
+  listedAt: string;
+  /** False when a later scan ended without a list, so this is the last good one. */
+  isLatest: boolean;
+  total: number;
+  dev: number;
+  missing: { path: string; why: PackageGap }[];
+  /** There were more than we keep. */
+  cut: boolean;
+};
+/** An app that a search can't fully answer for: no list yet, one from an older scan, or one with gaps. */
+export type UncheckedApp = { id: string; name: string; why: "none" | "old" | "partial"; listedAt: string | null };
+export type PackageSearch = {
+  /** `unsure` when its version can't be compared with the ones that were asked for. */
+  results: (ListedPackage & { app: { id: string; name: string }; unsure: boolean })[];
+  more: boolean;
+  unchecked: UncheckedApp[];
 };
 /** When to fix it, for this app. The severity stays what the rule or the advisory says. */
 export const PRIORITIES = ["now", "soon", "routine"] as const;

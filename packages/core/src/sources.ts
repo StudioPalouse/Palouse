@@ -5,6 +5,7 @@ import { and, asc, eq, gt, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { forgetPackages } from "./packages.ts";
 import { forgetSeen } from "./seen-systems.ts";
 
 const { app, appSource, person, repoInspection, sourceConnection } = schema;
@@ -219,6 +220,7 @@ export async function attachSource(tx: Tx, ctx: Context, appId: string, inspecti
     .returning();
   if (old?.repoId !== source.repoId || old.folder !== source.folder) {
     await forgetSeen(tx, { organizationId: ctx.organizationId, appId });
+    await forgetPackages(tx, { organizationId: ctx.organizationId, appId });
   }
   const [row] = await tx
     .insert(appSource)

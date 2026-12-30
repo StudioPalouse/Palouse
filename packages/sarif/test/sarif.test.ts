@@ -226,6 +226,27 @@ describe("output that can't be trusted", () => {
     expect(JSON.stringify(broken)).not.toContain("hunter2");
   });
 
+  it("cleans the package list, and drops it when it's odd or could hold a secret", () => {
+    const pack = {
+      ecosystem: "npm",
+      name: "le\u202eft",
+      version: "1.0\n",
+      path: "a\u0000.json",
+      direct: null,
+      dev: false,
+    };
+    const packages = { list: [pack, { ...pack, name: "\u200b" }], missing: [], cut: false };
+    expect(readScan({ ...scan(), packages }).packages).toEqual({
+      list: [{ ...pack, name: "left", version: "1.0", path: "a.json" }],
+      missing: [],
+      cut: true,
+    });
+    const odd = readScan({ ...scan(), packages: { ...packages, list: [{ ...pack, ecosystem: "../x" }] } });
+    expect([odd.error, odd.packages]).toEqual([null, null]);
+    const unsafe = scan({}, { gitleaks: { ok: false, error: "x", sarif: null } });
+    expect(readScan({ ...unsafe, packages }).packages).toBeNull();
+  });
+
   it("shows no code for a secret that wasn't taken out", () => {
     const leak = readScan(scan({ gitleaks: run([{ ruleId: "jwt", code: "value-still-here" }]) }));
     expect(leak.findings[0]).toMatchObject({ category: "secrets", snippet: null });

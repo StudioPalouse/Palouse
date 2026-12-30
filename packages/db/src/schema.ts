@@ -18,6 +18,7 @@ import {
   type Module,
   OWNER_KINDS,
   type Package,
+  type PackageGap,
   REVIEW_STATUSES,
   RISK_LEVELS,
   ROLLOUT_STATUSES,
@@ -731,6 +732,52 @@ export const seenHost = pgTable(
     foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
       "cascade",
     ),
+  ],
+);
+
+/** The packages in an app's lockfiles, from the last scan that could list them. */
+export const packageList = pgTable(
+  "package_list",
+  {
+    organizationId: org(),
+    appId: uuid("app_id").notNull(),
+    scanId: uuid("scan_id").notNull(),
+    listedAt: at("listed_at").notNull(),
+    /** Files whose packages aren't in the list, and why. */
+    missing: jsonb("missing").$type<{ path: string; why: PackageGap }[]>().notNull(),
+    /** There were more than we keep. */
+    cut: boolean("cut").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.appId] }),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+export const appPackage = pgTable(
+  "app_package",
+  {
+    id: id(),
+    organizationId: org(),
+    appId: uuid("app_id").notNull(),
+    /** The type in a package URL, such as "npm" or "pypi". */
+    ecosystem: text("ecosystem").notNull(),
+    name: text("name").notNull(),
+    /** For searching: small letters, and one spelling for each Python package. */
+    nameKey: text("name_key").notNull(),
+    version: text("version").notNull(),
+    path: text("path").notNull(),
+    direct: boolean("direct"),
+    dev: boolean("dev").notNull(),
+  },
+  (t) => [
+    index().on(t.organizationId, t.appId),
+    index().on(t.organizationId, t.nameKey),
+    foreignKey({
+      columns: [t.organizationId, t.appId],
+      foreignColumns: [packageList.organizationId, packageList.appId],
+    }).onDelete("cascade"),
   ],
 );
 

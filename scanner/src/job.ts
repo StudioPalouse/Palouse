@@ -18,6 +18,7 @@ import {
 } from "./excerpts.ts";
 import { extract } from "./extract.ts";
 import { originsOf, reportedIn } from "./origins.ts";
+import { isPackageFile, type Packages, packagesOf } from "./packages.ts";
 import { readSettings } from "./settings.ts";
 import { readSource } from "./source.ts";
 import { isDevList, isTestPath } from "./uses.ts";
@@ -208,6 +209,45 @@ async function halfRead(): Promise<string[]> {
 /** Files that our own checks couldn't read all of, and the keys they found. */
 const ownReport = async () => JSON.parse(await readFile(join(raw, "palouse.json"), "utf8")) as Report;
 
+/** Every package in the lockfiles. Null when Trivy couldn't list them, so nobody takes that for "none". */
+async function listPackages(skipped: string[]): Promise<Packages | null> {
+  const file = join(raw, "packages.json");
+  const { code } = await exec(
+    "trivy",
+    [
+      "filesystem",
+      // It needs one, and this is the one that does the least here.
+      "--scanners=license",
+      "--list-all-pkgs",
+      "--format=json",
+      `--output=${file}`,
+      `--cache-dir=${DATA}/trivy`,
+      "--file-patterns=pip:(^|/)requirements[^/]*\\.txt$",
+      "--skip-db-update",
+      "--skip-version-check",
+      "--offline-scan",
+      "--include-dev-deps",
+      "--disable-telemetry",
+      "--quiet",
+      "--timeout=4m",
+      src,
+    ],
+    TOOL_TIMEOUT,
+  );
+  try {
+    if (code !== 0 || (await stat(file)).size > 4 * MAX_SARIF) throw new Error(`exit ${code}`);
+    const texts = new Map<string, string | null>(skipped.filter(isPackageFile).map((path) => [path, null]));
+    for (const f of await readdir(src, { recursive: true, withFileTypes: true })) {
+      const path = relative(src, join(f.parentPath, f.name));
+      if (f.isFile() && isPackageFile(path)) texts.set(path, await readFile(join(src, path), "utf8"));
+    }
+    return packagesOf(JSON.parse(await readFile(file, "utf8")), texts);
+  } catch (error) {
+    console.error("[packages]", error instanceof Error ? error.message.slice(0, 100) : "failed");
+    return null;
+  }
+}
+
 const LOCKFILES: [manifest: string, locks: string[], label: string][] = [
   ["package.json", ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock"], "npm"],
   ["pyproject.toml", ["poetry.lock", "uv.lock", "pdm.lock", "pylock.toml", "requirements.txt"], "Python"],
@@ -239,12 +279,13 @@ try {
   await Promise.all([src, raw, empty, env.HOME, env.TMPDIR].map((d) => mkdir(d, { recursive: true })));
   const files = await extract(archive, src, folder);
   // Two at a time, so the slowest pair decides how long a scan takes without needing a large machine.
+  let packages: Packages | null = null;
   const [quick, slow] = await Promise.all([
-    (async () => [
-      await runTool(TOOLS[0] as Tool),
-      await runTool(TOOLS[2] as Tool),
-      await runTool(TOOLS[4] as Tool, [JSON.stringify(settings)]),
-    ])(),
+    (async () => {
+      const done = [await runTool(TOOLS[0] as Tool), await runTool(TOOLS[2] as Tool)];
+      packages = await listPackages(files.skipped);
+      return [...done, await runTool(TOOLS[4] as Tool, [JSON.stringify(settings)])];
+    })(),
     (async () => [await runTool(TOOLS[1] as Tool), await runTool(TOOLS[3] as Tool)])(),
   ]);
   const tools = [...quick, ...slow];
@@ -308,6 +349,7 @@ try {
       origins: await originsOf(src, reported),
       notLive,
       signs: own.signs,
+      packages,
       tools,
     },
     secrets,

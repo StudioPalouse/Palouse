@@ -6,11 +6,11 @@ import { loadTools } from "./ai-tools.ts";
 import { listAudit } from "./audit.ts";
 import { type Context, inTenant, requireModule } from "./context.ts";
 import { incidentRefs } from "./incidents.ts";
-import { ownerJoin, visibleTo } from "./scans.ts";
 import { seenArtifacts, seenUseCases } from "./submission-access.ts";
 import { awaitingReview } from "./submissions.ts";
 import { shownSystems, withoutOwner } from "./system-access.ts";
 import { openProblems } from "./system-status.ts";
+import { ownerJoin, visibleTo } from "./visible.ts";
 
 const { app, appRequest, artifact, finding, incident, person, system, team, useCase, vendor } = schema;
 const FIRST = 5;

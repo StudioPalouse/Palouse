@@ -14,14 +14,16 @@ import {
   type SeverityCounts,
   TOOL_LABEL,
 } from "@palouse/schemas";
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { chunks } from "./chunks.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { addJob } from "./jobs.ts";
 import { notify } from "./notifications.ts";
+import { recordPackages } from "./packages.ts";
 import { recordSeen } from "./seen-systems.ts";
+import { ownerJoin, visibleTo } from "./visible.ts";
 
 const {
   app,
@@ -44,11 +46,6 @@ const LEASE_MINUTES = 25;
 const MAX_ATTEMPTS = 2;
 const LIST = 1_000;
 const PALOUSE = { id: null, name: "Palouse" };
-
-/** Findings say what's wrong with an app, so members see only those of apps they added or own. */
-export const visibleTo = (ctx: Context): SQL | undefined =>
-  ctx.role === "member" ? or(eq(app.createdBy, ctx.user.id), eq(person.userId, ctx.user.id)) : undefined;
-export const ownerJoin = and(eq(person.organizationId, app.organizationId), eq(person.id, app.ownerId));
 
 const summaryOf = (row: ScanRow, requestedBy: string | null): ScanSummary => ({
   id: row.id,
@@ -769,6 +766,9 @@ export function finishScan(
     if (report.signs) {
       await recordSeen(tx, row, { list: report.signs.list, complete: report.signs.complete && !hidden });
     }
+
+    // Files left out of the download could be lockfiles, so the last good list stays.
+    if (row.kind === "code" && report.packages && !hidden) await recordPackages(tx, row, report.packages, now);
 
     const broken = report.runs.filter((r) => !r.ok).map((r) => TOOL_LABEL[r.tool] ?? r.tool);
     const readsList = (tool: string) => tool === "trivy" || tool === "osv-scanner";

@@ -11,6 +11,7 @@ import type {
   AnswerRequestInput,
   ApiToken,
   App,
+  AppPackages,
   AppRequest,
   AppRequestDetail,
   AppRequestInput,
@@ -59,6 +60,7 @@ import type {
   Notifications,
   OnboardingInput,
   Overview,
+  PackageSearch,
   Person,
   PersonDetail,
   PersonRef,
@@ -243,6 +245,13 @@ export const queries = {
       ["findings", state, appId ?? "", at],
       `/v1/findings?state=${state}${appId ? `&appId=${encodeURIComponent(appId)}` : ""}`,
     ),
+  packages: (name: string, version: string) =>
+    get<PackageSearch>(
+      ["packages", name, version],
+      `/v1/packages?name=${encodeURIComponent(name)}${version ? `&version=${encodeURIComponent(version)}` : ""}`,
+    ),
+  appPackages: (id: string, at: string) =>
+    get<AppPackages | null>(["packages", "app", id, at], `/v1/apps/${id}/packages`),
   finding: (id: string) => get<FindingDetail>(["findings", id], `/v1/findings/${encodeURIComponent(id)}`),
   /** The newest ones are part of the key, so the list is read again when one starts or ends. So is `at`. */
   scans: (appId: string, last: (ScanSummary | null)[], at: string) =>
@@ -312,6 +321,7 @@ export const api = {
     call<AppRequestDetail>("POST", `/v1/requests/${id}/decision`, input),
   scan: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/scans`),
   checkAddress: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/checks`),
+  downloadPackages: (id: string) => download(`/v1/apps/${id}/packages/download`),
   clearLeftFindings: (id: string) => call<{ cleared: number }>("POST", `/v1/apps/${id}/findings/clear`),
   uploadCode: (id: string, zip: File) => call<ScanSummary>("POST", `/v1/apps/${id}/source`, zip),
   fixPrompt: (appId: string, findingId?: string) =>

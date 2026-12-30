@@ -13,9 +13,10 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { seenAiRequests } from "./ai-access.ts";
 import { type Context, inTenant, requireModule } from "./context.ts";
 import { visible as visibleRequests } from "./requests.ts";
-import { mostUrgent, ownerJoin, visibleTo } from "./scans.ts";
+import { mostUrgent } from "./scans.ts";
 import { seenArtifacts, seenIncidents, seenUseCases } from "./submission-access.ts";
 import { shownSystems } from "./system-access.ts";
+import { ownerJoin, visibleTo } from "./visible.ts";
 
 const { aiRequest, app, appRequest, artifact, finding, incident, person, system, team, useCase, vendor } = schema;
 /** Of each kind. */

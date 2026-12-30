@@ -158,9 +158,11 @@ export function Shell() {
   const waiting = useWaiting();
   const inRequests = modulesOn("ai") && path.startsWith("/apps/requests/");
   const inApps = !inRequests && /^\/(apps|scans)\//.test(path);
+  const inFindings = path === "/packages";
   const inOrganization = /^\/(organization|security|ai-policy|council)$/.test(path);
   /** App and scan pages belong to Apps, though their address doesn't start with its "/". */
-  const current = (to: string) => ((to === "/" && inApps) || (to === "/account" && inOrganization) ? here : {});
+  const current = (to: string) =>
+    (to === "/" && inApps) || (to === "/findings" && inFindings) || (to === "/account" && inOrganization) ? here : {};
   const on = modulesOn();
   const items: Item[] = [
     { to: "/", icon: "apps", label: "Apps" },
@@ -180,6 +182,7 @@ export function Shell() {
   const currentInBar = (to: string) =>
     on
       ? (to === "/apps" && inApps) ||
+        (to === "/findings" && inFindings) ||
         (to === "/requests" && inRequests) ||
         (to === "/more" && (inMore || inOrganization))
         ? here

@@ -48,6 +48,7 @@ import {
   needsTwoStep,
   type Organization,
   onboardingInput,
+  packagesQuery,
   readNotificationsInput,
   reviewInput,
   searchQuery,
@@ -558,6 +559,23 @@ export function createServer(deps: {
     onScan();
     return c.json(scan, 202);
   });
+  api.get("/apps/:id/packages", async (c) => c.json(await core.getAppPackages(c.get("ctx"), idParam(c))));
+  api.get("/apps/:id/packages/download", async (c) => {
+    const { name, listedAt, json } = await core.exportPackages(c.get("ctx"), idParam(c));
+    const plain =
+      name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .slice(0, 60)
+        .replace(/^-|-$/g, "") || "app";
+    return c.body(json, 200, {
+      "content-type": "application/vnd.cyclonedx+json; version=1.7",
+      "content-disposition": `attachment; filename="palouse-${plain}-packages-${listedAt.slice(0, 10)}.cdx.json"`,
+    });
+  });
+  api.get("/packages", async (c) =>
+    c.json(await core.searchPackages(c.get("ctx"), packagesQuery.parse(c.req.query()))),
+  );
   api.get("/apps/:id/fix-prompt", async (c) => {
     const { findingId } = fixPromptQuery.parse(c.req.query());
     return c.json(await core.getFixPrompt(c.get("ctx"), idParam(c), findingId));

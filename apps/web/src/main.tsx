@@ -34,6 +34,7 @@ import { ImportExport } from "./pages/import.tsx";
 import { EditIncident, IncidentDetail, Incidents, NewIncident } from "./pages/incidents.tsx";
 import { Organization } from "./pages/organization.tsx";
 import { Home, More } from "./pages/overview.tsx";
+import { Packages } from "./pages/packages.tsx";
 import { Members } from "./pages/people.tsx";
 import { AiPolicy, SecurityPolicy } from "./pages/policies.tsx";
 import { LinkRepo, NewApp } from "./pages/repo.tsx";
@@ -199,6 +200,7 @@ const router = createRouter({
       page("/apps/$id/repo", LinkRepo, ({ id }) => [queries.app(id), queries.connections]),
       page("/apps/$id/edit", EditApp, ({ id }) => [queries.app(id), queries.people, queries.teams, queries.systems]),
       page("/findings", Findings, () => [queries.apps]),
+      page("/packages", Packages),
       page("/findings/$id", FindingDetail, ({ id }) => [queries.finding(id)]),
       page("/scans/$id", ScanDetail, ({ id }) => [queries.scan(id)]),
       page("/policies", Standards, () => [queries.standards]),

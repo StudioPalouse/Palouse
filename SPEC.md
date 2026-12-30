@@ -258,6 +258,8 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `system` | name, external_refs. One record however the name is typed, and duplicates can be combined. The Systems module adds the fields listed below |
 | `app_system` | app, system, classification of the data (public, internal, confidential, regulated), evidence from the code, and whether the last scan stopped finding it. No evidence means a person added it |
 | `seen_system`, `seen_host` | app, what the last scan saw in its code: a system with its evidence and whether someone said no to it, or a host that has no name yet with its places. Suggestions only |
+| `package_list` | app, scan, when, files whose packages aren't in it and why, whether it was cut short. Only the last good list is kept |
+| `app_package` | app, ecosystem, name, version, file, whether the app asks for it itself, whether it's only for development. Goes with its list |
 | `system_alias` | system, a host it answers on or a name it had before, so code that uses either is recognized |
 | `source_connection` | provider (github, gitlab), installation id, account. GitHub tokens are made when needed and never stored |
 | `repo_inspection` | What reading a repository found, kept for a day until someone confirms it. Only the person who asked can use it |
@@ -391,6 +393,16 @@ Advice about reliability, such as a missing health check, is a note on the scan 
 "No auth" is a judgment, so those findings carry a confidence level. Low-confidence findings never block a release.
 
 Each finding also says whether it may affect the live app: yes, only building or testing, or not known. It comes from reading the code and the npm lockfile, never from running them. It only changes the order. It never changes the severity, hides a finding or counts as a pass, and not known is treated as yes. Supabase publishable and anon keys and Firebase web keys are public by design and are not reported as leaks. A secret key that browsers get is one critical finding, in place of the ordinary leaked secret. If Palouse can't follow the code far enough to know, the finding says so.
+
+### Package lists
+
+After looking for flaws, a scan has Trivy list every package in the lockfiles, offline and without installing anything. That answers "which apps use this?" when a new flaw is announced.
+
+- Trivy reports success when it can't read a lockfile, so the scanner compares its answer with the files that are there. A file that couldn't be read, has no exact versions or has no lockfile is shown as missing, never as empty.
+- A scan that can't make a list keeps the last good one, and the app's page says how old that is.
+- A search names the apps it can't fully answer for, so "nothing found" isn't mistaken for a pass. A version it can't compare is shown, not left out.
+- People see packages only for apps whose findings they can see.
+- Each app's list downloads as CycloneDX 1.7 JSON, with what's missing noted in it. It has no licenses, because most can't be read without installing.
 
 ### AI review
 
