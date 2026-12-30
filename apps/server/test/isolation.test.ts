@@ -1006,7 +1006,7 @@ describe("the database enforces it without the app's help", () => {
       organizationId: a.id,
       modules: ["systems", "services", "vendors", "use_cases", "artifacts", "incidents", "ai"],
     };
-    expect(rows).toEqual([{ ...theirs, checklistDismissedAt: expect.any(Date) }]);
+    expect(rows).toEqual([{ ...theirs, checklistDismissedAt: expect.any(Date), baseImages: [] }]);
     expect(await db.select().from(schema.organizationSettings)).toEqual([]);
   });
 

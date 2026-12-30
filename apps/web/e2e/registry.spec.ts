@@ -381,6 +381,15 @@ test("change the organization, and read how data is looked after", async ({ page
   await page.getByRole("button", { name: "Save name" }).click();
   await expect(page.getByText("Saved.")).toBeVisible();
 
+  // Both screen sizes share the organization, so each saves a list of its own.
+  const images = page.getByLabel("Images", { exact: true });
+  await images.fill("node 22");
+  await page.getByRole("button", { name: "Save images" }).click();
+  await expect(page.getByText(/^Write each image as you would after FROM/)).toBeVisible();
+  await images.fill(`node:22-*\nregistry.example.com/${info.project.name}/*`);
+  await page.getByRole("button", { name: "Save images" }).click();
+  await expect(page.getByText("Scans report every Dockerfile that builds on something else.")).toBeVisible();
+
   await page.getByRole("button", { name: "Delete organization" }).click();
   const remove = page.getByRole("button", { name: "Delete for everyone" });
   await page.getByLabel("Type Ridgeline Freight to confirm").fill("Ridgeline");

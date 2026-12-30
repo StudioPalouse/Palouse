@@ -37,13 +37,13 @@ for (;;) {
       () => false,
     );
     if (!claimed) continue;
-    const { folder, review } = JSON.parse(await readFile(join(IN, `${id}.taken`), "utf8")) as {
+    const { folder, ...settings } = JSON.parse(await readFile(join(IN, `${id}.taken`), "utf8")) as {
       folder: string;
-      review?: boolean;
+      [setting: string]: unknown;
     };
     const archive = join(IN, `${id}.tar.gz`);
     await access(archive);
-    spawnSync("node", ["/scanner/job.ts", archive, done, folder, review ? "review" : ""], {
+    spawnSync("node", ["/scanner/job.ts", archive, done, folder, JSON.stringify(settings)], {
       stdio: "inherit",
       timeout: 12 * 60_000,
       killSignal: "SIGKILL",

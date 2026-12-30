@@ -42,6 +42,7 @@ export function SecurityPolicy() {
         </li>
         <li>
           When we find a password or key, we remove it before anything is saved. We store where it is, not what it is.
+          If a settings file such as .env is in your repo, we keep the names of its settings and hide every value.
         </li>
         <li>
           If you upload code instead of linking a repo, we delete it as soon as it's scanned. We keep its SHA-256, a

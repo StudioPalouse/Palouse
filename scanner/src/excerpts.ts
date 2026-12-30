@@ -32,6 +32,18 @@ const CONTEXT = 2;
 const MAX_LINES = 12;
 const MAX_LINE = 300;
 
+const isSettingsFile = (path: string) => /(^|\/)\.env(\.[^/]*)?$/.test(path);
+const HIDDEN = "[value hidden]";
+/**
+ * A line of a settings file without what it sets. The lines around a problem can hold a password that nothing
+ * recognized. A line that sets nothing may be the middle of a long value.
+ */
+export const withoutValue = (line: string) => {
+  const name = /^\s{0,20}#?\s{0,20}(?:export\s{1,5})?[A-Za-z_][\w.-]{0,99}\s{0,5}=/.exec(line)?.[0];
+  if (name) return line.length > name.length ? `${name}${HIDDEN}` : line;
+  return !line.trim() || /^\s{0,20}#/.test(line) ? line : HIDDEN;
+};
+
 /**
  * Replaces each tool's own snippet with the same few lines read from the file,
  * so every tool's results look alike and match each other. Paths become
@@ -47,7 +59,8 @@ export async function addExcerpts(sarif: Sarif, root: string, secrets: string[] 
         () => null,
       );
       // Before lines are cut short, so that no part of a secret is left. A secret never spans lines here.
-      files.set(path, text === null ? null : redactAll(text, secrets).split(/\r?\n/));
+      const clean = text === null ? null : redactAll(text, secrets).split(/\r?\n/);
+      files.set(path, clean && (isSettingsFile(path) ? clean.map(withoutValue) : clean));
     }
     return files.get(path) ?? null;
   }

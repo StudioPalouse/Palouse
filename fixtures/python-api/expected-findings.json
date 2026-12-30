@@ -5,7 +5,8 @@
     "high code palouse-command-from-strings-python app/main.py:29",
     "high code palouse-unauthenticated-route app/main.py:15",
     "high code palouse-unauthenticated-route app/main.py:21",
-    "high code palouse-unauthenticated-route app/main.py:27"
+    "high code palouse-unauthenticated-route app/main.py:27",
+    "medium config palouse-committed-env-file .env:1"
   ],
   "packages": {
     "Jinja2@2.10 requirements.txt": [

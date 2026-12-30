@@ -71,6 +71,7 @@ export function createWorker(deps: {
   async function run(job: ScanJob, stopping: AbortSignal) {
     const before = Date.now() + MAX_TIME;
     const wanted = job.aiReview && !!reviewer;
+    const settings = { review: wanted, baseImages: job.baseImages };
     const signal = AbortSignal.any([stopping, AbortSignal.timeout(MAX_TIME)]);
     let body: ReadableStream<Uint8Array> | undefined;
     // One after another, so a slow one can't overwrite the next. Not knowing the step never stops a scan.
@@ -86,7 +87,7 @@ export function createWorker(deps: {
         body = await download();
         return body;
       };
-      const raw = await scanner({ archive, folder: job.folder, review: wanted, signal, onStep }).finally(() =>
+      const raw = await scanner({ archive, folder: job.folder, settings, signal, onStep }).finally(() =>
         body?.locked ? undefined : body?.cancel(),
       );
       let report = readScan(raw);

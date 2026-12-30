@@ -107,7 +107,7 @@ Keep networked vulnerability database refresh separate from customer source. Tre
 
 ### Scanner to worker, storage and optional AI
 
-1. [Scanner tools](scanner/src/job.ts) must remove detected secrets across results before truncation or export. Validate size, schema and paths in [SARIF processing](packages/sarif). Render excerpts and imported text as bounded text. Never retain full source after the job.
+1. [Scanner tools](scanner/src/job.ts) must remove detected secrets across results before truncation or export. In `.env` files, hide every value, because most passwords there match no pattern. Validate size, schema and paths in [SARIF processing](packages/sarif). Render excerpts and imported text as bounded text. Never retain full source after the job.
 2. Send source and findings to Anthropic only with admin opt-in and a configured reviewer. Withhold review source if Gitleaks fails. Strip known secrets and setting values inside the scanner. Undetected secrets can still reach the provider.
 3. Give the model no tools or approval authority. [Review validation](packages/review) checks cited locations and evidence. Preserve scanner severity. AI cannot dismiss leaked secrets or vulnerable packages. Keep ruled-out findings traceable.
 4. Bind results to the right app, revision and live job lease. Preserve valid findings on failure. Missing coverage, a failed tool or a failed requested review cannot establish a pass. Never infer a fix from an unread file or a stale worker result.

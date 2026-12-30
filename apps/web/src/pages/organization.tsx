@@ -1,5 +1,5 @@
 import { KEEP_DELETED_MONTHS, type Module, READY_MODULES, TWO_STEP_SKIP_DAYS } from "@palouse/schemas";
-import { Alert, Icon, SelectField, TextField } from "@palouse/ui";
+import { Alert, Icon, SelectField, TextArea, TextField } from "@palouse/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -81,6 +81,7 @@ export function Organization() {
           {(aiReviewAvailable || org.aiReview) && (
             <AiReviewSetting key={`ai${org.id}${org.aiReview}`} on={org.aiReview} />
           )}
+          <BaseImages key={`images${org.id}${org.baseImages}`} list={org.baseImages} />
           <AllAgents />
           <AllTokens />
         </>
@@ -281,6 +282,53 @@ function ModuleSetting({ on }: { on: Module[] }) {
       {save.error && <Alert>{save.error.message}</Alert>}
       <button type="submit" className="btn self-start" disabled={save.isPending || !changed.length}>
         Save modules
+      </button>
+    </form>
+  );
+}
+
+/** What apps may be built on. The scanner compares it with every Dockerfile. */
+function BaseImages({ list }: { list: string[] }) {
+  const [value, setValue] = useState(list.join("\n"));
+  const wanted = value
+    .split(/[\n,]/)
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const save = useMutation({
+    mutationFn: () => api.updateOrganization({ baseImages: wanted }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queries.me.queryKey }),
+  });
+  return (
+    <form
+      className="card flex max-w-[560px] flex-col gap-4 p-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <h2>Approved base images</h2>
+      <p>
+        {list.length
+          ? "Scans report every Dockerfile that builds on something else."
+          : "List the images your apps may be built on, and scans report every Dockerfile that uses another one. Nothing is checked while the list is empty."}
+      </p>
+      <TextArea
+        label="Images"
+        hint="One on each line, such as node:22-* or registry.example.com/base/*. A star stands for any text. Leave out the tag to allow every tag."
+        rows={5}
+        spellCheck={false}
+        autoCapitalize="none"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      <p className="small muted">A change counts from each app's next scan.</p>
+      {save.error && <Alert>{save.error.message}</Alert>}
+      <button
+        type="submit"
+        className="btn self-start"
+        disabled={save.isPending || wanted.join("\n") === list.join("\n")}
+      >
+        Save images
       </button>
     </form>
   );

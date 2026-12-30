@@ -18,12 +18,13 @@ import {
 } from "./excerpts.ts";
 import { extract } from "./extract.ts";
 import { originsOf, reportedIn } from "./origins.ts";
+import { readSettings } from "./settings.ts";
 import { readSource } from "./source.ts";
 import { isDevList, isTestPath } from "./uses.ts";
 
 /**
- * One scan, run inside the isolation: node job.ts <archive> <result file> <folder> [review]
- * With "review", the result also holds the code for the AI review, without its secrets.
+ * One scan, run inside the isolation: node job.ts <archive> <result file> <folder> [settings]
+ * The settings are JSON, as in settings.ts. With "review", the result also holds the code for the AI review, without its secrets.
  * It reads files and never runs, installs or builds them.
  */
 type Tool = { name: string; command?: string; version: string[]; run: string[]; ok: number[]; data?: string };
@@ -159,7 +160,7 @@ function exec(command: string, args: string[], timeout: number) {
   });
 }
 
-async function runTool(tool: Tool): Promise<ToolResult> {
+async function runTool(tool: Tool, more: string[] = []): Promise<ToolResult> {
   const start = performance.now();
   const version =
     (await exec(tool.command ?? tool.name, tool.version, 60_000)).output.match(/\d+\.\d+\.\d+/)?.[0] ?? "unknown";
@@ -174,7 +175,7 @@ async function runTool(tool: Tool): Promise<ToolResult> {
   });
   if (tool.data && !existsSync(join(DATA, tool.data)))
     return done("The vulnerability data hasn't been downloaded", null);
-  const { code, timedOut } = await exec(tool.command ?? tool.name, tool.run, TOOL_TIMEOUT);
+  const { code, timedOut } = await exec(tool.command ?? tool.name, [...tool.run, ...more], TOOL_TIMEOUT);
   if (timedOut) return done("It ran out of time", null);
   if (!tool.ok.includes(code)) {
     // Not what it printed, which can hold code and secrets.
@@ -214,7 +215,7 @@ const LOCKFILES: [manifest: string, locks: string[], label: string][] = [
 const some = (paths: string[]) =>
   paths.slice(0, 5).join(", ") + (paths.length > 5 ? ` and ${paths.length - 5} more` : "");
 /** Without a lockfile nobody can say which versions are installed, so say what wasn't checked. */
-async function notes(tooLarge: string[], partly: string[], settings: string[]) {
+async function notes(tooLarge: string[], partly: string[], settings: string[], images: string[]) {
   const names = new Set((await readdir(src, { recursive: true })).map((f) => f.split("/").at(-1)));
   return [
     ...LOCKFILES.filter(([manifest, locks]) => names.has(manifest) && !locks.some((l) => names.has(l))).map(
@@ -225,23 +226,33 @@ async function notes(tooLarge: string[], partly: string[], settings: string[]) {
       ? [`Palouse didn't open these settings files: ${some(settings)}. Leave them out of the zip next time.`]
       : []),
     ...(partly.length ? [`These files couldn't be read completely, so check them yourself: ${some(partly)}.`] : []),
+    ...(images.length
+      ? [`Palouse couldn't tell which base image these use, so check them against your list: ${some(images)}.`]
+      : []),
   ];
 }
 
-const [archive = "", output = "", folder = "", review = ""] = process.argv.slice(2);
+const [archive = "", output = "", folder = "", asked] = process.argv.slice(2);
+const settings = readSettings(asked);
 let result: object;
 try {
   await Promise.all([src, raw, empty, env.HOME, env.TMPDIR].map((d) => mkdir(d, { recursive: true })));
   const files = await extract(archive, src, folder);
   // Two at a time, so the slowest pair decides how long a scan takes without needing a large machine.
   const [quick, slow] = await Promise.all([
-    (async () => [await runTool(TOOLS[0] as Tool), await runTool(TOOLS[2] as Tool), await runTool(TOOLS[4] as Tool)])(),
+    (async () => [
+      await runTool(TOOLS[0] as Tool),
+      await runTool(TOOLS[2] as Tool),
+      await runTool(TOOLS[4] as Tool, [JSON.stringify(settings)]),
+    ])(),
     (async () => [await runTool(TOOLS[1] as Tool), await runTool(TOOLS[3] as Tool)])(),
   ]);
   const tools = [...quick, ...slow];
   const leaks = tools.find((t) => t.name === "gitleaks")?.sarif;
   const finished = (name: string) => tools.some((t) => t.name === name && t.ok);
-  const own: Report = finished("palouse") ? await ownReport() : { unread: [], values: [], signs: null };
+  const own: Report = finished("palouse")
+    ? await ownReport()
+    : { unread: [], values: [], signs: null, unknownImages: [] };
   if (leaks) {
     dropPublicKeys(leaks);
     await dropWebKeys(leaks, src);
@@ -292,7 +303,7 @@ try {
       version: 1,
       error: null,
       files: { ...files, skipped: [...files.skipped, ...partly] },
-      notes: await notes(files.skipped, partly, files.left),
+      notes: await notes(files.skipped, partly, files.left, own.unknownImages),
       vulnerabilityDataAt: dataAt,
       origins: await originsOf(src, reported),
       notLive,
@@ -302,7 +313,7 @@ try {
     secrets,
   );
   // Gitleaks says which values are secret, so without it the code stays here.
-  if (review === "review" && finished("gitleaks")) {
+  if (settings.review && finished("gitleaks")) {
     Object.assign(result, { source: await readSource(src, secrets, reported) });
   }
 } catch (error) {

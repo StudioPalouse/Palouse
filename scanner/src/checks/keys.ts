@@ -18,7 +18,7 @@ export type Value = {
   said: boolean;
 };
 
-const PREFIXES = [
+export const PREFIXES = [
   "NEXT_PUBLIC_",
   "VITE_",
   "REACT_APP_",
