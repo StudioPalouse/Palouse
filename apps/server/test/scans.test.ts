@@ -8,7 +8,7 @@ import { join as path } from "node:path";
 import { claimScan, finishScan } from "@palouse/core";
 import { schema } from "@palouse/db";
 import { type Ask, ReviewError } from "@palouse/review";
-import { readScan, TOOLS } from "@palouse/sarif";
+import { readScan, readUrlCheck, TOOLS } from "@palouse/sarif";
 import type { ScanStep } from "@palouse/schemas";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -619,6 +619,80 @@ describe("the progress of a scan", () => {
     pause.checked();
     await worker.idle();
     expect((await app(id)).lastScan).toMatchObject({ status: "done", step: null });
+  });
+});
+
+describe("security headers in the code and at the live address", () => {
+  const RULE = "palouse-security-headers";
+  const inCode = () => gives({ palouse: [{ rule: RULE, path: "package.json" }, { rule: "palouse-wildcard-cors" }] });
+  const open = async (id: string) =>
+    (await ownerDb.select().from(schema.finding).where(eq(schema.finding.appId, id)))
+      .filter((f) => f.ruleId === RULE)
+      .map((f) => `${f.state} ${f.tools}`)
+      .sort();
+  let addresses = 0;
+  const move = async (id: string) => {
+    const deployedUrl = `https://headers${++addresses}.example/`;
+    expect((await admin("PATCH", `/apps/${id}`, { deployedUrl, urlAuthorized: true })).status).toBe(200);
+    return deployedUrl;
+  };
+  /** What a check of the address found, without asking for one, so no other test's worker takes it. */
+  const checked = async (appId: string, url: string, missing: boolean, ok = true) => {
+    const [row] = await ownerDb
+      .insert(schema.scan)
+      .values({
+        organizationId: orgId,
+        appId,
+        kind: "url",
+        trigger: "manual",
+        status: "running",
+        attempts: 1,
+        folder: "",
+        url,
+        leaseUntil: new Date(Date.now() + 600_000),
+      })
+      .returning();
+    if (!row) throw new Error("No check");
+    const part = { ok, ms: 1, error: ok ? null : "It stopped" };
+    const problems = missing
+      ? [{ rule: RULE, about: "", severity: "medium", title: "Missing", message: "Add them", path: url }]
+      : [];
+    const report = readUrlCheck({ error: null, page: part, scripts: part, problems, notes: [], files: 1 });
+    const job = { id: row.id, organizationId: orgId, appId, attempt: 1, url, folder: "", repo: null, aiReview: false };
+    await finishScan(db, job, { commit: null, files: 0 }, report);
+  };
+
+  it("believes the live address over the code, whatever it says", async () => {
+    const id = await addApp(admin);
+    inCode();
+    await scan(id);
+    expect(await open(id)).toEqual(["open palouse"]);
+    const url = await move(id);
+    // A check that couldn't read the page says nothing about it.
+    await checked(id, url, false, false);
+    expect(await open(id)).toEqual(["open palouse"]);
+    await checked(id, url, true);
+    expect(await open(id)).toEqual(["cleared palouse", "open live-page"]);
+    // The next scan of the code doesn't bring the guess back, and leaves what the address said alone.
+    expect(await scan(id)).toMatchObject({ status: "done", counts: { opened: 0, resolved: 0 } });
+    expect(await open(id)).toEqual(["cleared palouse", "open live-page"]);
+    await checked(id, url, false);
+    expect(await open(id)).toEqual(["cleared palouse", "resolved live-page"]);
+    // Everything else in the code is still the code's to say.
+    expect(await findings(id)).toHaveLength(1);
+
+    // Nobody has looked at the new address, so the code is all there is.
+    await move(id);
+    await scan(id);
+    expect(await open(id)).toEqual(["open palouse", "resolved live-page"]);
+  });
+
+  it("doesn't let another app's check count", async () => {
+    const [one, two] = [await addApp(admin), await addApp(admin)];
+    await checked(one, await move(one), false);
+    inCode();
+    await scan(two);
+    expect(await open(two)).toEqual(["open palouse"]);
   });
 });
 

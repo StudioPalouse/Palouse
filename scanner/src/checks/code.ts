@@ -129,6 +129,9 @@ const SOURCE = /\.([cm]?[jt]sx?|py)$/;
 /** Database rules, which are read as they are. */
 const TEXTS =
   /(^|\/)supabase\/((migrations|schemas)\/.*\.sql|schema\.sql|config\.toml)$|(^|\/)firebase\.json$|\.rules$|rules[^/]*\.json$/;
+/** Where a host or a web server is told which headers to send. Some of these are only searched for names. */
+const HOSTS =
+  /(^|\/)(vercel\.json|netlify\.toml|_headers|staticwebapp\.config\.json|Caddyfile|\.htaccess|nginx[^/]*\.conf|default\.conf(\.template)?)$/;
 const OTHERS =
   /(^|\/)(node_modules|bower_components|vendor|dist|build|out|coverage|\.next|\.nuxt|\.output|\.vercel|\.venv|venv|site-packages|__pycache__|\.git)\/|(^|\/)\.[^/]+\//;
 const SKIP = /(^|\/)(public|static|assets)\/.*\.[cm]?js$|\.min\.[cm]?js$|\.d\.[cm]?ts$/;
@@ -157,6 +160,8 @@ export class Project {
   readonly unread = new Set<string>();
   readonly packages = new Map<string, string>();
   readonly texts = new Map<string, string>();
+  /** Settings for a host or a web server that can add headers. */
+  readonly hosts = new Map<string, string>();
   readonly pages = new Map<string, Code>();
   /** JSON files with a private key in them. */
   readonly data = new Map<string, string>();
@@ -190,6 +195,10 @@ export class Project {
       this.texts.set(path, text);
       return;
     }
+    if (HOSTS.test(path)) {
+      this.hosts.set(path, text);
+      return;
+    }
     if (path.endsWith(".json")) return;
     try {
       this.files.set(path, parse(path, text));
@@ -206,7 +215,7 @@ export class Project {
       .map((f) => join(f.parentPath, f.name).slice(root.length + 1))
       .filter((p) => !OTHERS.test(p) && !isTestPath(p))
       .sort();
-    const isCode = (p: string) => (SOURCE.test(p) || TEXTS.test(p) || isManifest(p)) && !SKIP.test(p);
+    const isCode = (p: string) => (SOURCE.test(p) || TEXTS.test(p) || HOSTS.test(p) || isManifest(p)) && !SKIP.test(p);
     const isMore = (p: string) => !isCode(p) && (PAGES.test(p) || SETTINGS.test(p) || p.endsWith(".json"));
     let total = 0;
     // The rest comes last, so a folder full of pages never takes the room of the app's own code.

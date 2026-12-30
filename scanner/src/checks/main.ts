@@ -1,22 +1,27 @@
 import { writeFile } from "node:fs/promises";
 import type { RuleNames, Sarif } from "../excerpts.ts";
 import { isBroken, Project } from "./code.ts";
+import { OPEN_CORS, openCors } from "./cors.ts";
 import { OPEN_RULES, openRules } from "./firebase.ts";
+import { missingHeaders, NO_HEADERS } from "./headers.ts";
+import { hostRules } from "./hosts.ts";
 import { KEY_MAYBE, KEY_SENT, openKeys, SETTING, type Value } from "./keys.ts";
-import { type Hit, NO_SIGN_IN, openRoutes } from "./routes.ts";
+import { type Hit, NO_SIGN_IN, openRoutes, routesOf } from "./routes.ts";
 import { GOES_AROUND, NO_ROW_SECURITY, OPEN_POLICY, openTables } from "./supabase.ts";
 
 /**
  * Palouse's own checks, for problems that take more than one file to see: node main.ts <folder> <result.sarif> <read.json>
  * It runs beside the other scanners, in a process of its own, so running out of time or memory ends only this.
  */
-export const VERSION = "1.2.0";
+export const VERSION = "1.3.0";
 export const CHECK_NAMES: RuleNames = new Map([
   [NO_SIGN_IN, { title: "Route that doesn't check who's asking", category: "code" }],
   [NO_ROW_SECURITY, { title: "Database table without row-level security", category: "config" }],
   [OPEN_POLICY, { title: "Database policy that lets everyone in", category: "config" }],
   [GOES_AROUND, { title: "Skips row-level security", category: "config" }],
   [OPEN_RULES, { title: "Open Firebase rules", category: "config" }],
+  [OPEN_CORS, { title: "Other sites can read the app's answers", category: "config" }],
+  [NO_HEADERS, { title: "Security headers not found in the code", category: "config" }],
   [KEY_SENT, { title: "Secret key sent to the browser", category: "secrets" }],
   [KEY_MAYBE, { title: "Secret key that may reach the browser", category: "secrets" }],
   [SETTING, { title: "Secret setting with a public name", category: "secrets" }],
@@ -56,11 +61,20 @@ if (import.meta.main) {
     const project = await Project.read(root);
     const [supabase, firebase] = [openTables(project.texts), openRules(project.texts)];
     const keys = openKeys(project);
-    const hits = [...openRoutes(project), ...supabase.hits, ...firebase.hits, ...keys.hits];
+    const hosts = hostRules(project);
+    const routes = routesOf(project);
+    const hits = [
+      ...openRoutes(project, routes),
+      ...openCors(project, routes, hosts.rules),
+      ...missingHeaders(project),
+      ...supabase.hits,
+      ...firebase.hits,
+      ...keys.hits,
+    ];
     await writeFile(output, JSON.stringify(toSarif(hits)));
     // The values stay in the scanner, where the job takes them out of every result.
     const report: Report = {
-      unread: [...unread(project), ...supabase.unread, ...firebase.unread],
+      unread: [...unread(project), ...supabase.unread, ...firebase.unread, ...hosts.unread],
       values: keys.values,
     };
     await writeFile(read, JSON.stringify(report), { mode: 0o600 });

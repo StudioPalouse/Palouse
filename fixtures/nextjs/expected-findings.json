@@ -3,7 +3,9 @@
     "high config palouse-certificate-checks-off app/api/orders/route.ts:4",
     "high code palouse-sql-from-strings app/api/orders/route.ts:10",
     "high code palouse-unauthenticated-route app/api/orders/route.ts:7",
-    "high code palouse-unauthenticated-route app/api/orders/route.ts:15"
+    "high code palouse-unauthenticated-route app/api/orders/route.ts:15",
+    "medium config palouse-wildcard-cors app/api/orders/route.ts:11",
+    "low config palouse-security-headers package.json:1"
   ],
   "packages": {
     "lodash@4.17.15 package-lock.json": [
@@ -13,9 +15,5 @@
       "CVE-2025-13465",
       "CVE-2026-4800"
     ]
-  },
-  "later": [
-    "Any site can read the answer: app/api/orders/route.ts",
-    "No security headers"
-  ]
+  }
 }

@@ -3,7 +3,7 @@ import { Pool } from "pg";
 // Planted: accepts any certificate.
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
 
-// Planted: nothing checks who is asking. Planted for Milestone 2: any site may read the answer.
+// Planted: nothing checks who is asking. Planted: any site may read the answer.
 export async function GET(request: Request) {
   const dock = new URL(request.url).searchParams.get("dock");
   // Planted: the dock name goes straight into the query.
