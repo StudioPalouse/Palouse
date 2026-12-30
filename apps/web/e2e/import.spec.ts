@@ -48,14 +48,14 @@ test("fill the list from setup, a file and Microsoft Entra, then export it", asy
   await expect(heading("Import and export")).toBeVisible();
   await check(page);
   await shot("import");
-  const head = "Name,Kind,Vendor,Stage,Owners,Cost";
+  const head = "Name,Kind,Vendor,Stage,Owners,Cost center";
   const good1 = "Confluence,,,,Tomas Reyes <tomas@example.com> (Business owner),5";
   const wrong = [head, good1, "Payroll,Service,ADP,Someday,Lena Fox,9"];
   await page.getByLabel("CSV file", { exact: true }).setInputFiles(csv(wrong));
   await page.getByRole("button", { name: "Check the file" }).click();
   await expect(page.getByText("1 row to fix. Nothing was imported.")).toBeVisible();
   await expect(page.getByText(/^Lifecycle: "Someday" isn't one of/)).toBeVisible();
-  await expect(page.getByText("Columns that aren't imported: Cost.")).toBeVisible();
+  await expect(page.getByText("Columns that aren't imported: Cost center.")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Import \d/ })).toBeHidden();
   await check(page);
   await shot("import-problem");
