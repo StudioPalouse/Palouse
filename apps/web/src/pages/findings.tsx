@@ -125,7 +125,7 @@ export function Findings() {
                 : state === "resolved"
                   ? "Nothing fixed yet. When a scan stops finding a problem, it moves here."
                   : state === "cleared"
-                    ? "Nothing cleared. When an app's web address is removed, its owner can clear what was found there."
+                    ? "Nothing cleared. When an app's web address is removed, its owner can clear what was found there. What the code suggests about security headers is cleared once the live address was checked."
                     : unscanned
                       ? "Nothing open. Scan your other apps to check them too."
                       : "Nothing open."}

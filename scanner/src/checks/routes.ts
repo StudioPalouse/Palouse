@@ -29,9 +29,11 @@ const short = (s: string) => s.replace(/\s+/g, " ").slice(0, 120);
 const isOpen = (r: Route) =>
   r.framework === "action" ? soundsOpenByName(r.name) : soundsOpen(r.name.split(" ").at(-1) ?? "");
 
+export const routesOf = (project: Project): Route[] => [...routesInScripts(project), ...routesInPython(project)];
+
 /** Handlers that answer anyone. What we aren't sure of is said, and never counts as serious. */
-export function openRoutes(project: Project): Hit[] {
-  return [...routesInScripts(project), ...routesInPython(project)].flatMap((route): Hit[] => {
+export function openRoutes(project: Project, routes = routesOf(project)): Hit[] {
+  return routes.flatMap((route): Hit[] => {
     if (route.check === "yes") return [];
     const inAddress = route.name.split("/").some((part) => /^[[:{<]/.test(part) && ASKS_TOKEN.test(part));
     const r: Route =

@@ -992,7 +992,10 @@ export type Finding = {
   firstSeenAt: string;
   lastSeenAt: string;
 };
-/** Cleared means that a person put it away because it can't be checked anymore. Nobody knows if it was fixed. */
+/**
+ * Cleared means that a person put it away because it can't be checked anymore, or that it was a guess from the code
+ * about headers and the live address has the answer now. Nobody knows if it was fixed.
+ */
 export type FindingState = "open" | "ruled_out" | "resolved" | "cleared";
 export type FindingEventType = "opened" | "resolved" | "reopened" | "ruled_out" | "cleared";
 export type FindingDetail = Finding & {

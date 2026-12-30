@@ -3,7 +3,8 @@
     "critical secrets palouse-service-key-in-client src/lib/supabase.ts:4",
     "medium code palouse-raw-html src/Notes.tsx:5",
     "high config palouse-supabase-no-row-security supabase/migrations/0001_carriers.sql:2",
-    "high config palouse-supabase-open-policy supabase/migrations/0001_carriers.sql:7"
+    "high config palouse-supabase-open-policy supabase/migrations/0001_carriers.sql:7",
+    "low config palouse-security-headers package.json:1"
   ],
   "packages": {
     "marked@0.3.5 package-lock.json": [

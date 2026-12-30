@@ -85,14 +85,14 @@ function namesOf(file: Code): FileNames {
   });
   return names;
 }
-const lookUp = (file: Code, name: string, at: number) =>
+export const lookUp = (file: Code, name: string, at: number) =>
   (namesOf(file).get(name) ?? [])
     .filter((d) => d.from <= at && at <= d.to)
     .reduce<Known | null>((best, d) => (!best || d.to - d.from <= best.to - best.from ? d : best), null);
 
 type Call = { name: string; args: SyntaxNode[]; named: Map<string, SyntaxNode> };
 /** The arguments of a call, with the ones that have a name apart. */
-function argsOf(file: Code, list: SyntaxNode | null): Omit<Call, "name"> {
+export function argsOf(file: Code, list: SyntaxNode | null): Omit<Call, "name"> {
   const [args, named]: [SyntaxNode[], Map<string, SyntaxNode>] = [[], new Map()];
   const all = childrenOf(list ?? file.tree.topNode).filter((c) => !["(", ")", "Comment"].includes(c.name));
   for (let i = 0; list && i < all.length; i++) {
@@ -105,7 +105,7 @@ function argsOf(file: Code, list: SyntaxNode | null): Omit<Call, "name"> {
   }
   return { args, named };
 }
-const callOf = (file: Code, node: SyntaxNode): Call | null =>
+export const callOf = (file: Code, node: SyntaxNode): Call | null =>
   node.name === "CallExpression" && node.firstChild
     ? { name: textOf({ file, node: node.firstChild }).replace(/\s+/g, ""), ...argsOf(file, node.getChild("ArgList")) }
     : null;
@@ -125,7 +125,7 @@ function paramsOf(file: Code, fn: SyntaxNode): Param[] {
 }
 
 const MAX_DEPTH = 40;
-class Judge {
+export class Judge {
   readonly project: Project;
   private readonly done = new Map<string, Verdict>();
   constructor(project: Project) {

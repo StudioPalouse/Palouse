@@ -587,20 +587,45 @@ async function openCounts(tx: Tx, organizationId: string, appIds: string[]) {
   };
 }
 
+/** What the code says about security headers. Only a guess, because a host can add them. */
+const isHeaderGuess = (f: { ruleId: string; tools: string[] }) =>
+  f.ruleId === "palouse-security-headers" && f.tools.every((t) => t === "palouse");
+/** Whether a check read the page at the address the app has now, so its headers are known. */
+async function headersKnown(tx: Tx, organizationId: string, appId: string): Promise<boolean> {
+  const [found] = await tx
+    .select({ id: scan.id })
+    .from(scan)
+    .innerJoin(app, and(eq(app.organizationId, scan.organizationId), eq(app.id, scan.appId)))
+    .innerJoin(scanRun, and(eq(scanRun.organizationId, scan.organizationId), eq(scanRun.scanId, scan.id)))
+    .where(
+      and(
+        eq(scan.organizationId, organizationId),
+        eq(scan.appId, appId),
+        eq(scan.kind, "url"),
+        eq(scan.url, app.deployedUrl),
+        eq(scanRun.tool, "live-page"),
+        eq(scanRun.ok, true),
+      ),
+    )
+    .limit(1);
+  return !!found;
+}
+
 /**
  * Stores what a scan found. A finding is resolved only when every tool that reported it ran and no longer
- * does, so a tool that failed can't make a problem disappear.
+ * does, so a tool that failed can't make a problem disappear. The exception is a guess about security headers: once
+ * the live address was read, what it really sends counts, whether that's better or worse.
  */
 export function finishScan(
   db: Db,
   job: ScanJob,
   /** The commit that was scanned, and how many files GitHub says it has. An upload has neither. */
   code: { commit: string | null; files: number },
-  report: ScanReport,
+  given: ScanReport,
 ): Promise<void> {
   const { commit } = code;
-  const hidden = Math.max(0, code.files - report.seen);
-  if (report.error) return failScan(db, job, report.error);
+  const hidden = Math.max(0, code.files - given.seen);
+  if (given.error) return failScan(db, job, given.error);
   return withScope(db, { organizationId: job.organizationId }, async (tx) => {
     const [row] = await tx.select().from(scan).where(held(job)).for("update");
     if (!row) return;
@@ -621,6 +646,11 @@ export function finishScan(
         .set({ problem: null })
         .where(and(eq(appSource.organizationId, organizationId), eq(appSource.appId, appId)));
     }
+    const fromLive =
+      row.kind === "url"
+        ? given.runs.some((r) => r.tool === "live-page" && r.ok)
+        : given.findings.some(isHeaderGuess) && (await headersKnown(tx, organizationId, appId));
+    const report = fromLive ? { ...given, findings: given.findings.filter((f) => !isHeaderGuess(f)) } : given;
     const now = new Date();
     const before = new Map(
       (
@@ -630,6 +660,7 @@ export function finishScan(
             fingerprint: finding.fingerprint,
             state: finding.state,
             tools: finding.tools,
+            ruleId: finding.ruleId,
             path: finding.path,
           })
           .from(finding)
@@ -694,6 +725,7 @@ export function finishScan(
         f.state !== "resolved" &&
         !still.has(f.fingerprint) &&
         !skipped.has(f.path) &&
+        !(fromLive && isHeaderGuess(f)) &&
         f.tools.every((t) => finished.has(t)),
     );
     for (const some of chunks(gone)) {
@@ -703,6 +735,15 @@ export function finishScan(
         .set({ state: "resolved" })
         .where(and(eq(finding.organizationId, organizationId), inArray(finding.id, ids)));
       for (const id of ids) event(id, "resolved");
+    }
+    // Not fixed: the live address has the answer now. What a person decided about one stays as it is.
+    const replaced = fromLive ? [...before.values()].filter((f) => f.state === "open" && isHeaderGuess(f)) : [];
+    for (const some of chunks(replaced.map((f) => f.id))) {
+      await tx
+        .update(finding)
+        .set({ state: "cleared" })
+        .where(and(eq(finding.organizationId, organizationId), inArray(finding.id, some)));
+      for (const id of some) event(id, "cleared");
     }
     for (const some of chunks(events)) await tx.insert(findingEvent).values(some);
     await tx
@@ -756,6 +797,7 @@ export function finishScan(
       commit,
       opened: counts.opened,
       resolved: counts.resolved,
+      ...(replaced.length ? { cleared: replaced.length } : {}),
       // Findings that nobody has to act on, on the word of a model, so the log says how many and which model.
       ...(report.review
         ? { reviewedBy: report.review.model, ruledOut: events.filter((e) => e.type === "ruled_out").length }
