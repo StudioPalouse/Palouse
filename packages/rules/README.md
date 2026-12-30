@@ -1,6 +1,6 @@
 # Palouse rules
 
-Our own Opengrep rules, for flaws that one file is enough to show. Opengrep reads one file at a time, so checks that need several are code in `scanner/src/checks`: routes with no sign-in check, Supabase migrations and Firebase rules. They run as a scanner named `palouse`. We don't bundle `semgrep-rules` or `opengrep-rules`, because their licenses restrict commercial hosting, so nothing here may be copied from them.
+Our own Opengrep rules, for flaws that one file is enough to show. Opengrep reads one file at a time, so checks that need several are code in `scanner/src/checks`: routes with no sign-in check, Supabase migrations, Firebase rules, and secret keys in code that browsers get. They run as a scanner named `palouse`. We don't bundle `semgrep-rules` or `opengrep-rules`, because their licenses restrict commercial hosting, so nothing here may be copied from them.
 
 Each rule needs:
 

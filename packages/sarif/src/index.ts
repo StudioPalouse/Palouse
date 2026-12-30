@@ -239,11 +239,12 @@ function fromCode(tool: string, r: Result, about: Rule | undefined): Draft {
     tool,
     tools: [tool],
     key: [ruleId, at.path, code.replace(/\s+/g, " ").trim()],
-    category: secret
-      ? "secrets"
-      : about?.properties.category === "code" || (tool === "opengrep" && about?.properties.category !== "config")
-        ? "code"
-        : "config",
+    category:
+      secret || (tool === "palouse" && about?.properties.category === "secrets")
+        ? "secrets"
+        : about?.properties.category === "code" || (tool === "opengrep" && about?.properties.category !== "config")
+          ? "code"
+          : "config",
     severity:
       (tool === "palouse" && r.properties?.severity) ||
       (secret ? "high" : score ? byScore(score) : byLevel(r.level ?? about?.defaultConfiguration?.level)),
@@ -264,7 +265,8 @@ function fromCode(tool: string, r: Result, about: Rule | undefined): Draft {
     message: secret ? SECRET_ADVICE : clean(/^Message: (.+)$/m.exec(r.message.text)?.[1] ?? message, 1_000),
     ...at,
     // The scanner takes secrets out. If this one is still there, showing nothing is safer.
-    snippet: secret && !at.snippet?.text.includes(REDACTED) ? null : at.snippet,
+    snippet:
+      (secret || ruleId.startsWith("palouse-service-key")) && !at.snippet?.text.includes(REDACTED) ? null : at.snippet,
     package: null,
     link: link(about?.helpUri),
   };
