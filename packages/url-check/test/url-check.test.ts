@@ -84,6 +84,26 @@ describe("the check of a live address", () => {
     expect((await check()).problems).toEqual([]);
   });
 
+  it("says when the answer is open to other sites, and leaves a public page alone", async () => {
+    const at = async (more: Site) => {
+      sites["https://app.example/"] = clean({ ...more, headers: { ...SAFE, ...more.headers } });
+      return (await check()).problems.map((p) => `${p.severity} ${p.rule}`);
+    };
+    const star = { "access-control-allow-origin": "*" };
+    const cookies = { "access-control-allow-credentials": "true" };
+    expect(await at({ headers: star })).toEqual([]);
+    expect(await at({ headers: star, contentType: "application/json", body: "{}" })).toEqual([
+      "low palouse-wildcard-cors",
+    ]);
+    expect(await at({ headers: { ...star, ...cookies } })).toEqual(["low palouse-wildcard-cors"]);
+    expect(await at({ headers: { "access-control-allow-origin": "null", ...cookies } })).toEqual([
+      "high palouse-wildcard-cors",
+    ]);
+    expect(await at({ headers: { "access-control-allow-origin": "https://a.example", ...cookies } })).toEqual([]);
+    // It never says it's another site to find out.
+    for (const { options } of asked) expect(JSON.stringify(options)).not.toMatch(/origin/i);
+  });
+
   it("looks at cookies by name and never repeats a value", async () => {
     const cookies = ["session=very-private; Path=/", "theme=dark; Secure", "csrf-token=abc; Secure"];
     sites["https://app.example/"] = clean({ headers: { ...SAFE, "set-cookie": cookies } });

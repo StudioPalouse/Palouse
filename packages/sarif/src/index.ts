@@ -475,6 +475,7 @@ const urlCheck = z.object({
       z.object({
         rule: z.enum([
           "palouse-service-key-live",
+          "palouse-wildcard-cors",
           "palouse-security-headers",
           "palouse-cookie-settings",
           "palouse-no-https",
@@ -497,6 +498,7 @@ const urlCheck = z.object({
 /**
  * What the check of a live address sends back. It read an outside website, so it's checked like the scanner's answer.
  * Its own tool names keep its findings apart: a scan of the code never closes one, and it never closes one of theirs.
+ * The one exception is what the code says about security headers. finishScan has that.
  */
 export function readUrlCheck(raw: unknown): ScanReport {
   const read = urlCheck.safeParse(raw);

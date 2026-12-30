@@ -9,7 +9,12 @@ import { type Answer, NotPublic, Refused, type SafeRequest } from "@palouse/safe
  */
 export const USER_AGENT = "Palouse/1.0 (security check; +https://palouse.ai)";
 export type Problem = {
-  rule: "palouse-service-key-live" | "palouse-security-headers" | "palouse-cookie-settings" | "palouse-no-https";
+  rule:
+    | "palouse-service-key-live"
+    | "palouse-wildcard-cors"
+    | "palouse-security-headers"
+    | "palouse-cookie-settings"
+    | "palouse-no-https";
   /** Tells two problems of the same rule apart, from check to check. */
   about: string;
   severity: "critical" | "high" | "medium" | "low";
@@ -119,6 +124,32 @@ function headerProblem({ headers }: Answer, html: string | null, secure: boolean
   };
 }
 
+/**
+ * Which other sites the answer is open to. Palouse doesn't pretend to be another site to find out, so an app that sends
+ * back the address of whoever is asking only shows up in its code. A public page with "*" and no cookies is fine:
+ * everyone can open it anyway, and several hosts add that by themselves.
+ */
+function corsProblem({ headers }: Answer, html: string | null, path: string): Problem | null {
+  const origin = String(headers["access-control-allow-origin"] ?? "").trim();
+  const cookies = /^\s*true\s*$/.test(String(headers["access-control-allow-credentials"] ?? ""));
+  if (origin !== "*" && origin !== "null") return null;
+  if (origin === "*" && !cookies && html !== null) return null;
+  const why =
+    origin === "*"
+      ? cookies
+        ? 'The live app allows every site with "*" and asks for cookies too. Browsers refuse that combination, so it\'s a mistake more than a hole.'
+        : 'Any site can read what the live app answers at this address, because it allows every site with "*". If this is meant for everyone, nothing has to change.'
+      : `The live app trusts the origin "null", which any page can have by putting itself in a sandboxed frame.${cookies ? " It lets the browser send cookies along, so any site can act as a signed-in user." : ""}`;
+  return {
+    rule: "palouse-wildcard-cors",
+    about: "",
+    severity: origin === "null" && cookies ? "high" : "low",
+    title: "Other sites can read the app's answers",
+    message: `${why} Set Access-Control-Allow-Origin to the one site that needs it, or take it out if only the app's own pages use this address.`,
+    path,
+  };
+}
+
 /** "session", "sb-access-token" and "connect.sid", but not "csrf-token", which scripts have to read. */
 const signsIn = (name: string) => /sess|auth|jwt|(^|[-_.])(sid|token)($|[-_.])/i.test(name) && !/csrf|xsrf/i.test(name);
 function cookieProblem({ headers }: Answer, secure: boolean, path: string): Problem | null {
@@ -217,6 +248,8 @@ export async function checkUrl(
   const isPage = /html/.test(answer.contentType) || (!answer.contentType && /^\s*<(!doctype|html)/i.test(text));
   const headers = headerProblem(answer, isPage ? text : null, secure, place(page));
   if (headers) problems.push(headers);
+  const cors = corsProblem(answer, isPage ? text : null, place(page));
+  if (cors) problems.push(cors);
   const cookies = cookieProblem(answer, secure, place(page));
   if (cookies) problems.push(cookies);
 

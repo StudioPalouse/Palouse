@@ -324,7 +324,7 @@ They all exist now. The number is the phase that added each one, from [docs/mile
 
 **App status** is derived, never edited by hand: `not_scanned`, `scanning`, `blocked`, `needs_review`, `approved`, `scan_failed`, `retired`. A failed scan never counts as a pass.
 
-**Finding state:** `open`, `resolved`, `waived`, `false_positive`, `ruled_out`, `cleared`. `cleared` is for what was found at a live address that the app no longer has: nothing can check it again, so someone who may edit the app puts it away. It never counts as fixed, and opens again if a later check finds it. Only the AI review sets `ruled_out`, and the finding opens again after a scan that doesn't rule it out. A finding resolves itself only when the tool that reported it runs successfully, could read the file, and no longer reports it. If the repo keeps files out of the download, the scan fails. It reopens if it returns.
+**Finding state:** `open`, `resolved`, `waived`, `false_positive`, `ruled_out`, `cleared`. `cleared` is for what was found at a live address that the app no longer has: nothing can check it again, so someone who may edit the app puts it away. It never counts as fixed, and opens again if a later check finds it. A guess from the code about security headers is cleared too, once a check has read the live address. Only the AI review sets `ruled_out`, and the finding opens again after a scan that doesn't rule it out. A finding resolves itself only when the tool that reported it runs successfully, could read the file, and no longer reports it. If the repo keeps files out of the download, the scan fails. It reopens if it returns.
 
 **Fingerprints** come from the rule, the file path and the normalized code around the match, not the line number, so findings survive unrelated edits. The same secret found by two tools becomes one finding with two sources.
 
@@ -368,8 +368,8 @@ Advice about reliability, such as a missing health check, is a note on the scan 
 | `palouse/supabase-rls-disabled` | Tables created in migrations without row-level security, or with an always-true policy | No |
 | `palouse/firebase-open-rules` | Firestore, Realtime Database or Storage rules that allow public access | No |
 | `palouse/service-key-in-client`, and `palouse/service-key-live` for the URL | Supabase service keys, Google service accounts and live Stripe, OpenAI and Anthropic keys in code that browsers get, and settings named like a secret with a public prefix | Keys in served JavaScript |
-| `palouse/wildcard-cors` | Wildcard or reflected origins, worse with credentials | Response headers |
-| `palouse/security-headers` | Framework configuration | Response headers. One finding that lists what's missing, never more than medium |
+| `palouse/wildcard-cors` | Wildcard, reflected, `null` and half-checked origins, worse with credentials. Reads `cors`, Hono, FastAPI, Flask-CORS, headers set by hand, and the settings of Next.js, Vercel and Netlify | `*` or `null` in the response headers of the page. Not reflected origins, because the check never sends one |
+| `palouse/security-headers` | Headers that no code or host settings mention, in apps with pages. One finding, always a low guess | Response headers. One finding that lists what's missing, never more than medium |
 | `palouse/cookie-settings` | No | Cookies without `Secure`, and sign-in cookies without `HttpOnly` |
 | `palouse/no-https` | No | Plain http that isn't sent to https |
 
@@ -395,7 +395,7 @@ Each review records what it read, what it left out, what it ruled out and why, a
 
 - Ordinary GET and HEAD requests to the registered host only, with or without `www`, at most two a second, with an identifying user agent. It reads the page, up to 60 scripts the page loads from the same origin, and whether http moves to https.
 - It runs when someone asks, and a week after each check. The chain stops when the address changes, or the app is retired, until someone asks again.
-- It's a `scan` of kind `url` with a queue of its own. It never changes an app's status, because it says nothing about the code. A scan of the code never closes its findings, and it never closes theirs.
+- It's a `scan` of kind `url` with a queue of its own. It never changes an app's status, because it says nothing about the code. A scan of the code never closes its findings, and it never closes theirs. Security headers are the one exception: once a check has read the page at the current address, what it says replaces what the code suggests, until the address changes.
 - A site that's down, refuses, or sends visitors to another host is a failed check. So is one with a script that couldn't be read, though the rest of what it found is kept.
 - `packages/url-check` does the work in a process that `apps/server/src/check-process.ts` starts for each check. It has no settings, so no database login and no keys, and Node's permission model stops it from reading other files, writing or starting programs.
 - It never submits forms, guesses paths, uses credentials it finds or queries a discovered Supabase or Firebase project.
