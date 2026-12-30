@@ -1,5 +1,7 @@
 import { schema } from "@palouse/db";
 import {
+  amountText,
+  COST_PERIOD_LABEL,
   CRITICALITY_LABEL,
   DATASET_COLUMNS,
   type Dataset,
@@ -44,6 +46,7 @@ const LISTS: Record<Dataset, (ctx: Context) => Promise<Values[]>> = {
     const emails = new Map(people.map((p) => [p.id, p.email]));
     return (await listSystems(ctx)).flatMap(({ name, details: d }) => {
       if (!d) return [];
+      const cost = d.contract?.cost;
       const owners = d.owners.map((o) => {
         const email = emails.get(o.personId);
         return `${inOwnerCell(o.name)}${email ? ` <${email}>` : ""} (${OWNER_LABEL[o.kind]})`;
@@ -60,6 +63,14 @@ const LISTS: Record<Dataset, (ctx: Context) => Promise<Values[]>> = {
         criticality: CRITICALITY_LABEL[d.criticality],
         isPlatform: d.isPlatform ? "Yes" : "No",
         owners: owners.join("; "),
+        renewalDate: d.renewalDate,
+        noticeDays: d.noticeDays,
+        // Blank for people who can't see them.
+        cost: cost && amountText(cost),
+        currency: cost?.currency,
+        costPeriod: cost && COST_PERIOD_LABEL[cost.period],
+        seats: d.contract?.seats,
+        contractUrl: d.contract?.url,
         problem: d.problem ? `${SYSTEM_STATUS_LABEL[d.problem.status]}: ${d.problem.message}` : null,
       };
     });

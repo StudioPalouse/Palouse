@@ -209,6 +209,26 @@ test("keep systems, their owners, vendors and status", async ({ browser }, info)
   await check(page);
   await shot("system");
 
+  // When it renews, which is soon, and what it costs.
+  const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  await page.getByRole("button", { name: "Add renewal details" }).click();
+  await page.getByLabel("Renewal date").fill(inDays(40));
+  await page.getByLabel("Notice days").fill("30");
+  await page.getByLabel("Cost", { exact: true }).fill("12,5");
+  await page.getByLabel("Seats").fill("1200");
+  await page.getByLabel("Link to the contract").fill("https://files.example/atlassian");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Enter the cost as an amount in USD, such as 1200")).toBeVisible();
+  await page.getByLabel("Cost", { exact: true }).fill("12,500");
+  await check(page);
+  await shot("renewal-form");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("$12,500 a year", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "files.example/atlassian" })).toBeVisible();
+  await expect(page.getByText(/^30 days, so tell the vendor by/)).toBeVisible();
+  await check(page);
+  await shot("system-renewal");
+
   // A service, kept apart.
   await open("Services");
   await page.getByRole("link", { name: "Add service" }).click();
@@ -222,6 +242,10 @@ test("keep systems, their owners, vendors and status", async ({ browser }, info)
   await page.getByRole("button", { name: "Save" }).click();
   await expect(heading("Payroll run")).toBeVisible();
   await expect(page.getByText("Pays everyone on the 25th.")).toBeVisible();
+  await page.getByRole("button", { name: "Add renewal details" }).click();
+  await page.getByLabel("Renewal date").fill(inDays(-3));
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText(/and that's overdue/)).toBeVisible();
 
   await menu.getByRole("link", { name: "Systems" }).click();
   await expect(heading("Systems")).toBeVisible();
@@ -237,6 +261,7 @@ test("keep systems, their owners, vendors and status", async ({ browser }, info)
   await page.getByRole("link", { name: /^Atlassian/ }).click();
   await page.getByRole("link", { name: "Edit" }).click();
   await page.getByLabel("Contact name").fill("Jo Vane");
+  await page.getByLabel("Contact email").fill("jo@atlassian.example");
   await page.getByLabel("Status page").fill("https://status.atlassian.example");
   await check(page);
   await page.getByRole("button", { name: "Save" }).click();
@@ -250,6 +275,14 @@ test("keep systems, their owners, vendors and status", async ({ browser }, info)
   await menu.getByRole("link", { name: "Overview" }).click();
   await expect(heading("Not working as usual (1)", 2)).toBeVisible();
   await expect(heading("Systems and services with no owner (3)", 2)).toBeVisible();
+  const renewing = page
+    .getByRole("list", { name: "Renewing in the next 90 days (2, 1 overdue)" })
+    .getByRole("listitem");
+  await expect(renewing).toHaveText([/^Payroll runOverdue since/, /^Jira wall boardRenews .*Give notice by/]);
+  await expect(renewing.nth(1).getByRole("link", { name: "Email Jo Vane" })).toHaveAttribute(
+    "href",
+    "mailto:jo@atlassian.example",
+  );
   await check(page);
   await shot("overview-catalog");
   if (phone) {

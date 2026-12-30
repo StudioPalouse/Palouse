@@ -17,10 +17,12 @@ import {
   TRAINING_ANSWERS,
 } from "./ai.ts";
 import { IMPORT_MAX_CHARS } from "./csv.ts";
+import { COST_MAX, COST_PERIODS, CURRENCIES } from "./money.ts";
 import { vendorKey } from "./vendor-match.ts";
 
 export * from "./ai.ts";
 export * from "./csv.ts";
+export * from "./money.ts";
 export { STARTER_STANDARDS } from "./starters.ts";
 export { matchVendor, vendorKey } from "./vendor-match.ts";
 export { compareVersions, packageAdvice, updateFor } from "./versions.ts";
@@ -267,6 +269,25 @@ const systemDetails = z.strictObject({
     ])
     .nullable(),
   supportTeamId: z.uuid().nullable(),
+  renewalDate: z.iso
+    .date("Enter a date like 2027-01-31")
+    .refine((v) => v >= "2000", "Enter a date after 1999")
+    .nullable(),
+  /** How long before the renewal date the vendor has to hear that you're leaving. */
+  noticeDays: z.number().int().min(0).max(1_095, "Use 1,095 days or fewer").nullable(),
+  /** The total for each period, and not for each seat. */
+  cost: z
+    .strictObject({
+      amount: z.number().int("Give it in the currency's smallest unit, such as cents").min(0).max(COST_MAX),
+      currency: z.string().refine((v) => CURRENCIES.includes(v), "Use a currency code such as USD"),
+      period: z.enum(COST_PERIODS),
+    })
+    .nullable(),
+  seats: z.number().int().min(0).max(10_000_000).nullable(),
+  /** Only a link. Palouse never opens it. */
+  contractUrl: webUrl
+    .refine((v) => v.startsWith("https://"), "Enter a web address that starts with https://")
+    .nullable(),
 });
 export type SystemDetailsInput = z.infer<typeof systemDetails>;
 /** With combine, taking the name of another system merges the two. */
@@ -1047,7 +1068,9 @@ export type System = PersonRef & {
   details: SystemDetails | null;
   apps: (PersonRef & { classification: Classification; riskTier: RiskTier; detected: boolean })[];
 };
-export type SystemDetails = Omit<SystemDetailsInput, "supportTeamId"> & {
+export type SystemDetails = Omit<SystemDetailsInput, "supportTeamId" | "cost" | "seats" | "contractUrl"> & {
+  /** Null when this person can't see it. Only admins, reviewers and its owners can. */
+  contract: (Pick<SystemDetailsInput, "cost" | "seats"> & { url: string | null }) | null;
   /** Null when Vendors is off, because there's no page to open then. */
   vendorId: string | null;
   supportTeam: PersonRef | null;
@@ -1353,6 +1376,13 @@ export type TeamDetail = PersonRef & {
   /** Null when that module is off. */
   useCases: UseCaseRef[] | null;
 };
+export type Renewal = PersonRef & {
+  kind: SystemKind;
+  renewalDate: string;
+  noticeDays: number | null;
+  /** Null when it has none, or when Vendors is off. */
+  vendor: (PersonRef & Pick<Vendor, "contactName" | "contactEmail" | "contactPhone">) | null;
+};
 /** What someone sees first when a module is on. */
 export type Overview = {
   counts: {
@@ -1378,6 +1408,8 @@ export type Overview = {
   aiRequests: PersonRef[];
   /** Incidents that aren't resolved. Null when that module is off. */
   incidents: IncidentRef[] | null;
+  /** What renews in the next 90 days and what's overdue, soonest first. Says nothing about cost. */
+  renewals: { total: number; first: Renewal[] };
   appsWithoutOwner: { total: number; first: PersonRef[] };
   systemsWithoutOwner: { total: number; first: (PersonRef & { kind: SystemKind })[] };
   artifactsWithoutOwner: { total: number; first: PersonRef[] };

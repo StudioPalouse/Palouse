@@ -3,7 +3,9 @@ import {
   type AppSystemInput,
   CLASSIFICATIONS,
   type Classification,
+  type Cost,
   type CreateSystemInput,
+  costText,
   moduleOn,
   type NewSystems,
   type PersonRef,
@@ -36,6 +38,12 @@ type Row = SystemRow;
 const moreSensitive = (a: Classification, b: Classification) =>
   CLASSIFICATIONS.indexOf(a) >= CLASSIFICATIONS.indexOf(b) ? a : b;
 
+export const costOf = (s: Row): Cost | null =>
+  s.costAmount !== null && s.costCurrency && s.costPeriod
+    ? { amount: s.costAmount, currency: s.costCurrency, period: s.costPeriod }
+    : null;
+
+/** The one place that reads systems for people, so what someone can't see is left out here for every way of asking. */
 async function loadSystems(tx: Tx, ctx: Context, id?: string): Promise<System[]> {
   const on = moduleOn(ctx.modules, "systems");
   const systems = await tx
@@ -95,6 +103,10 @@ async function loadSystems(tx: Tx, ctx: Context, id?: string): Promise<System[]>
           isPlatform: s.isPlatform,
           support: s.supportKind && s.supportContact ? { kind: s.supportKind, contact: s.supportContact } : null,
           supportTeam,
+          renewalDate: s.renewalDate,
+          noticeDays: s.noticeDays,
+          contract:
+            ctx.role !== "member" || mine.has(s.id) ? { cost: costOf(s), seats: s.seats, url: s.contractUrl } : null,
           owners: owners
             .filter((o) => o.systemId === s.id)
             .map(({ systemId, userId, ...o }) => ({ ...o, canSignIn: !!userId })),
@@ -157,11 +169,14 @@ export function getSystem(ctx: Context, id: string): Promise<SystemPage> {
 
 /** What to save for what someone filled in. */
 async function columnsFrom(tx: Tx, ctx: Context, input: Omit<CreateSystemInput, "name">) {
-  const { support, vendorName, ...columns } = input;
+  const { support, vendorName, cost, ...columns } = input;
   await checkTeam(tx, ctx, input.supportTeamId);
   return {
     ...columns,
     ...(support === undefined ? {} : { supportKind: support?.kind ?? null, supportContact: support?.contact ?? null }),
+    ...(cost === undefined
+      ? {}
+      : { costAmount: cost?.amount ?? null, costCurrency: cost?.currency ?? null, costPeriod: cost?.period ?? null }),
     ...(vendorName === undefined ? {} : await vendorNamed(tx, ctx, vendorName)),
   };
 }
@@ -353,8 +368,13 @@ export function removeSystemOwner(ctx: Context, id: string, ownerId: string): Pr
 }
 
 /** What the activity log keeps about a system's details. */
-const facts = ({ id, organizationId, name, nameKey, vendorName, externalRefs, createdAt, ...details }: Row) => details;
-const WRITTEN = ["description", "category", "url", "statusPageUrl", "supportContact"];
+const facts = (row: Row) => {
+  const { id, organizationId, name, nameKey, vendorName, externalRefs, createdAt, ...rest } = row;
+  const { costAmount, costCurrency, costPeriod, ...details } = rest;
+  const cost = costOf(row);
+  return { ...details, cost: cost && costText(cost) };
+};
+const WRITTEN = ["description", "category", "url", "statusPageUrl", "supportContact", "contractUrl"];
 
 /** Reviewers can rename and combine any system. A system's owners can change everything about it, except combine it. */
 async function checkMayChange(tx: Tx, ctx: Context, id: string, input: UpdateSystemInput) {
@@ -395,6 +415,7 @@ export async function updateDetails(tx: Tx, ctx: Context, current: Row, input: U
 async function moveDetails(tx: Tx, ctx: Context, from: Row, to: Row) {
   const support = to.supportKind ? to : from;
   const { vendorId, vendorName } = to.vendorName ? to : from;
+  const { costAmount, costCurrency, costPeriod } = costOf(to) ? to : from;
   await tx
     .update(system)
     .set({
@@ -410,6 +431,13 @@ async function moveDetails(tx: Tx, ctx: Context, from: Row, to: Row) {
       supportKind: support.supportKind,
       supportContact: support.supportContact,
       supportTeamId: to.supportTeamId ?? from.supportTeamId,
+      renewalDate: to.renewalDate ?? from.renewalDate,
+      noticeDays: to.noticeDays ?? from.noticeDays,
+      costAmount,
+      costCurrency,
+      costPeriod,
+      seats: to.seats ?? from.seats,
+      contractUrl: to.contractUrl ?? from.contractUrl,
     })
     .where(and(eq(system.organizationId, ctx.organizationId), eq(system.id, to.id)));
   await tx

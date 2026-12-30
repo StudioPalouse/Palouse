@@ -5,6 +5,7 @@ import {
   ARTIFACT_STATUSES,
   ARTIFACT_TYPES,
   type ArtifactRef,
+  amountText,
   createAiRequestInput,
   helpDesk,
   helpLink,
@@ -241,6 +242,7 @@ export function createTools(
         lifecycle: d.lifecycle,
         criticality: d.criticality,
         isPlatform: d.isPlatform,
+        renewalDate: d.renewalDate,
         owners: d.owners.map((o) => ({ name: o.name, kind: o.kind })),
         problem: d.problem && { status: d.problem.status, message: brief(d.problem.message) },
         url: url(d.kind, id),
@@ -253,7 +255,7 @@ export function createTools(
     {
       title: "Get a system",
       description:
-        "Everything about one system or service: what it is, its vendor, owners, how to get help with it, whether it's working, recent updates, security incidents, use cases, and the artifacts and apps that depend on it.",
+        "Everything about one system or service: what it is, its vendor, owners, when it renews, how to get help with it, whether it's working, recent updates, security incidents, use cases, and the artifacts and apps that depend on it. What it costs and its seats are under contract, which is null if this person can't see them.",
       inputSchema: z.object({ system: ref("system or service") }),
       annotations: reads,
     },
@@ -271,6 +273,13 @@ export function createTools(
         criticality: d.criticality,
         isPlatform: d.isPlatform,
         website: d.url,
+        renewalDate: d.renewalDate,
+        noticeDays: d.noticeDays,
+        // Without the link to the contract, which can be enough to open it.
+        contract: d.contract && {
+          cost: d.contract.cost && { ...d.contract.cost, amount: amountText(d.contract.cost) },
+          seats: d.contract.seats,
+        },
         vendor: s.vendor ? { ...s.vendor, url: url("vendor", s.vendor.id) } : d.vendorName && { name: d.vendorName },
         statusPage: s.statusPage?.url ?? null,
         problem: status(d.problem),
