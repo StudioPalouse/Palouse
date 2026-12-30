@@ -25,10 +25,10 @@ const see = async (id: string, who = admin) => (await who.call("GET", `/systems/
 const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 
 const SECRET = "https://files.example/contract?key=opensesame";
-const COST = { amount: 4_812_375, currency: "USD", period: "year" };
-const TERMS = { renewalDate: "2027-03-31", noticeDays: 60, cost: COST, seats: 7313, contractUrl: SECRET };
-/** Any trace of what only some people may see. */
-const HIDDEN = /4812375|48,?123|7313|opensesame/;
+const COST = { amount: 481_237_599, currency: "USD", period: "year" };
+const TERMS = { renewalDate: "2027-03-31", noticeDays: 60, cost: COST, seats: 7313131, contractUrl: SECRET };
+/** Any trace of what only some people may see. Long numbers, because a short one can turn up in a random id. */
+const HIDDEN = /4,?812,?375|7313131|opensesame/;
 
 beforeEach(async () => {
   org = await newOrganization();
@@ -49,7 +49,7 @@ describe("who sees what a system costs", () => {
     const id = await make("/systems", { name: "NetSuite", kind, vendorName: "Oracle", ...TERMS });
     const other = await make("/systems", { name: "Slack", kind, ...TERMS });
     await own(id, owner);
-    const contract = { cost: COST, seats: 7313, url: SECRET };
+    const contract = { cost: COST, seats: 7313131, url: SECRET };
 
     /** Everything that someone can read, in their browser, with a token and through an agent. */
     const readings = async (who: Person) => {
@@ -67,7 +67,11 @@ describe("who sees what a system costs", () => {
         tokenList: await get("/systems", bearer),
         file: new TextDecoder().decode((await readText(who, org.id, "/export/systems")).bytes),
         search: await get("/search?q=netsuite"),
-        searchByCost: [await get("/search?q=48123"), await get("/search?q=opensesame"), await get("/search?q=7313")],
+        searchByCost: [
+          await get("/search?q=4812375"),
+          await get("/search?q=opensesame"),
+          await get("/search?q=7313131"),
+        ],
         overview: await get("/overview"),
         agentPage: (await tool(token, "get_system", { system: id })).data,
         agentList: (await tool(token, "list_systems")).data,
@@ -87,10 +91,10 @@ describe("who sees what a system costs", () => {
       expect(all.page.details.contract).toEqual(contract);
       expect(all.list.map((s: { details: { contract: object } }) => s.details.contract)).toEqual([contract, contract]);
       expect(all.tokenPage.details.contract).toEqual(contract);
-      expect(all.file).toContain("48123.75,USD,Year,7313");
+      expect(all.file).toContain("4812375.99,USD,Year,7313131");
       expect(all.agentPage.contract).toEqual({
-        cost: { amount: "48123.75", currency: "USD", period: "year" },
-        seats: 7313,
+        cost: { amount: "4812375.99", currency: "USD", period: "year" },
+        seats: 7313131,
       });
       // Not even for people who may open it, and never by searching.
       expect(JSON.stringify([all.agentPage, all.agentList])).not.toContain("opensesame");
@@ -102,7 +106,7 @@ describe("who sees what a system costs", () => {
     const mine = await readings(owner);
     expect(mine.page.details.contract).toEqual(contract);
     expect((await see(other, owner)).details.contract).toBeNull();
-    expect(mine.file.match(/48123\.75/g)).toHaveLength(1);
+    expect(mine.file.match(/4812375\.99/g)).toHaveLength(1);
     expect(
       (await tool((await owner.call("POST", "/tokens", { name: "x" })).body.token, "get_system", { system: other }))
         .data.contract,
@@ -127,8 +131,8 @@ describe("changing it", () => {
       after: {
         renewalDate: "2027-03-31",
         noticeDays: 60,
-        cost: "48123.75 USD a year",
-        seats: 7313,
+        cost: "4812375.99 USD a year",
+        seats: 7313131,
         changed: ["contractUrl"],
       },
     });
@@ -175,7 +179,7 @@ describe("changing it", () => {
     expect((await stranger.call("PATCH", `/systems/${id}`, { seats: 1 })).status).toBe(404);
     expect((await stranger.call("GET", `/systems/${id}`)).status).toBe(404);
     expect((await stranger.call("GET", "/overview")).body.renewals).toEqual({ total: 0, first: [] });
-    expect((await see(id)).details.contract.seats).toBe(7313);
+    expect((await see(id)).details.contract.seats).toBe(7313131);
   });
 });
 
@@ -189,7 +193,7 @@ describe("combining", () => {
     expect((await see(blank)).details).toMatchObject({
       renewalDate: "2027-03-31",
       noticeDays: 60,
-      contract: { cost: COST, seats: 7313, url: SECRET },
+      contract: { cost: COST, seats: 7313131, url: SECRET },
     });
 
     const cost = { amount: 0, currency: "JPY", period: "month" };
