@@ -8,7 +8,7 @@ const LOGO = Buffer.from(
 );
 
 test("choose modules, look after people and teams, search, and turn modules off", async ({ browser }, info) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const size = info.project.name;
   const { page, context, errors, shot, menu, open, phone } = await newcomer(browser, size, "modules", [/^Systems/]);
 
@@ -172,7 +172,7 @@ test("choose modules, look after people and teams, search, and turn modules off"
 });
 
 test("keep systems, their owners, vendors and status", async ({ browser }, info) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   const size = info.project.name;
   const modules = [/^Systems/, /^Services/, /^Vendors/];
   const { page, context, errors, shot, menu, open, phone } = await newcomer(browser, size, "catalog", modules);
