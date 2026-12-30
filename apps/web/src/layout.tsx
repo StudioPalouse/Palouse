@@ -2,7 +2,7 @@ import type { AppRequest, Role } from "@palouse/schemas";
 import { Icon, type IconName, Wordmark } from "@palouse/ui";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, Outlet, useLocation } from "@tanstack/react-router";
-import { createContext, type ReactNode, useContext, useLayoutEffect, useRef } from "react";
+import { createContext, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
 import { currentOrg, modulesOn, queries } from "./api.ts";
 import { Bell } from "./pages/notifications.tsx";
 import { SwitchOrganization } from "./pages/organization.tsx";
@@ -115,15 +115,44 @@ export const moreGroups = (role: Role) =>
 
 /** Requests for apps live under "/apps", so that link can't claim everything below it. */
 const exact = (to: string) => (to === "/apps" ? { activeOptions: { exact: true } } : {});
-const NavLink = ({ item, current, waiting = 0 }: { item: Item; current?: boolean; waiting?: number }) => (
-  <Link to={item.to} className="nav" {...exact(item.to)} {...(current ? here : {})}>
+/** `tip` shows the name on hover, for when the sidebar only has room for icons. */
+const NavLink = ({
+  item,
+  current,
+  waiting = 0,
+  tip,
+}: {
+  item: Item;
+  current?: boolean;
+  waiting?: number;
+  tip: boolean;
+}) => (
+  <Link
+    to={item.to}
+    className="nav"
+    title={tip ? item.label : undefined}
+    {...exact(item.to)}
+    {...(current ? here : {})}
+  >
     <Icon name={item.icon} />
-    {item.label}
+    <span className="nav-label">{item.label}</span>
     {waiting > 0 && <Count n={waiting} />}
   </Link>
 );
 
+/** Kept in this browser, because it depends on the screen more than on the person. */
+const SIDEBAR_KEY = "palouse-sidebar";
+function useSidebar() {
+  const [small, setSmall] = useState(() => localStorage.getItem(SIDEBAR_KEY) === "small");
+  const toggle = () => {
+    localStorage.setItem(SIDEBAR_KEY, small ? "full" : "small");
+    setSmall(!small);
+  };
+  return { small, toggle };
+}
+
 export function Shell() {
+  const { small, toggle } = useSidebar();
   const { user, org, organizations } = useMe();
   const path = useLocation({ select: (l) => l.pathname });
   const waiting = useWaiting();
@@ -166,19 +195,33 @@ export function Shell() {
       <div className="flex min-h-dvh">
         <nav
           aria-label="Main"
-          className="night sticky top-0 hidden h-dvh w-[224px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r px-3 py-5 lg:flex"
+          id="sidebar"
+          className={`night sticky top-0 hidden h-dvh shrink-0 flex-col gap-0.5 overflow-y-auto border-r py-5 lg:flex ${small ? "sidebar-small w-[64px] px-[11px]" : "w-[224px] px-3"}`}
         >
-          <div className="flex items-center gap-2.5 px-2.5 pt-0.5 pb-3.5 text-[19px] font-semibold tracking-tight">
+          <div className={`flex items-center pb-3.5 ${small ? "flex-col gap-3" : "gap-2.5 pl-2.5"}`}>
             <img src="/icon.svg" alt="" width="30" height="30" />
-            <Wordmark />
+            <span className="nav-label">
+              <Wordmark />
+            </span>
+            <button
+              type="button"
+              className={`nav justify-center p-0! w-[40px] ${small ? "" : "ml-auto"}`}
+              aria-expanded={!small}
+              aria-controls="sidebar"
+              aria-label="Full menu"
+              title={small ? "Expand menu" : "Collapse menu"}
+              onClick={toggle}
+            >
+              <Icon name="sidebar" size={18} />
+            </button>
           </div>
           {on
             ? sidebarGroups(org.role).map((g) => (
                 // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form controls
                 <div key={g.label} role="group" aria-label={g.label} className="flex flex-col gap-0.5">
                   {g.label !== "Overview" && (
-                    <p className="small px-3 pt-3 pb-1 text-(--onNightMuted)" aria-hidden="true">
-                      {g.label}
+                    <p className="nav-group small text-(--onNightMuted)" aria-hidden="true">
+                      <span className="nav-label">{g.label}</span>
                     </p>
                   )}
                   {g.items.map((item) => (
@@ -187,29 +230,36 @@ export function Shell() {
                       item={item}
                       current={(item.to === "/apps" && inApps) || (item.to === "/requests" && inRequests)}
                       waiting={item.to === "/requests" ? waiting : 0}
+                      tip={small}
                     />
                   ))}
                 </div>
               ))
-            : items.map((item) => <NavLink key={item.to} item={item} current={item.to === "/" && inApps} />)}
+            : items.map((item) => (
+                <NavLink key={item.to} item={item} current={item.to === "/" && inApps} tip={small} />
+              ))}
           <div className="mt-auto flex flex-col gap-2 pt-4">
-            {organizations.length > 1 && (
+            {organizations.length > 1 && !small && (
               <div className="px-1">
                 <SwitchOrganization />
               </div>
             )}
-            {on && <NavLink item={ACCOUNT} />}
+            {on && <NavLink item={ACCOUNT} tip={small} />}
             <Link
               to="/organization"
-              className="nav flex-col items-start! gap-0! py-2"
+              className={small ? "nav" : "nav flex-col items-start! gap-0! py-2"}
+              title={small ? `${org.name}, organization settings` : undefined}
               {...(inOrganization ? here : {})}
             >
-              <span className="[overflow-wrap:anywhere]">{org.name}</span>
-              <span className="small font-normal">Organization settings</span>
+              {small && <Icon name="settings" />}
+              <span className="nav-label [overflow-wrap:anywhere]">{org.name}</span>
+              <span className="nav-label small font-normal">Organization settings</span>
             </Link>
-            <div className="small px-3 pb-1">
-              {user.name}, {org.role}
-            </div>
+            {!small && (
+              <div className="small px-3 pb-1">
+                {user.name}, {org.role}
+              </div>
+            )}
           </div>
         </nav>
         <main id="main" className="flex min-w-0 flex-1 flex-col gap-4 p-4 pb-28 lg:px-8 lg:py-7">
