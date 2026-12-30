@@ -8,7 +8,7 @@ export type Hit = {
   rule: string;
   path: string;
   line: number;
-  severity: "high" | "medium" | "low";
+  severity: "critical" | "high" | "medium" | "low";
   confidence: "high" | "medium" | "low";
   message: string;
 };

@@ -1,7 +1,9 @@
 {
   "findings": [
     "high secrets jwt src/lib/supabase.ts:4",
-    "medium code palouse-raw-html src/Notes.tsx:5"
+    "medium code palouse-raw-html src/Notes.tsx:5",
+    "high config palouse-supabase-no-row-security supabase/migrations/0001_carriers.sql:2",
+    "high config palouse-supabase-open-policy supabase/migrations/0001_carriers.sql:7"
   ],
   "packages": {
     "marked@0.3.5 package-lock.json": [
@@ -12,12 +14,15 @@
       "CVE-2022-21680",
       "CVE-2022-21681"
     ],
-    "minimist@1.2.0 package-lock.json": ["CVE-2020-7598", "CVE-2021-44906"]
+    "minimist@1.2.0 package-lock.json": [
+      "CVE-2020-7598",
+      "CVE-2021-44906"
+    ]
   },
-  "buildOnly": ["minimist@1.2.0 package-lock.json"],
+  "buildOnly": [
+    "minimist@1.2.0 package-lock.json"
+  ],
   "later": [
-    "Service-role key reachable from the browser: src/lib/supabase.ts",
-    "Table without row-level security: carriers",
-    "Policy that lets everyone in: notes"
+    "Service-role key reachable from the browser: src/lib/supabase.ts"
   ]
 }
