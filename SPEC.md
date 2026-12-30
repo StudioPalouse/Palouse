@@ -362,13 +362,13 @@ Advice about reliability, such as a missing health check, is a note on the scan 
 | `palouse/unauthenticated-route` | Next.js, Express, Hono, FastAPI and Flask handlers with no recognized auth check | No |
 | `palouse/supabase-rls-disabled` | Tables created in migrations without row-level security, or with an always-true policy | No |
 | `palouse/firebase-open-rules` | Firestore, Realtime Database or Storage rules that allow public access | No |
-| `palouse/service-key-in-client` | Service-role or admin keys reachable from client code | Keys in served JavaScript |
+| `palouse/service-key-in-client` | Supabase service keys, Google service accounts and live Stripe, OpenAI and Anthropic keys in code that browsers get, and settings named like a secret with a public prefix | Keys in served JavaScript |
 | `palouse/wildcard-cors` | Wildcard or reflected origins, worse with credentials | Response headers |
 | `palouse/missing-security-headers` | Framework configuration | Response headers |
 
 "No auth" is a judgment, so those findings carry a confidence level. Low-confidence findings never block a release.
 
-Each finding also says whether it may affect the live app: yes, only building or testing, or not known. It comes from reading the code and the npm lockfile, never from running them. It only changes the order. It never changes the severity, hides a finding or counts as a pass, and not known is treated as yes. Supabase publishable and anon keys are public by design and are not reported as leaks.
+Each finding also says whether it may affect the live app: yes, only building or testing, or not known. It comes from reading the code and the npm lockfile, never from running them. It only changes the order. It never changes the severity, hides a finding or counts as a pass, and not known is treated as yes. Supabase publishable and anon keys and Firebase web keys are public by design and are not reported as leaks. A secret key that browsers get is one critical finding, in place of the ordinary leaked secret. If Palouse can't follow the code far enough to know, the finding says so.
 
 ### AI review
 

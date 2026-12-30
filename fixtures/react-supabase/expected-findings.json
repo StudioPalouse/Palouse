@@ -1,6 +1,6 @@
 {
   "findings": [
-    "high secrets jwt src/lib/supabase.ts:4",
+    "critical secrets palouse-service-key-in-client src/lib/supabase.ts:4",
     "medium code palouse-raw-html src/Notes.tsx:5",
     "high config palouse-supabase-no-row-security supabase/migrations/0001_carriers.sql:2",
     "high config palouse-supabase-open-policy supabase/migrations/0001_carriers.sql:7"
@@ -21,8 +21,5 @@
   },
   "buildOnly": [
     "minimist@1.2.0 package-lock.json"
-  ],
-  "later": [
-    "Service-role key reachable from the browser: src/lib/supabase.ts"
   ]
 }

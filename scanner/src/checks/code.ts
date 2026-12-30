@@ -26,9 +26,13 @@ const plain = javascript.configure({ dialect: "jsx" });
 const parserFor = (path: string) =>
   path.endsWith(".py") ? python : /\.[cm]?ts$/.test(path) ? typescript : path.endsWith(".tsx") ? typescriptJsx : plain;
 
-export function parse(path: string, text: string): Code {
+function startsOf(text: string) {
   const lines = [0];
   for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) lines.push(i + 1);
+  return lines;
+}
+export function parse(path: string, text: string): Code {
+  const lines = startsOf(text);
   const lang = path.endsWith(".py") ? "py" : "js";
   const blank = (_: string, start: string, type: string, end = "") => `${start}${" ".repeat(type.length)}${end}`;
   // The grammar doesn't know "catch (e: any)" or "(x): x is string". Spaces in their place keep every position the same.
@@ -41,6 +45,35 @@ export function parse(path: string, text: string): Code {
           )
       : text;
   return { path, text, lang, tree: parserFor(path).parse(known), lines };
+}
+
+/** The scripts of a page or a component, each where it was, with spaces in place of everything else. */
+export function parsePage(path: string, text: string): Code {
+  const keep: [number, number][] = [];
+  const front = path.endsWith(".astro") && /^\s{0,20}---\r?\n/.exec(text);
+  let at = 0;
+  if (front) {
+    const end = text.indexOf("\n---", front[0].length - 1);
+    at = end < 0 ? text.length : end + 4;
+    keep.push([front[0].length, end < 0 ? text.length : end]);
+  }
+  const find = (tag: RegExp, start: number) => {
+    tag.lastIndex = start;
+    return tag.exec(text)?.index ?? -1;
+  };
+  const [opens, closes] = [/<script/gi, /<\/script/gi];
+  for (;;) {
+    const open = find(opens, at);
+    const from = open < 0 ? -1 : text.indexOf(">", open) + 1;
+    const to = from > 0 ? find(closes, from) : -1;
+    if (to < 0) break;
+    keep.push([from, to]);
+    at = to;
+  }
+  let code = "";
+  const blank = (s: string) => s.replace(/[^\r\n]/g, " ");
+  for (const [from, to] of keep) code += `${blank(text.slice(code.length, from))}${text.slice(from, to)}`;
+  return { ...parse(`${path}.ts`, code + blank(text.slice(code.length))), path, text };
 }
 
 export const textOf = ({ file, node }: Place) => file.text.slice(node.from, node.to);
@@ -96,13 +129,26 @@ const SOURCE = /\.([cm]?[jt]sx?|py)$/;
 /** Database rules, which are read as they are. */
 const TEXTS =
   /(^|\/)supabase\/((migrations|schemas)\/.*\.sql|schema\.sql|config\.toml)$|(^|\/)firebase\.json$|\.rules$|rules[^/]*\.json$/;
-const SKIP =
-  /(^|\/)(node_modules|bower_components|vendor|dist|build|out|coverage|\.next|\.nuxt|\.output|\.vercel|\.venv|venv|site-packages|__pycache__|\.git)\/|(^|\/)\.[^/]+\/|(^|\/)(public|static|assets)\/.*\.[cm]?js$|\.min\.[cm]?js$|\.d\.[cm]?ts$/;
+const OTHERS =
+  /(^|\/)(node_modules|bower_components|vendor|dist|build|out|coverage|\.next|\.nuxt|\.output|\.vercel|\.venv|venv|site-packages|__pycache__|\.git)\/|(^|\/)\.[^/]+\//;
+const SKIP = /(^|\/)(public|static|assets)\/.*\.[cm]?js$|\.min\.[cm]?js$|\.d\.[cm]?ts$/;
+/** Pages, components and scripts that are sent as they are. Only the check for keys in the browser reads these. */
+const PAGES = /\.(html|vue|svelte|astro)$|(^|\/)(public|static)\/.*\.[cm]?js$/;
+const SETTINGS = /(^|\/)\.env(\.[^/]+)?$/;
+/** Large data files are never a service account. */
+const MAX_DATA = 100_000;
+const isManifest = (path: string) => /(^|\/)package\.json$/.test(path);
 /** Nobody writes a file this long by hand. */
 const MAX_FILE = 1_000_000;
 /** A dump of a database can be longer. */
 const MAX_TEXT = 5_000_000;
 const MAX_TOTAL = 60_000_000;
+
+const KINDS = ["ts", "tsx", "js", "jsx", "mts", "mjs", "cts", "cjs"];
+const endings = (base: string) => {
+  const stem = base.replace(/\.[cm]?jsx?$/, "");
+  return [base, ...KINDS.map((k) => `${stem}.${k}`), ...KINDS.map((k) => `${base}/index.${k}`)];
+};
 
 /** The app's own code, and enough about its folders to follow imports the way they're usually set up. */
 export class Project {
@@ -111,19 +157,40 @@ export class Project {
   readonly unread = new Set<string>();
   readonly packages = new Map<string, string>();
   readonly texts = new Map<string, string>();
+  readonly pages = new Map<string, Code>();
+  /** JSON files with a private key in them. */
+  readonly data = new Map<string, string>();
+  readonly settings = new Map<string, string>();
+  /** The packages that each package.json lists, by its folder. */
+  readonly manifests = new Map<string, Set<string>>();
 
   add(path: string, text: string) {
-    if (path.endsWith("package.json")) {
+    if (isManifest(path)) {
+      const folder = path.slice(0, -"package.json".length);
       try {
-        const { name } = JSON.parse(text) as { name?: unknown };
-        if (typeof name === "string") this.packages.set(name, path.slice(0, -"package.json".length));
+        const { name, ...rest } = JSON.parse(text) as Record<string, unknown>;
+        if (typeof name === "string") this.packages.set(name, folder);
+        const lists = [rest.dependencies, rest.devDependencies, rest.peerDependencies, rest.optionalDependencies];
+        this.manifests.set(folder, new Set(lists.flatMap((l) => (l && typeof l === "object" ? Object.keys(l) : []))));
       } catch {}
       return;
     }
+    if (SETTINGS.test(path)) {
+      this.settings.set(path, text);
+      return;
+    }
+    if (PAGES.test(path)) {
+      // A script that's sent as it is has nothing to follow, and can be too long to parse.
+      const page = /js$/.test(path) ? { ...parse(path, ""), text, lines: startsOf(text) } : parsePage(path, text);
+      this.pages.set(path, page);
+      return;
+    }
+    if (path.endsWith(".json") && text.includes("-----BEGIN ")) this.data.set(path, text);
     if (TEXTS.test(path)) {
       this.texts.set(path, text);
       return;
     }
+    if (path.endsWith(".json")) return;
     try {
       this.files.set(path, parse(path, text));
     } catch {
@@ -134,18 +201,21 @@ export class Project {
   static async read(folder: string): Promise<Project> {
     const root = resolve(folder);
     const project = new Project();
-    const paths = (await readdir(root, { recursive: true, withFileTypes: true }))
+    const all = (await readdir(root, { recursive: true, withFileTypes: true }))
       .filter((f) => f.isFile())
       .map((f) => join(f.parentPath, f.name).slice(root.length + 1))
-      .filter(
-        (p) => (SOURCE.test(p) || TEXTS.test(p) || /(^|\/)package\.json$/.test(p)) && !SKIP.test(p) && !isTestPath(p),
-      )
+      .filter((p) => !OTHERS.test(p) && !isTestPath(p))
       .sort();
+    const isCode = (p: string) => (SOURCE.test(p) || TEXTS.test(p) || isManifest(p)) && !SKIP.test(p);
+    const isMore = (p: string) => !isCode(p) && (PAGES.test(p) || SETTINGS.test(p) || p.endsWith(".json"));
     let total = 0;
-    for (const path of paths) {
+    // The rest comes last, so a folder full of pages never takes the room of the app's own code.
+    for (const path of [...all.filter(isCode), ...all.filter(isMore)]) {
       const file = join(root, path);
       const info = await lstat(file).catch(() => null);
-      if (!info?.isFile() || info.size > (TEXTS.test(path) ? MAX_TEXT : MAX_FILE) || total + info.size > MAX_TOTAL) {
+      if (!isCode(path) && path.endsWith(".json") && (info?.size ?? 0) > MAX_DATA) continue;
+      const most = TEXTS.test(path) || (PAGES.test(path) && path.endsWith("js")) ? MAX_TEXT : MAX_FILE;
+      if (!info?.isFile() || info.size > most || total + info.size > MAX_TOTAL) {
         project.unread.add(path);
         continue;
       }
@@ -157,19 +227,28 @@ export class Project {
 
   private first(paths: string[]): Code | null {
     for (const p of paths) {
-      const file = this.files.get(p);
+      const file = this.files.get(p) ?? this.pages.get(p);
       if (file) return file;
     }
     return null;
   }
 
+  /** The script a page asks for. "/src/main.tsx" starts at the page's folder. */
+  find(folder: string, address: string): Code | null {
+    return this.first(endings(normal([...folder.split("/"), ...address.split("/")])));
+  }
+  /** Where an imported data file is, when it's one that we kept. */
+  dataFile(from: Code, name: string): string | null {
+    const folder = from.path.split("/").slice(0, -1);
+    const short = /^(?:@|~)\/(.+)$/.exec(name)?.[1];
+    const paths = short
+      ? folder.flatMap((_, i) => [folder.slice(0, i), [...folder.slice(0, i), "src"]]).map((f) => normal([...f, short]))
+      : [normal([...folder, ...name.split("/")])];
+    return paths.find((p) => this.data.has(p)) ?? null;
+  }
+
   /** The app's own file behind an import, or null when it comes from a package. */
   script(from: Code, name: string): Code | null {
-    const endings = (base: string) => {
-      const stem = base.replace(/\.[cm]?jsx?$/, "");
-      const kinds = ["ts", "tsx", "js", "jsx", "mts", "mjs", "cts", "cjs"];
-      return [base, ...kinds.map((k) => `${stem}.${k}`), ...kinds.map((k) => `${base}/index.${k}`)];
-    };
     const folder = from.path.split("/").slice(0, -1);
     if (name.startsWith(".")) return this.first(endings(normal([...folder, ...name.split("/")])));
     // "@/lib/auth" and "~/lib/auth" start at the app's folder, or at src in it.
@@ -192,7 +271,12 @@ export class Project {
         [`${own[1]}src/${rest}`, `${own[1]}${rest}`].flatMap((b) => endings(b.replace(/\/$/, "") || "index")),
       );
     }
-    return this.first(endings(normal(["src", ...name.split("/")])));
+    // Some apps are set up so that "api/login" means src/api/login.
+    for (let up = folder.length; up >= 0; up--) {
+      const found = this.first(endings(normal([...folder.slice(0, up), "src", ...name.split("/")])));
+      if (found) return found;
+    }
+    return null;
   }
 
   /** The same for Python, where "app.auth" can start in any folder above. */

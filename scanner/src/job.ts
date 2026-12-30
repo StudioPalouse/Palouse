@@ -3,11 +3,13 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHECK_NAMES } from "./checks/main.ts";
+import { CHECK_NAMES, type Report } from "./checks/main.ts";
 import {
   addExcerpts,
   compact,
   dropPublicKeys,
+  dropSaid,
+  dropWebKeys,
   type RuleNames,
   readNames,
   redactAll,
@@ -202,8 +204,8 @@ async function halfRead(): Promise<string[]> {
   return errors.flatMap(({ path }) => (path?.startsWith(`${src}/`) ? [path.slice(src.length + 1)] : []));
 }
 
-/** Files that our own checks couldn't read all of. */
-const notChecked = async () => JSON.parse(await readFile(join(raw, "palouse.json"), "utf8")) as string[];
+/** Files that our own checks couldn't read all of, and the keys they found. */
+const ownReport = async () => JSON.parse(await readFile(join(raw, "palouse.json"), "utf8")) as Report;
 
 const LOCKFILES: [manifest: string, locks: string[], label: string][] = [
   ["package.json", ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock"], "npm"],
@@ -238,8 +240,18 @@ try {
   ]);
   const tools = [...quick, ...slow];
   const leaks = tools.find((t) => t.name === "gitleaks")?.sarif;
-  if (leaks) dropPublicKeys(leaks);
-  const secrets = secretsIn(leaks);
+  const finished = (name: string) => tools.some((t) => t.name === name && t.ok);
+  const own: Report = finished("palouse") ? await ownReport() : { unread: [], values: [] };
+  if (leaks) {
+    dropPublicKeys(leaks);
+    await dropWebKeys(leaks, src);
+  }
+  // Before anything is left out, so that every value is removed from what's sent back.
+  const secrets = secretsIn(
+    leaks,
+    own.values.map((v) => v.value),
+  );
+  if (leaks) dropSaid(leaks, src, own.values);
   const names: RuleNames = new Map(CHECK_NAMES);
   for (const file of await readdir(RULES)) {
     if (/\.ya?ml$/.test(file))
@@ -268,10 +280,7 @@ try {
     ),
   );
   const notLive = [...new Set(paths)].filter((p) => isTestPath(p) || isDevList(p));
-  const finished = (name: string) => tools.some((t) => t.name === name && t.ok);
-  const partly = [
-    ...new Set([...(finished("opengrep") ? await halfRead() : []), ...(finished("palouse") ? await notChecked() : [])]),
-  ]
+  const partly = [...new Set([...(finished("opengrep") ? await halfRead() : []), ...own.unread])]
     .filter((p) => !files.skipped.includes(p))
     .sort();
   const dataAt = await readFile(join(DATA, "updated.json"), "utf8").then(

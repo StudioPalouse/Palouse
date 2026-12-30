@@ -1,5 +1,5 @@
 import { lstat, readFile } from "node:fs/promises";
-import { join, normalize, sep } from "node:path";
+import { join, normalize, resolve, sep } from "node:path";
 
 type Region = { startLine?: number; endLine?: number; snippet?: { text?: string } };
 type Physical = { artifactLocation?: { uri?: string }; region?: Region; contextRegion?: Region };
@@ -105,9 +105,54 @@ export function dropPublicKeys(sarif: Sarif) {
   }
 }
 
-/** The values Gitleaks found, longest first so one inside another is still removed whole. */
-export function secretsIn(sarif: Sarif | null | undefined): string[] {
-  const found = new Set<string>();
+/**
+ * A Firebase web key only says which project an app belongs to, and every Firebase app sends it to browsers.
+ * It looks like any other Google key, so the settings around it have to say what it is.
+ */
+export async function dropWebKeys(sarif: Sarif, root: string) {
+  const at = (r: SarifResult) => r.locations?.[0]?.physicalLocation;
+  const keyOf = (r: SarifResult) => /\bAIza[\w-]{35}/.exec(at(r)?.region?.snippet?.text ?? "")?.[0];
+  const open = new Set<string>();
+  const mine = (r: SarifResult) => ["gcp-api-key", "generic-api-key"].includes(r.ruleId ?? "");
+  for (const run of sarif.runs) {
+    for (const r of run.results ?? []) {
+      const key = mine(r) && keyOf(r);
+      const path = resolve(root, (at(r)?.artifactLocation?.uri ?? "").replace(/^file:\/\//, ""));
+      if (!key || open.has(key) || !path.startsWith(root + sep)) continue;
+      const info = await lstat(path).catch(() => null);
+      if (!info?.isFile() || info.size > 5_000_000) continue;
+      const text = await readFile(path, "utf8");
+      const place = text.indexOf(key);
+      const around = text.slice(Math.max(0, place - 1_000), place + 1_000);
+      if (place >= 0 && /authDomain|messagingSenderId|AUTH_DOMAIN|MESSAGING_SENDER_ID|firebaseapp\.com/.test(around))
+        open.add(key);
+    }
+  }
+  for (const run of sarif.runs) run.results = (run.results ?? []).filter((r) => !mine(r) || !open.has(keyOf(r) ?? ""));
+}
+
+const linesOf = (value: string) => value.split(/\r?\n/).flatMap((l) => (l.trim().length >= 6 ? [l.trim()] : []));
+/** Leaves out what our own check already says more about: the same key, in the same file. */
+export function dropSaid(sarif: Sarif, root: string, values: { path: string; value: string; said: boolean }[]) {
+  const said = values.filter((v) => v.said);
+  for (const run of sarif.runs) {
+    run.results = (run.results ?? []).filter((r) => {
+      const at = r.locations?.[0]?.physicalLocation;
+      const uri = (at?.artifactLocation?.uri ?? "").replace(/^file:\/\//, "");
+      const path = uri.startsWith(root + sep) ? uri.slice(root.length + 1) : uri;
+      const text = at?.region?.snippet?.text ?? "";
+      const found = linesOf(text);
+      return !said.some(
+        (v) =>
+          v.path === path && (text.includes(v.value) || (found.length > 0 && found.every((l) => v.value.includes(l)))),
+      );
+    });
+  }
+}
+
+/** The values Gitleaks and our own check found, longest first so one inside another is still removed whole. */
+export function secretsIn(sarif: Sarif | null | undefined, more: string[] = []): string[] {
+  const found = new Set<string>(more.flatMap(linesOf));
   for (const run of sarif?.runs ?? []) {
     for (const r of run.results ?? []) {
       for (const l of r.locations ?? []) {
