@@ -658,11 +658,23 @@ export const searchQuery = z.strictObject({ q: z.string().trim().max(100, "Use 1
 
 export const createInvitationInput = z.strictObject({ email, role: z.enum(ROLES) });
 export type CreateInvitationInput = z.infer<typeof createInvitationInput>;
+/** An image as it's written after FROM, where a star stands for any text. Without a tag it means every tag. */
+export const baseImage = z
+  .string()
+  .trim()
+  .max(150, "Use 150 characters or fewer for each image")
+  .regex(
+    /^[a-z0-9*][a-z0-9*._-]*(:\d+(?=\/))?(\/[a-z0-9*][a-z0-9*._-]*)*(:[\w*][\w*.-]*)?(@sha256:[a-f0-9]{64})?$/i,
+    "Write each image as you would after FROM, such as node:22-*",
+  );
+export const MAX_BASE_IMAGES = 50;
 export const updateOrganizationInput = z
   .strictObject({
     name,
     requireTwoStep: z.boolean(),
     aiReview: z.boolean(),
+    /** The whole list. An empty one turns the check off. */
+    baseImages: z.array(baseImage).max(MAX_BASE_IMAGES, `List ${MAX_BASE_IMAGES} images at most`),
     /** Only the ones to change. */
     modules: z.partialRecord(readyModule, z.boolean()),
   })
@@ -1483,6 +1495,8 @@ export type Organization = {
   onCouncil: boolean;
   /** Whether scans may send code to Anthropic for the AI review. */
   aiReview: boolean;
+  /** Base images that apps may be built on. Empty means that nobody checks. */
+  baseImages: string[];
   /** The ones an admin chose. Use moduleOn to ask whether one is on. */
   modules: Module[];
   /** False until an admin has gone through the first choices. */

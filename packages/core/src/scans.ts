@@ -23,7 +23,19 @@ import { addJob } from "./jobs.ts";
 import { notify } from "./notifications.ts";
 import { recordSeen } from "./seen-systems.ts";
 
-const { app, appSource, finding, findingEvent, organization, person, scan, scanRun, sourceConnection, user } = schema;
+const {
+  app,
+  appSource,
+  finding,
+  findingEvent,
+  organization,
+  organizationSettings,
+  person,
+  scan,
+  scanRun,
+  sourceConnection,
+  user,
+} = schema;
 type ScanRow = typeof scan.$inferSelect;
 type FindingRow = typeof finding.$inferSelect;
 
@@ -299,6 +311,8 @@ export type ScanJob = {
   } | null;
   /** Whether an admin turned the AI review on. Read again for every scan, so turning it off works right away. */
   aiReview: boolean;
+  /** Base images an admin approved. Read again for every scan too. */
+  baseImages: string[];
 };
 
 /** Takes the scan of this kind that has waited longest, or one whose worker disappeared. */
@@ -347,8 +361,9 @@ export async function claimScan(db: Db, kind: ScanKind = "code"): Promise<ScanJo
         .from(appSource)
         .where(and(eq(appSource.organizationId, organizationId), eq(appSource.appId, row.appId)));
       const [org] = await tx
-        .select({ aiReview: organization.aiReview })
+        .select({ aiReview: organization.aiReview, baseImages: organizationSettings.baseImages })
         .from(organization)
+        .leftJoin(organizationSettings, eq(organizationSettings.organizationId, organization.id))
         .where(eq(organization.id, organizationId));
       const owner = row.fullName?.split("/")[0] ?? "";
       const [connection] = await tx
@@ -378,6 +393,7 @@ export async function claimScan(db: Db, kind: ScanKind = "code"): Promise<ScanJo
                 installationId: connection?.id ?? null,
               },
         aiReview: org?.aiReview ?? false,
+        baseImages: org?.baseImages ?? [],
       };
     });
     if (job) return job;

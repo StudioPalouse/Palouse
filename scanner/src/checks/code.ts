@@ -140,6 +140,7 @@ const PAGES = /\.(html|vue|svelte|astro)$|(^|\/)(public|static)\/.*\.[cm]?js$/;
 const SETTINGS = /(^|\/)\.env(\.[^/]+)?$/;
 /** Large data files are never a service account. */
 const MAX_DATA = 100_000;
+const DOCKER = /(^|\/)((Docker|Container)file(\.(?!dockerignore$)[^/]+)?|[^/]+\.dockerfile)$/i;
 /** Python lists of packages. */
 const LISTS = /(^|\/)(requirements[\w.-]*\.txt|pyproject\.toml)$/;
 const isManifest = (path: string) => /(^|\/)package\.json$/.test(path);
@@ -169,6 +170,7 @@ export class Project {
   readonly data = new Map<string, string>();
   readonly settings = new Map<string, string>();
   readonly lists = new Map<string, string>();
+  readonly dockerfiles = new Map<string, string>();
   /** The packages that each package.json lists, by its folder. */
   readonly manifests = new Map<string, Set<string>>();
 
@@ -185,6 +187,10 @@ export class Project {
     }
     if (SETTINGS.test(path)) {
       this.settings.set(path, text);
+      return;
+    }
+    if (DOCKER.test(path)) {
+      this.dockerfiles.set(path, text);
       return;
     }
     if (LISTS.test(path)) {
@@ -224,7 +230,7 @@ export class Project {
       .sort();
     const isCode = (p: string) => (SOURCE.test(p) || TEXTS.test(p) || HOSTS.test(p) || isManifest(p)) && !SKIP.test(p);
     const isMore = (p: string) =>
-      !isCode(p) && (PAGES.test(p) || SETTINGS.test(p) || LISTS.test(p) || p.endsWith(".json"));
+      !isCode(p) && (PAGES.test(p) || SETTINGS.test(p) || LISTS.test(p) || DOCKER.test(p) || p.endsWith(".json"));
     let total = 0;
     // The rest comes last, so a folder full of pages never takes the room of the app's own code.
     for (const path of [...all.filter(isCode), ...all.filter(isMore)]) {

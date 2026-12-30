@@ -378,6 +378,8 @@ export const organizationSettings = pgTable("organization_settings", {
   modules: text("modules").array().$type<Module[]>().notNull().default(sql`'{}'::text[]`),
   /** When an admin put the getting-started checklist away, for all of them. */
   checklistDismissedAt: at("checklist_dismissed_at"),
+  /** Base images that apps may be built on, such as "node:22-*". Empty means that nobody checks. */
+  baseImages: jsonb("base_images").$type<string[]>().notNull().default([]),
 });
 
 export const member = pgTable(

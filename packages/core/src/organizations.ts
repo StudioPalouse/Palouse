@@ -60,6 +60,26 @@ async function changeModules(tx: Tx, ctx: Context, org: { id: string; name: stri
     after: { modules: after },
   });
 }
+async function changeBaseImages(tx: Tx, ctx: Context, org: { id: string; name: string }, wanted: string[]) {
+  const [settings] = await tx
+    .select()
+    .from(organizationSettings)
+    .where(eq(organizationSettings.organizationId, ctx.organizationId));
+  const before = settings?.baseImages ?? [];
+  const after = [...new Set(wanted)];
+  if (after.join("\n") === before.join("\n")) return;
+  await tx
+    .insert(organizationSettings)
+    .values({ organizationId: ctx.organizationId, baseImages: after })
+    .onConflictDoUpdate({ target: organizationSettings.organizationId, set: { baseImages: after } });
+  await audit(tx, ctx, {
+    action: "organization.base_images_changed",
+    entity: { type: "organization", id: org.id, name: org.name },
+    before: { baseImages: before },
+    after: { baseImages: after },
+  });
+}
+
 type ModuleChanges = NonNullable<UpdateOrganizationInput["modules"]>;
 
 /** The address follows the name, but a change such as capital letters doesn't move it. */
@@ -107,6 +127,7 @@ export function updateOrganization(ctx: Context, input: UpdateOrganizationInput)
         after: { aiReview },
       });
     }
+    if (input.baseImages) await changeBaseImages(tx, ctx, { id: org.id, name }, input.baseImages);
     if (input.modules) await changeModules(tx, ctx, { id: org.id, name }, input.modules);
   });
 }

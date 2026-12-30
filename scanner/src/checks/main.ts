@@ -1,20 +1,23 @@
 import { writeFile } from "node:fs/promises";
 import type { RuleNames, Sarif } from "../excerpts.ts";
+import { readSettings } from "../settings.ts";
 import { isBroken, Project } from "./code.ts";
 import { OPEN_CORS, openCors } from "./cors.ts";
+import { committedEnvFiles, ENV_FILE } from "./env-files.ts";
 import { OPEN_RULES, openRules } from "./firebase.ts";
 import { missingHeaders, NO_HEADERS } from "./headers.ts";
 import { hostRules } from "./hosts.ts";
+import { BASE_IMAGE, unapprovedImages } from "./images.ts";
 import { KEY_MAYBE, KEY_SENT, openKeys, SETTING, type Value } from "./keys.ts";
 import { type Hit, NO_SIGN_IN, openRoutes, routesOf } from "./routes.ts";
 import { GOES_AROUND, NO_ROW_SECURITY, OPEN_POLICY, openTables } from "./supabase.ts";
 import { type Signs, signsIn } from "./uses.ts";
 
 /**
- * Palouse's own checks, for problems that take more than one file to see: node main.ts <folder> <result.sarif> <read.json>
+ * Palouse's own checks, for problems that take more than one file to see: node main.ts <folder> <result.sarif> <read.json> [settings]
  * It runs beside the other scanners, in a process of its own, so running out of time or memory ends only this.
  */
-export const VERSION = "1.3.0";
+export const VERSION = "1.4.0";
 export const CHECK_NAMES: RuleNames = new Map([
   [NO_SIGN_IN, { title: "Route that doesn't check who's asking", category: "code" }],
   [NO_ROW_SECURITY, { title: "Database table without row-level security", category: "config" }],
@@ -23,13 +26,15 @@ export const CHECK_NAMES: RuleNames = new Map([
   [OPEN_RULES, { title: "Open Firebase rules", category: "config" }],
   [OPEN_CORS, { title: "Other sites can read the app's answers", category: "config" }],
   [NO_HEADERS, { title: "Security headers not found in the code", category: "config" }],
+  [ENV_FILE, { title: "Settings file in the repo", category: "config" }],
+  [BASE_IMAGE, { title: "Base image that isn't on your list", category: "config" }],
   [KEY_SENT, { title: "Secret key sent to the browser", category: "secrets" }],
   [KEY_MAYBE, { title: "Secret key that may reach the browser", category: "secrets" }],
   [SETTING, { title: "Secret setting with a public name", category: "secrets" }],
 ]);
 
 /** What the job that runs this needs besides the findings. */
-export type Report = { unread: string[]; values: Value[]; signs: Signs | null };
+export type Report = { unread: string[]; values: Value[]; signs: Signs | null; unknownImages: string[] };
 
 const LEVEL: Record<Hit["severity"], string> = { critical: "error", high: "error", medium: "warning", low: "note" };
 export const toSarif = (hits: Hit[]): Sarif => ({
@@ -56,7 +61,7 @@ const unread = (project: Project) => [
 ];
 
 if (import.meta.main) {
-  const [root = "", output = "", read = ""] = process.argv.slice(2);
+  const [root = "", output = "", read = "", settings] = process.argv.slice(2);
   if (root === "--version") console.log(VERSION);
   else {
     const project = await Project.read(root);
@@ -64,6 +69,7 @@ if (import.meta.main) {
     const keys = openKeys(project);
     const hosts = hostRules(project);
     const routes = routesOf(project);
+    const images = unapprovedImages(project, readSettings(settings).baseImages);
     const hits = [
       ...openRoutes(project, routes),
       ...openCors(project, routes, hosts.rules),
@@ -71,6 +77,8 @@ if (import.meta.main) {
       ...supabase.hits,
       ...firebase.hits,
       ...keys.hits,
+      ...committedEnvFiles(project),
+      ...images.hits,
     ];
     await writeFile(output, JSON.stringify(toSarif(hits)));
     // The values stay in the scanner, where the job takes them out of every result.
@@ -78,6 +86,7 @@ if (import.meta.main) {
       unread: [...unread(project), ...supabase.unread, ...firebase.unread, ...hosts.unread],
       values: keys.values,
       signs: signsIn(project),
+      unknownImages: images.unknown,
     };
     await writeFile(read, JSON.stringify(report), { mode: 0o600 });
   }

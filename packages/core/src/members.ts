@@ -43,6 +43,7 @@ export function listOrganizations(db: Db, userId: string): Promise<Organization[
         requireTwoStep: organization.requireTwoStep,
         aiReview: organization.aiReview,
         modules: sql<Module[]>`coalesce(${organizationSettings.modules}, '{}')`,
+        baseImages: sql<string[]>`coalesce(${organizationSettings.baseImages}, '[]'::jsonb)`,
         onCouncil: sql<boolean>`coalesce(${organizationSettings.modules} @> '{systems,ai}', false) and exists (
           select 1 from ${aiCouncilMember} seat
           where seat.organization_id = ${organization.id} and seat.user_id = ${userId})`,

@@ -4,6 +4,8 @@ dist-admin
 .env
 .env.*
 !.env.example
+# Planted for the scanner to find. Nothing in it is real.
+!fixtures/python-api/.env
 test-results
 playwright-report
 *.log

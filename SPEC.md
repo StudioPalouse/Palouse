@@ -379,8 +379,14 @@ Advice about reliability, such as a missing health check, is a note on the scan 
 | `palouse/service-key-in-client`, and `palouse/service-key-live` for the URL | Supabase service keys, Google service accounts and live Stripe, OpenAI and Anthropic keys in code that browsers get, and settings named like a secret with a public prefix | Keys in served JavaScript |
 | `palouse/wildcard-cors` | Wildcard, reflected, `null` and half-checked origins, worse with credentials. Reads `cors`, Hono, FastAPI, Flask-CORS, headers set by hand, and the settings of Next.js, Vercel and Netlify | `*` or `null` in the response headers of the page. Not reflected origins, because the check never sends one |
 | `palouse/security-headers` | Headers that no code or host settings mention, in apps with pages. One finding, always a low guess | Response headers. One finding that lists what's missing, never more than medium |
+| `palouse/committed-env-file` | A `.env` file in the repo with at least one value, unless its name says it's an example. Lists the names and never a value. Low when every name is one that browsers get, otherwise medium | No |
+| `palouse/unapproved-base-image` | `FROM` lines that build on an image an admin hasn't listed. Off while the list is empty. An image that only the build knows is a note on the scan | No |
 | `palouse/cookie-settings` | No | Cookies without `Secure`, and sign-in cookies without `HttpOnly` |
 | `palouse/no-https` | No | Plain http that isn't sent to https |
+
+**What a scan is told.** Besides the code, a scan gets one settings object: whether to send code back for the AI review, and the approved base images. It's the customer's data, so it goes when the job does. A hosted scan gets it in a header, so it stays small.
+
+**Excerpts of settings files.** Lines of a `.env` file around a finding are saved without their values, whether or not a scanner recognized one as a secret.
 
 "No auth" is a judgment, so those findings carry a confidence level. Low-confidence findings never block a release.
 

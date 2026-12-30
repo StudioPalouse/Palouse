@@ -1,0 +1,1 @@
+ALTER TABLE "organization_settings" ADD COLUMN "base_images" jsonb DEFAULT '[]'::jsonb NOT NULL;

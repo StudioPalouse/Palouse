@@ -1,5 +1,13 @@
 import type { ScanStep } from "@palouse/schemas";
 
+/** What to do with the code. Kept small, because a hosted scan gets it in a header. */
+export type ScanSettings = {
+  /** Whether to send the code back too, without its secrets, for the AI review. */
+  review: boolean;
+  /** The base images an admin approved. With none, nobody checks them. */
+  baseImages: string[];
+};
+
 /** Runs the scanner on one archive, somewhere it can't reach anything. Gives back its answer, unread. */
 export type Scanner = (job: {
   /**
@@ -10,8 +18,7 @@ export type Scanner = (job: {
   /** Tells the person waiting what's happening. */
   onStep: (step: ScanStep) => void;
   folder: string;
-  /** Whether to send the code back too, without its secrets, for the AI review. */
-  review: boolean;
+  settings: ScanSettings;
   signal: AbortSignal;
 }) => Promise<unknown>;
 

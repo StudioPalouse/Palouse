@@ -364,9 +364,9 @@ describe("the AI review", () => {
     };
   };
   const withSource = (...args: Parameters<typeof answer>) => {
-    run = async ({ archive, review }) => {
+    run = async ({ archive, settings }) => {
       for await (const _ of await archive());
-      return { ...answer(...args), ...(review ? { source } : {}) };
+      return { ...answer(...args), ...(settings.review ? { source } : {}) };
     };
   };
   const scanned = async (id: string) => {
@@ -658,7 +658,17 @@ describe("security headers in the code and at the live address", () => {
       ? [{ rule: RULE, about: "", severity: "medium", title: "Missing", message: "Add them", path: url }]
       : [];
     const report = readUrlCheck({ error: null, page: part, scripts: part, problems, notes: [], files: 1 });
-    const job = { id: row.id, organizationId: orgId, appId, attempt: 1, url, folder: "", repo: null, aiReview: false };
+    const job = {
+      id: row.id,
+      organizationId: orgId,
+      appId,
+      attempt: 1,
+      url,
+      folder: "",
+      repo: null,
+      aiReview: false,
+      baseImages: [],
+    };
     await finishScan(db, job, { commit: null, files: 0 }, report);
   };
 
@@ -765,9 +775,50 @@ const code = async function* () {
 const jobOf = (signal = AbortSignal.timeout(10_000)) => ({
   archive: async () => code(),
   folder: "apps/ünïcode",
-  review: false,
+  settings: { review: false, baseImages: ["node:22-*"] },
   signal,
   onStep: (_: ScanStep) => {},
+});
+
+describe("approved base images", () => {
+  it("only admins change the list, and the next scan gets it", async () => {
+    const org = await newOrganization("Images");
+    const [boss, someone] = [(await join(org.id, "admin")).call, (await join(org.id, "member")).call];
+    const baseImages = ["node:22-*", "registry.example.com/base/*"];
+    expect((await someone("PATCH", "/organization", { baseImages })).status).toBe(403);
+    for (const wrong of ["node 22", "https://example.com/x", "node:22\nFROM x", ""]) {
+      expect((await boss("PATCH", "/organization", { baseImages: [wrong] })).status).toBe(400);
+    }
+    expect((await boss("PATCH", "/organization", { baseImages: Array(51).fill("node") })).status).toBe(400);
+    expect((await boss("PATCH", "/organization", { baseImages })).status).toBe(204);
+    expect((await boss("GET", "/me")).body.organizations[0].baseImages).toEqual(baseImages);
+    // Another organization keeps its own list.
+    expect((await admin("GET", "/me")).body.organizations[0].baseImages).toEqual([]);
+    const changes = async () =>
+      (await boss("GET", "/audit")).body.filter(
+        (e: { action: string }) => e.action === "organization.base_images_changed",
+      );
+    expect(await changes()).toMatchObject([{ before: { baseImages: [] }, after: { baseImages } }]);
+    expect((await boss("PATCH", "/organization", { baseImages })).status).toBe(204);
+    expect(await changes()).toHaveLength(1);
+
+    const id = (await boss("POST", "/apps", { name: "Built on", riskTier: "team" })).body.id;
+    const [row] = await ownerDb
+      .insert(schema.scan)
+      .values({
+        organizationId: org.id,
+        appId: id,
+        trigger: "manual",
+        repoId: "9",
+        fullName: "a/b",
+        branch: "main",
+        folder: "",
+      })
+      .returning();
+    const job = await claimScan(db);
+    expect(job).toMatchObject({ id: row?.id, baseImages });
+    await ownerDb.delete(schema.scan).where(eq(schema.scan.id, row?.id ?? ""));
+  });
 });
 
 describe("handing code to the self-hosted scanner", () => {
@@ -784,6 +835,7 @@ describe("handing code to the self-hosted scanner", () => {
       expect(JSON.parse(await readFile(path(root, "in", `${id}.json`), "utf8"))).toEqual({
         folder: jobOf().folder,
         review: false,
+        baseImages: ["node:22-*"],
       });
       await rename(path(root, "in", `${id}.json`), path(root, "in", `${id}.taken`));
       await leave(path(root, "out", `${id}.json`));

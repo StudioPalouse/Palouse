@@ -82,7 +82,7 @@ async function scan(name: string, app = join(here, "cases", name, "app")): Promi
   await promisify(execFile)(join(here, "../../scripts/scan-fixture.sh"), [
     join(box, "app"),
     join(box, "result.json"),
-    "review",
+    JSON.stringify({ review: true }),
   ]);
   const report = readScan(JSON.parse(await readFile(join(box, "result.json"), "utf8")));
   await rm(box, { recursive: true, force: true });
