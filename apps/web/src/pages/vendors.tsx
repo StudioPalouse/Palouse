@@ -48,6 +48,7 @@ const Out = ({ href }: { href: string }) => (
 );
 
 /** Who to call at a vendor. Used on its own page and on its systems. */
+export const phoneLink = (phone: string) => `tel:${phone.replace(/[^\d+*#,;x]/gi, "")}`;
 export function VendorContact({
   vendor: { contactName, contactEmail, contactPhone },
 }: {
@@ -58,7 +59,7 @@ export function VendorContact({
     <div className="flex flex-col gap-1 [overflow-wrap:anywhere]">
       {contactName && <p className="font-semibold">{contactName}</p>}
       {contactEmail && <a href={`mailto:${contactEmail}`}>{contactEmail}</a>}
-      {contactPhone && <a href={`tel:${contactPhone.replace(/[^\d+*#,;x]/gi, "")}`}>{contactPhone}</a>}
+      {contactPhone && <a href={phoneLink(contactPhone)}>{contactPhone}</a>}
     </div>
   );
 }

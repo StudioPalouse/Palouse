@@ -1,6 +1,6 @@
-import { schema } from "@palouse/db";
-import { moduleOn, type Overview } from "@palouse/schemas";
-import { and, asc, count, desc, eq, inArray, isNull, ne, or, type SQL } from "drizzle-orm";
+import { schema, type Tx } from "@palouse/db";
+import { moduleOn, type Overview, type Renewal } from "@palouse/schemas";
+import { and, asc, count, desc, eq, inArray, isNull, lte, ne, or, type SQL } from "drizzle-orm";
 import { awaitingYou } from "./ai-requests.ts";
 import { loadTools } from "./ai-tools.ts";
 import { listAudit } from "./audit.ts";
@@ -14,6 +14,9 @@ import { openProblems } from "./system-status.ts";
 
 const { app, appRequest, artifact, finding, incident, person, system, team, useCase, vendor } = schema;
 const FIRST = 5;
+const RENEWS_WITHIN_DAYS = 90;
+const MOST_RENEWALS = 100;
+const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
 /** What needs someone, and how much there is. Counts only what this person may open. */
 export async function getOverview(ctx: Context): Promise<Overview> {
@@ -37,6 +40,7 @@ export async function getOverview(ctx: Context): Promise<Overview> {
     const unowned = and(listed, isNull(artifact.ownerId), ne(artifact.status, "retired"));
     const named = { id: system.id, name: system.name, kind: system.kind };
     const problems = await openProblems(tx, ctx);
+    const renewing = and(ne(system.lifecycle, "retired"), lte(system.renewalDate, inDays(RENEWS_WITHIN_DAYS)));
     // A question is for whoever asked for the app. Anything else is for a reviewer or an admin.
     const yours = and(eq(appRequest.status, "asked"), eq(appRequest.requestedBy, ctx.user.id));
     return {
@@ -101,6 +105,7 @@ export async function getOverview(ctx: Context): Promise<Overview> {
       incidents: moduleOn(ctx.modules, "incidents")
         ? await incidentRefs(tx, ctx, ne(incident.status, "resolved"))
         : null,
+      renewals: { total: await systems(renewing), first: await renewals(tx, ctx, renewing) },
       appsWithoutOwner: {
         total: one(await tx.select({ n: count() }).from(app).where(noOwner)),
         first: await tx
@@ -131,4 +136,33 @@ export async function getOverview(ctx: Context): Promise<Overview> {
       activity,
     };
   });
+}
+
+/** Soonest first, so what's overdue is at the top. Cost isn't here, because not everyone may see it. */
+async function renewals(tx: Tx, ctx: Context, renewing: SQL | undefined): Promise<Renewal[]> {
+  const contact = {
+    id: vendor.id,
+    name: vendor.name,
+    contactName: vendor.contactName,
+    contactEmail: vendor.contactEmail,
+    contactPhone: vendor.contactPhone,
+  };
+  const rows = await tx
+    .select({
+      id: system.id,
+      name: system.name,
+      kind: system.kind,
+      renewalDate: system.renewalDate,
+      noticeDays: system.noticeDays,
+      vendor: contact,
+    })
+    .from(system)
+    .leftJoin(vendor, and(eq(vendor.organizationId, system.organizationId), eq(vendor.id, system.vendorId)))
+    .where(and(shownSystems(ctx), renewing))
+    .orderBy(asc(system.renewalDate), asc(system.name))
+    .limit(MOST_RENEWALS);
+  const vendors = moduleOn(ctx.modules, "vendors");
+  return rows.flatMap(({ renewalDate, ...row }) =>
+    renewalDate ? [{ ...row, renewalDate, vendor: vendors ? row.vendor : null }] : [],
+  );
 }

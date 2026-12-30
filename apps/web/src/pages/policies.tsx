@@ -7,7 +7,7 @@ import { Back, PageHeader } from "../layout.tsx";
  * What Studio Palouse tells customers. Every sentence has to be true of the running product, so change these
  * pages in the same pull request as the thing they describe.
  */
-const UPDATED = "December 27, 2026";
+const UPDATED = "December 30, 2026";
 
 function Policy({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   return (
@@ -114,8 +114,10 @@ export function SecurityPolicy() {
           If an admin turns on the Systems module, everyone in the organization can see its systems, people and teams:
           descriptions, support contacts, status updates, logos, job titles and email addresses. That includes each
           vendor's contact person and notes, if the Vendors module is on. Admins can change them, and so can the people
-          named as owners of a system, for that system. Search finds only what you could already open. Anyone in the
-          organization can download those lists as files, and only admins can import one.
+          named as owners of a system, for that system. Everyone can see when a system renews. Only admins, reviewers
+          and that system's owners can see what it costs, its seats and the link to its contract. Search finds only what
+          you could already open. Anyone in the organization can download those lists as files, and only admins can
+          import one.
         </li>
         <li>
           If the modules for them are on, everyone in the organization can see its use cases, artifacts and security
@@ -252,7 +254,8 @@ export function AiPolicy() {
         </li>
         <li>
           People can connect an AI assistant or a coding agent of their own to Palouse. It gets what they ask it to look
-          up, such as systems, owners, vendors, incidents and the names of apps and findings, and never code. That goes
+          up, such as systems, owners, vendors, incidents and the names of apps and findings, and never code. For people
+          who can see what a system costs, that includes its cost and seats, but not the link to its contract. That goes
           to the company that runs the agent, under your agreement with them. An admin can see and disconnect every
           agent.
         </li>
