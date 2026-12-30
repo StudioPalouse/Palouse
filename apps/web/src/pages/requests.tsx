@@ -13,7 +13,7 @@ import { Alert, Icon, type IconName, RequiredNote, SelectField, TextArea, TextFi
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { ApiError, api, modulesOn, queries, queryClient } from "../api.ts";
+import { ApiError, api, queries, queryClient } from "../api.ts";
 import { CLASS_LABEL, formatMoment, plural, TIER_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { rowsFrom, SystemsField, systemsIn } from "./app-form.tsx";
@@ -52,7 +52,7 @@ export function RequestStatus({ request }: { request: AppRequest }) {
 }
 
 /** Where a page about a request goes back to. Requests for apps are on the Apps page without AI governance. */
-const BackToRequests = () => (modulesOn("ai") ? <Back to="/requests">Requests</Back> : <Back to="/apps">Apps</Back>);
+const BackToRequests = () => <Back to="/requests">Requests</Back>;
 
 export function RequestList({ requests }: { requests: AppRequest[] }) {
   return (
@@ -212,7 +212,7 @@ function RequestForm({ request }: { request?: AppRequestDetail }) {
               Cancel
             </Link>
           ) : (
-            <Link to={modulesOn("ai") ? "/requests" : "/apps"} className="btn">
+            <Link to="/requests" className="btn">
               Cancel
             </Link>
           )}

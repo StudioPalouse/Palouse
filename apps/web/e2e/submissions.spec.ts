@@ -7,7 +7,7 @@ test("send in an artifact, decline it, send it again, and record an incident", a
   const modules = [/^Systems/, /^Vendors/, /^Use cases/, /^Artifacts/, /^Security incidents/];
   const { page, context, errors, shot, menu, open, phone } = await newcomer(browser, size, "reviews", modules);
   const heading = (name: string, level = 1) => page.getByRole("heading", { name, level, exact: true });
-  await expect(heading("Overview")).toBeVisible();
+  await expect(heading("Home")).toBeVisible();
 
   await page.goto("/systems/new");
   await page.getByLabel("Name", { exact: true }).fill("Power Platform");

@@ -2,14 +2,14 @@ import { schema } from "@palouse/db";
 import { type StarterCatalog, systemKey, vendorKey } from "@palouse/schemas";
 import { STARTER_CATEGORIES, STARTER_SYSTEMS, STARTER_VENDORS } from "@palouse/schemas/starter-catalog";
 import { asc, eq } from "drizzle-orm";
-import { type Context, inTenant, requireModule } from "./context.ts";
+import { type Context, inTenant, requireAnyModule } from "./context.ts";
 import { systemsByVendor } from "./vendors.ts";
 
 const { system, vendor } = schema;
 
 /** Well-known systems and vendors, and which of them this organization already has. */
 export function getStarterCatalog(ctx: Context): Promise<StarterCatalog> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   return inTenant(ctx, async (tx) => {
     const systems = await tx
       .select({ key: system.nameKey })

@@ -16,7 +16,7 @@ import {
 } from "@palouse/schemas";
 import { eq } from "drizzle-orm";
 import { loadTools } from "./ai-tools.ts";
-import { type Context, inTenant, requireModule } from "./context.ts";
+import { type Context, inTenant, requireAnyModule, requireModule } from "./context.ts";
 import { listPeople } from "./directory.ts";
 import { listSystems } from "./systems.ts";
 import { listVendors } from "./vendors.ts";
@@ -100,15 +100,22 @@ const LISTS: Record<Dataset, (ctx: Context) => Promise<Values[]>> = {
     })),
 };
 /** The part of Palouse that each list belongs to. */
-export const DATASET_MODULE: Record<Dataset, Module> = {
+/** Null for what comes with any module. */
+const DATASET_MODULE: Record<Dataset, Module | null> = {
   systems: "systems",
-  people: "systems",
+  people: null,
   vendors: "vendors",
   "ai-inventory": "ai",
 };
 
+export function requireDataset(ctx: Context, dataset: Dataset) {
+  const module = DATASET_MODULE[dataset];
+  if (module) requireModule(ctx, module);
+  else requireAnyModule(ctx);
+}
+
 export async function exportCsv(ctx: Context, dataset: Dataset): Promise<string> {
-  requireModule(ctx, DATASET_MODULE[dataset]);
+  requireDataset(ctx, dataset);
   const columns = DATASET_COLUMNS[dataset];
   const rows = await LISTS[dataset](ctx);
   return toCsv([columns.map((c) => c.header), ...rows.map((row) => columns.map((c) => row[c.key]))]);
@@ -116,6 +123,6 @@ export async function exportCsv(ctx: Context, dataset: Dataset): Promise<string>
 
 /** Only the headings that an import reads. */
 export function templateCsv(ctx: Context, dataset: Dataset): string {
-  requireModule(ctx, DATASET_MODULE[dataset]);
+  requireDataset(ctx, dataset);
   return toCsv([DATASET_COLUMNS[dataset].filter((c) => !c.exportOnly).map((c) => c.header)]);
 }

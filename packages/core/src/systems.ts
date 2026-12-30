@@ -1,6 +1,7 @@
 import { schema, type Tx } from "@palouse/db";
 import {
   type AppSystemInput,
+  anyModuleOn,
   CLASSIFICATIONS,
   type Classification,
   type Cost,
@@ -19,7 +20,7 @@ import {
 } from "@palouse/schemas";
 import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { audit, changesTo } from "./audit.ts";
-import { type Context, inTenant, requireModule, requireRole } from "./context.ts";
+import { type Context, inTenant, requireAnyModule, requireModule, requireRole } from "./context.ts";
 import { checkTeam, listed } from "./directory.ts";
 import { AppError, notFound } from "./errors.ts";
 import { incidentsOn } from "./incidents.ts";
@@ -46,7 +47,7 @@ export const costOf = (s: Row): Cost | null =>
 
 /** The one place that reads systems for people, so what someone can't see is left out here for every way of asking. */
 async function loadSystems(tx: Tx, ctx: Context, id?: string): Promise<System[]> {
-  const on = moduleOn(ctx.modules, "systems");
+  const on = anyModuleOn(ctx.modules);
   const systems = await tx
     .select({ system, supportTeam: { id: team.id, name: team.name }, logoAt: systemLogo.updatedAt })
     .from(system)
@@ -132,7 +133,7 @@ async function loadSystems(tx: Tx, ctx: Context, id?: string): Promise<System[]>
 export const listSystems = (ctx: Context): Promise<System[]> => inTenant(ctx, (tx) => loadSystems(tx, ctx));
 
 export function getSystem(ctx: Context, id: string): Promise<SystemPage> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   return inTenant(ctx, async (tx) => {
     const [found] = await loadSystems(tx, ctx, id);
     if (!found?.details) throw notFound("System");
@@ -183,7 +184,7 @@ async function columnsFrom(tx: Tx, ctx: Context, input: Omit<CreateSystemInput, 
 }
 
 function checkMayAdd(ctx: Context, inputs: CreateSystemInput[]) {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   requireRole(ctx, "admin");
   if (inputs.some((i) => i.kind === "service")) requireModule(ctx, "services");
 }
@@ -283,7 +284,7 @@ async function forgetInRequests(tx: Tx, ctx: Context, id: string) {
  * goes for artifacts. Use cases, incidents and requests for AI tools stay, without it.
  */
 export function deleteSystem(ctx: Context, id: string): Promise<void> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   requireRole(ctx, "admin");
   return inTenant(ctx, async (tx) => {
     const { name } = await systemToEdit(tx, ctx, id, "delete it");
@@ -421,7 +422,7 @@ async function moveDetails(tx: Tx, ctx: Context, from: Row, to: Row) {
     .update(system)
     .set({
       // One that's out of sight mustn't take the other with it.
-      kind: moduleOn(ctx.modules, "systems") && !moduleOn(ctx.modules, "services") ? "system" : to.kind,
+      kind: anyModuleOn(ctx.modules) && !moduleOn(ctx.modules, "services") ? "system" : to.kind,
       description: to.description || from.description,
       category: to.category ?? from.category,
       vendorId,
@@ -575,16 +576,16 @@ export const holdSystems = (tx: Tx, ctx: Context): Promise<Row[]> =>
 /** Change a system. If a new name belongs to another one, the two can be combined. */
 export function updateSystem(ctx: Context, id: string, input: UpdateSystemInput): Promise<{ id: string }> {
   const { name, combine, ...details } = input;
-  if (Object.keys(details).length) requireModule(ctx, "systems");
+  if (Object.keys(details).length) requireAnyModule(ctx);
   if (details.kind === "service") requireModule(ctx, "services");
-  if (!moduleOn(ctx.modules, "systems")) requireRole(ctx, "admin", "reviewer");
+  if (!anyModuleOn(ctx.modules)) requireRole(ctx, "admin", "reviewer");
   const mine = eq(system.organizationId, ctx.organizationId);
   return inTenant(ctx, async (tx) => {
     const all = await holdSystems(tx, ctx);
     const current = all.find((s) => s.id === id);
     if (!current) throw notFound("System");
     // Services are out of sight while their module is off.
-    if (current.kind === "service" && moduleOn(ctx.modules, "systems")) requireModule(ctx, "services");
+    if (current.kind === "service" && anyModuleOn(ctx.modules)) requireModule(ctx, "services");
     await checkMayChange(tx, ctx, id, input);
     const key = name === undefined ? current.nameKey : systemKey(name);
     const other = all.find((s) => s.nameKey === key && s.id !== id);

@@ -16,6 +16,7 @@ import { RecordActivity } from "./activity.tsx";
 import { DeleteRecord, Linked, Listing, RecordForm, Row, textIn, useCaseRow, useSave } from "./directory.tsx";
 import { Review, WhoReviews } from "./review.tsx";
 import { Card, Out } from "./system.tsx";
+import { AddSystemFirst } from "./systems.tsx";
 
 export function Artifacts() {
   const { data: artifacts } = useSuspenseQuery(queries.artifacts);
@@ -203,6 +204,7 @@ function ArtifactForm({ artifact }: { artifact?: Artifact }) {
       back={artifact ? { to: "/artifacts/$id", params: { id: artifact.id } } : { to: "/artifacts" }}
       action={again ? "Send again" : artifact ? "Save" : "Add artifact"}
     >
+      {all.length === 0 && <AddSystemFirst />}
       <TextField label="Name" name="name" defaultValue={artifact?.name} maxLength={120} autoComplete="off" required />
       <SelectField label="System it's built on" value={systemId} required onChange={(e) => setSystemId(e.target.value)}>
         <option value="">Choose one</option>

@@ -26,19 +26,20 @@ Palouse has one sign-in, one database and one list of systems. Apps, findings, p
 
 ### Modules
 
-| Module | What it adds | Needs |
-|---|---|---|
-| **Systems** | Details for each system: description, category, lifecycle, criticality, owners, support route, status updates, logo, and renewal date, cost, seats and contract link. People and Teams pages, the starter catalog, and import and export | Nothing |
-| **Services** | Outside providers such as payroll or banking, listed apart from systems | Systems |
-| **Vendors** | A record for each vendor with a contact, status page and security page. Without it, systems still show the vendor's name | Systems |
-| **Use cases** | What the business uses each system for | Systems |
-| **Artifacts** | Flows, forms, bots and reports built on the company's platforms | Systems |
-| **Security incidents** | Incidents, with the impact on each system and what the vendor said | Systems |
-| **AI governance** | AI tool requests, the AI council, and the list of AI tools with what each may be used for | Systems |
+| Module | What it adds |
+|---|---|
+| **Systems** | Details for each system: description, category, lifecycle, criticality, owners, support route, status updates, logo, and renewal date, cost, seats and contract link. The starter catalog, and Microsoft Entra import |
+| **Services** | Outside providers such as payroll or banking, listed apart from systems |
+| **Vendors** | A record for each vendor with a contact, status page and security page. Without it, systems still show the vendor's name |
+| **Use cases** | What the business uses each system for |
+| **Artifacts** | Flows, forms, bots and reports built on the company's platforms |
+| **Security incidents** | Incidents, with the impact on each system and what the vendor said |
+| **AI governance** | AI tool requests, the AI council, and the list of AI tools with what each may be used for |
 
 - Organizations that exist today start with every module off, and Palouse works for them as it does now. New ones choose during setup.
-- With Systems off, the Systems page still lists the names of systems and the apps that use them, because apps link to systems either way.
-- When a module is off, its API routes answer 404, and it's gone from navigation, search and MCP. Its data stays, and comes back when the module does. Turning Systems off hides every other module too, and their own settings are kept.
+- With every module off, the Systems page still lists the names of systems and the apps that use them, because apps link to systems either way.
+- When a module is off, its API routes answer 404, and it's gone from navigation, search and MCP. Its data stays, and comes back when the module does. Every module works without the others. What they share comes with any of them: Home, search, People, Teams, import and export, and connected agents.
+- With Systems off and another module on, a system still has a page, because an artifact or an AI tool can be linked to it. An admin can still add one, from the page that needs it. Systems are left out of navigation, counts and search then. Connected agents can still look them up, as the other records refer to them.
 - A module is offered only once it does something, so setup and settings list the ones that are built.
 - Modules are part of core. Only an admin can turn one on or off, with a recent sign-in, and the activity log records it.
 
@@ -55,7 +56,7 @@ Either way, Palouse adds the link between an app and a system: which apps use it
 
 ### How the parts connect
 
-- **Systems named by a scan or an app form** arrive with only a name. They start as a system, active, with medium criticality and no owner, so they show under "Needs attention" on the Overview.
+- **Systems named by a scan or an app form** arrive with only a name. They start as a system, active, with medium criticality and no owner, so they show under "Needs attention" on Home.
 - **Combining two systems** moves everything that belongs to the one that goes: app links, owners, status updates, logo, use cases, artifacts, incident impacts, AI records and requests. Where both have a value, the one that stays keeps its own, and blanks are filled from the other. For how sensitive the data is, AI risk level and AI capability rulings, the stricter one wins. For usage on the same day, the one that stays wins. Cost moves together with its currency and period.
 - **Cost, seats and the contract link** go only to admins, reviewers and that system's owners. `packages/core` leaves them out for everyone else, on the page and in lists, exports, the API and MCP. MCP never gives out the contract link, and the activity log says only that it changed.
 - **Deleting a system** is refused while an app or an artifact depends on it, including a retired app. The message names them.
@@ -114,32 +115,34 @@ Everyone can do what a member can. An empty cell means no.
 
 ### Navigation
 
-With every module off, navigation stays as it is today, and Apps is the home page. With any module on, the home page is the Overview and Apps moves to `/apps`. Older links keep working.
+The menu has the same areas whatever is on. An item shows when its module is on, and an area when it has at least one item. With any module on, the home page is Home and Apps moves to `/apps`. With every module off, Apps is the home page. Older links keep working.
 
-**Desktop sidebar,** with any module on. Each item shows only when its module does.
+**Desktop sidebar**
 
-| Group | Items |
+| Area | Items |
 |---|---|
-| (no heading) | Overview, Requests |
-| Development | Apps, Findings, Policies |
-| Catalog | Systems, Services, Vendors, Use cases, Artifacts, Incidents, AI tools |
-| Organization | People, Teams, Members, Activity (admins and reviewers) |
-| At the bottom | Account, organization settings, switch organization |
+| (no heading) | Home (any module) |
+| Review | Requests, Incidents, Activity (admins and reviewers) |
+| Build | Apps, Findings, Policies |
+| Manage | Systems, with AI tools under it, then Artifacts, Services, Vendors, Use cases. All are modules |
+| Organization | Teams (any module), People, Settings |
+| At the bottom | Switch organization, User settings |
+
+**People** has two parts: everyone who's listed, and the members who can sign in. With every module off there are only members.
 
 **Phone bar,** which has room for six:
 
 | Modules on | Bar |
 |---|---|
-| None | Apps, Findings, Systems, Members, Activity (admins and reviewers), Account. As today |
-| Any, without AI governance | Overview, Apps, Findings, Systems, More |
-| AI governance | Overview, Apps, Findings, Systems, Requests, More |
+| None | Apps, Findings, Requests, People, Activity (admins and reviewers), Account |
+| Any | Home, Apps, Findings, Systems (if on), Requests, More |
 
 **More** is a page that lists everything else under the same headings as the sidebar.
 
 - **Search** opens from the page header, beside notifications, on every size. It covers apps, findings, requests, systems, services, vendors, people, teams, use cases, artifacts and incidents, and only what the person may open.
-- **Requests** lists requests for apps and for AI tools together, with a filter for each kind and for what's waiting on you. Members see their own requests for apps and everyone's requests for AI tools. Without AI governance, requests for apps stay on the Apps page.
-- **Organization settings** gains Modules, AI council, and Import and export. **Account** gains Connected agents.
-- **The Overview** shows systems with an open problem, open incidents, what renews in the next 90 days or is overdue with the vendor's contact beside it, what waits for your review, what has no owner, counts for each part, and, for admins, the getting-started checklist. Recent activity shows only to people who may read the activity log.
+- **Requests** lists requests for apps and for AI tools together, with a filter for each kind and for what's waiting on you. Members see their own requests for apps and everyone's requests for AI tools. Without AI governance it has only requests for apps.
+- **Settings** has Modules, AI council, and Import and export. **User settings** has Connected agents, and is called Account in the phone bar.
+- **Home** shows systems with an open problem, open incidents, what renews in the next 90 days or is overdue with the vendor's contact beside it, what waits for your review, what has no owner, counts for each part, and, for admins, the getting-started checklist. Recent activity shows only to people who may read the activity log.
 
 **Addresses.** New pages live at `/requests`, `/services`, `/vendors`, `/use-cases`, `/artifacts`, `/incidents`, `/ai-tools`, `/people`, `/teams`, `/search`, `/import`, `/council` and `/more`, after the organization's name. Those words can't be an organization's address, so one that already uses one gets a new address when this ships, such as `teams-2`.
 
@@ -631,7 +634,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Area | Phase | Routes | Token |
 |---|---|---|---|
 | Search | 2 | `GET /search`. A token doesn't get requests, because the rest of the API doesn't show it those | read |
-| Overview | 2 | `GET /overview` | |
+| Home | 2 | `GET /overview` | |
 | People and teams | 2 | `GET /people/:id`, `GET /teams/:id` | read |
 | | 2 | `PATCH, DELETE /people/:id`, `PATCH, DELETE /teams/:id` | |
 | Systems and services | 3a | `GET /systems/:id`, `GET /systems/:id/updates`, `GET /systems/:id/logo`, `GET /starter-catalog` | read |

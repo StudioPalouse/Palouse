@@ -6,6 +6,7 @@ import {
   ARTIFACT_TYPES,
   type ArtifactRef,
   amountText,
+  anyModuleOn,
   createAiRequestInput,
   helpDesk,
   helpLink,
@@ -156,7 +157,9 @@ export function createTools(
 ) {
   const on = (module: Module) => moduleOn(ctx.modules, module);
   const url = (type: SearchHit["type"], id: string) => `${deps.baseUrl}/${org.slug}/${PLACES[type]}/${id}`;
-  const instructions = !on("systems") ? NOTHING : `${ABOUT}\n${ctx.readOnly ? MAY_READ : on("ai") ? MAY_WRITE : ""}`;
+  const instructions = !anyModuleOn(ctx.modules)
+    ? NOTHING
+    : `${ABOUT}\n${ctx.readOnly ? MAY_READ : on("ai") ? MAY_WRITE : ""}`;
   const server = new McpServer({ name: "palouse", title: "Palouse", version: "0.1.0" }, { instructions });
 
   const system = async (wanted: string) => find("system", wanted, core.listSystems(ctx));
@@ -195,7 +198,7 @@ export function createTools(
   };
 
   // A tool whose module is off isn't there at all. Neither is one that this connection can't use.
-  if (!on("systems")) return server;
+  if (!anyModuleOn(ctx.modules)) return server;
 
   server.registerTool(
     "search",

@@ -117,9 +117,9 @@ const page = <P extends string>(
     },
   });
 
-/** For pages that belong to a module. When it's off, they aren't there. */
+/** For pages that belong to a module, or to all of them when none is named. When it's off, they aren't there. */
 const inModule =
-  (needs: (params: { id: string }) => Needs[] = () => [], module: Module = "systems") =>
+  (needs: (params: { id: string }) => Needs[] = () => [], module?: Module) =>
   (params: { id: string }) => {
     if (!modulesOn(module)) throw new ApiError(404, "Your organization doesn't use this part of Palouse.");
     return needs(params);
@@ -128,7 +128,7 @@ const inModule =
 /** Read along with a system, when the module is on. */
 const aiOf = (id: string) => (modulesOn("ai") ? [queries.systemAi(id)] : []);
 
-/** For admins, on the Overview. */
+/** For admins, on the home page. */
 const checklist = () => {
   const me = queryClient.getQueryData<Me>(queries.me.queryKey);
   return me && currentOrg.pick(me.organizations)?.role === "admin" ? [queries.gettingStarted] : [];
@@ -321,11 +321,7 @@ const router = createRouter({
         EditIncident,
         inModule(({ id }) => [queries.incident(id), ...(modulesOn("vendors") ? [queries.vendors] : [])], "incidents"),
       ),
-      page(
-        "/requests",
-        Requests,
-        inModule(() => [queries.aiRequests, queries.requests], "ai"),
-      ),
+      page("/requests", Requests, () => [...(modulesOn("ai") ? [queries.aiRequests] : []), queries.requests]),
       page(
         "/requests/ai/new",
         NewAiRequest,

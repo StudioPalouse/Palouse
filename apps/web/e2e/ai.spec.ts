@@ -9,7 +9,7 @@ test("a high-risk request for an AI tool goes through every stage and is listed 
   const modules = [/^Systems/, /^Vendors/, /^AI governance/];
   const { page, context, errors, shot, menu, open, phone } = await newcomer(browser, size, "council", modules);
   const heading = (name: string, level = 1) => page.getByRole("heading", { name, level, exact: true });
-  await expect(heading("Overview")).toBeVisible();
+  await expect(heading("Home")).toBeVisible();
   await page.goto("/teams/new");
   await page.getByLabel("Name", { exact: true }).fill("Dispatch");
   await page.getByRole("button", { name: "Add team" }).click();

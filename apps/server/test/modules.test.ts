@@ -136,6 +136,29 @@ describe("modules", () => {
     expect((await listed(admin, id)).details.category).toBe("ERP");
   });
 
+  it("each work without Systems, and share people, teams, search and the home page", async () => {
+    const id = await addSystem("NetSuite");
+    const set = (modules: object) => admin.call("PATCH", "/organization", { modules });
+    expect((await set({ artifacts: true, vendors: true })).status).toBe(204);
+    const { counts } = (await admin.call("GET", "/overview")).body;
+    expect(counts).toMatchObject({ systems: null, services: null, artifacts: 0, vendors: 0, people: 3 });
+    for (const path of ["/artifacts", "/vendors", "/people", "/teams", `/systems/${id}`]) {
+      expect((await admin.call("GET", path)).status, path).toBe(200);
+    }
+    // Nobody keeps the list of systems, so it isn't offered, but what an artifact was built on still has a page.
+    for (const path of ["/export/systems", "/services", "/incidents", "/integrations"]) {
+      expect((await admin.call("GET", path)).status, path).toBe(404);
+    }
+    expect(
+      (await admin.call("POST", "/artifacts", { systemId: id, name: "Load approvals", type: "flow" })).status,
+    ).toBe(201);
+    const found = (await admin.call("GET", "/search?q=net")).body.map((h: { type: string }) => h.type);
+    expect(found).not.toContain("system");
+    expect((await admin.call("GET", "/getting-started")).body.show).toBe(false);
+    await set({ artifacts: false, vendors: false });
+    expect((await admin.call("GET", "/overview")).status).toBe(404);
+  });
+
   it("are chosen during setup", async () => {
     await ownerDb.update(schema.organization).set({ onboardedAt: null }).where(eq(schema.organization.id, org.id));
     const finish = (json: object) => admin.call("POST", "/organization/onboarding", json);

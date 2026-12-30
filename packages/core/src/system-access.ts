@@ -1,17 +1,24 @@
 import { schema, type Tx } from "@palouse/db";
-import { moduleOn } from "@palouse/schemas";
+import { anyModuleOn, moduleOn } from "@palouse/schemas";
 import { and, eq, ne, notExists } from "drizzle-orm";
-import { type Context, requireModule } from "./context.ts";
+import { type Context, requireAnyModule } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 
 const { person, system, systemOwner } = schema;
 
-/** Systems that are there for people now. Services are out of sight while Systems is on and Services is off. */
+/** Systems that are there for people now. Services are out of sight while modules are in use and Services is off. */
 export const shownSystems = (ctx: Context) =>
   and(
     eq(system.organizationId, ctx.organizationId),
-    moduleOn(ctx.modules, "systems") && !moduleOn(ctx.modules, "services") ? eq(system.kind, "system") : undefined,
+    anyModuleOn(ctx.modules) && !moduleOn(ctx.modules, "services") ? eq(system.kind, "system") : undefined,
   );
+
+/**
+ * What goes in lists, counts and search. With Systems off, a system still has a page, because an artifact or an AI tool
+ * can be linked to it, but nobody is keeping the list.
+ */
+export const listedSystems = (ctx: Context) =>
+  and(shownSystems(ctx), moduleOn(ctx.modules, "systems") ? undefined : eq(system.kind, "service"));
 
 /** In use, and nobody's named as an owner. */
 export const withoutOwner = (tx: Tx) =>
@@ -27,10 +34,10 @@ export const withoutOwner = (tx: Tx) =>
 
 /**
  * The systems this person is named as an owner of. A permission for those systems, and not a role: it ends when they're
- * taken off the list, or leave and lose their sign-in. Nobody has it while the Systems module is off.
+ * taken off the list, or leave and lose their sign-in. Nobody has it while every module is off.
  */
 export async function ownedSystemIds(tx: Tx, ctx: Context): Promise<Set<string>> {
-  if (!moduleOn(ctx.modules, "systems")) return new Set();
+  if (!anyModuleOn(ctx.modules)) return new Set();
   const rows = await tx
     .selectDistinct({ id: systemOwner.systemId })
     .from(systemOwner)
@@ -41,7 +48,7 @@ export async function ownedSystemIds(tx: Tx, ctx: Context): Promise<Set<string>>
 
 /** Holds a system for a change that only admins and its owners can make. `what` finishes the sentence if they can't. */
 export async function systemToEdit(tx: Tx, ctx: Context, id: string, what: string) {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   const [row] = await tx
     .select()
     .from(system)

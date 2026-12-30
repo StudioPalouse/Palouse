@@ -18,10 +18,10 @@ import {
   type TrainingAnswer,
 } from "@palouse/schemas";
 import { Alert, Icon, type IconName, RequiredNote, SelectField, Severity, TextArea, TextField } from "@palouse/ui";
-import { type UseMutationResult, useMutation, useSuspenseQuery } from "@tanstack/react-query";
+import { type UseMutationResult, useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
-import { ApiError, api, queries, queryClient } from "../api.ts";
+import { ApiError, api, modulesOn, queries, queryClient } from "../api.ts";
 import {
   AI_REQUEST_KIND_LABEL,
   AI_REQUEST_STATUS_LABEL,
@@ -103,7 +103,8 @@ const FILTERS = { all: "All", you: "Waiting for you", ai: "AI tools", apps: "App
 /** Requests for apps and for AI tools, newest first. */
 export function Requests() {
   const { org } = useMe();
-  const { data: ai } = useSuspenseQuery(queries.aiRequests);
+  const withAi = modulesOn("ai");
+  const { data: ai = [] } = useQuery({ ...queries.aiRequests, enabled: withAi });
   const { data: apps } = useSuspenseQuery(queries.requests);
   const [filter, setFilter] = useState<keyof typeof FILTERS>("all");
   const [search, setSearch] = useState("");
@@ -139,14 +140,20 @@ export function Requests() {
     <>
       <PageHeader
         title="Requests"
-        sub="New apps and AI tools that people asked for. Look here before you ask for one, in case someone already has."
+        sub={
+          withAi
+            ? "New apps and AI tools that people asked for. Look here before you ask for one, in case someone already has."
+            : "New apps that people asked for. Ask before you build one."
+        }
       >
-        <Link to="/apps/requests/new" className="btn">
+        <Link to="/apps/requests/new" className={withAi ? "btn" : "btn btn-primary"}>
           Ask for a new app
         </Link>
-        <Link to="/requests/ai/new" className="btn btn-primary">
-          Ask for an AI tool
-        </Link>
+        {withAi && (
+          <Link to="/requests/ai/new" className="btn btn-primary">
+            Ask for an AI tool
+          </Link>
+        )}
       </PageHeader>
       {all.length === 0 ? (
         <p className="card p-5">Nobody has asked for anything yet.</p>
@@ -154,11 +161,13 @@ export function Requests() {
         <>
           <div className="flex flex-wrap items-center gap-2">
             <fieldset className="choices" aria-label="Show">
-              {(Object.keys(FILTERS) as (keyof typeof FILTERS)[]).map((key) => (
-                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                  {FILTERS[key]}
-                </button>
-              ))}
+              {(Object.keys(FILTERS) as (keyof typeof FILTERS)[])
+                .filter((key) => withAi || key === "all" || key === "you")
+                .map((key) => (
+                  <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                    {FILTERS[key]}
+                  </button>
+                ))}
             </fieldset>
             <input
               type="search"

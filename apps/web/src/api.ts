@@ -99,7 +99,7 @@ import type {
   Vendor,
   VendorPage,
 } from "@palouse/schemas";
-import { moduleOn } from "@palouse/schemas";
+import { anyModuleOn, moduleOn } from "@palouse/schemas";
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 
 export class ApiError extends Error {
@@ -269,10 +269,10 @@ export const queries = {
   auditCheck: get<AuditCheck>(["audit", "check"], "/v1/audit/verify"),
 };
 
-/** Whether the organization on screen uses a module. They all build on Systems, so that's the one to ask about first. */
-export function modulesOn(module: Module = "systems") {
+/** Whether the organization on screen uses a module, or any of them when none is named. */
+export function modulesOn(module?: Module) {
   const org = currentOrg.pick(queryClient.getQueryData<Me>(queries.me.queryKey)?.organizations ?? []);
-  return !!org && moduleOn(org.modules, module);
+  return !!org && (module ? moduleOn(org.modules, module) : anyModuleOn(org.modules));
 }
 
 export const api = {

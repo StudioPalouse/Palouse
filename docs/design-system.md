@@ -6,6 +6,7 @@ The shared look of Palouse and palouse.ai. Reviewers use these screens to decide
 
 - Night, a near-black green, holds the navigation: the sidebar on a desktop, the bar at the bottom on a phone. It stays dark in both themes. People can shrink the sidebar to icons, and the browser remembers it.
 - Everything people read or work on sits on solid `ground` and `surface`. There is no glass, blur, gradient or decorative background.
+- The menu groups things by what people do: Review, Build, Manage and Organization. A group with nothing to show is left out. An item that belongs to the one above it is indented.
 - Page headers sit straight on the ground, without a box around them.
 - The only shadow is under a dialog.
 

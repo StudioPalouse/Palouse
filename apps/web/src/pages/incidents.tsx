@@ -25,6 +25,7 @@ import { Back, PageHeader, useMe } from "../layout.tsx";
 import { RecordActivity } from "./activity.tsx";
 import { DeleteRecord, Listing, RecordForm, Row, textIn, useSave } from "./directory.tsx";
 import { Behind, Card, Out, SmallForm, useChange } from "./system.tsx";
+import { AddSystemFirst } from "./systems.tsx";
 
 /** One incident in a list, with what it means there if that's known. */
 export const incidentRow = (i: IncidentRef, detail?: string) => (
@@ -172,6 +173,7 @@ function Impacts({ incident }: { incident: IncidentPage }) {
       <h2 className="px-1">Your systems</h2>
       <div className="card flex flex-col items-start gap-3 p-5 *:w-full">
         {incident.impacts.length === 0 && <p>No systems are linked to this incident yet.</p>}
+        {systems?.length === 0 && <AddSystemFirst />}
         {incident.impacts.length > 0 && (
           <ul aria-label="Your systems">
             {incident.impacts.map((i) => (

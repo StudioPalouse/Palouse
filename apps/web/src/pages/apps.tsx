@@ -3,7 +3,7 @@ import { Alert, Icon, Status } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
-import { api, modulesOn, queries, queryClient } from "../api.ts";
+import { api, queries, queryClient } from "../api.ts";
 import { formatDay, formatPlainDay, plural, TIER_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { AppSystems, Evidence } from "./app-systems.tsx";
@@ -17,10 +17,9 @@ import {
   useScan,
 } from "./findings.tsx";
 import { AppPackages } from "./packages.tsx";
-import { RequestList } from "./requests.tsx";
 import { UploadCode } from "./upload.tsx";
 
-const FILTERS = { active: "In use", requests: "Requests", retired: "Retired" } as const;
+const FILTERS = { active: "In use", retired: "Retired" } as const;
 
 export function Apps() {
   const { data: apps } = useSuspenseQuery({
@@ -36,12 +35,9 @@ export function Apps() {
   const wanted = search.trim().toLowerCase();
   // Once there's an app, the request is on the app's page.
   const pending = requests.filter((r) => !r.app);
-  const asked = pending.filter((r) => `${r.name} ${r.purpose} ${r.requestedBy}`.toLowerCase().includes(wanted));
   const yours = pending.filter((r) =>
     r.status === "asked" ? r.isYours : r.status === "waiting" && org.role !== "member",
   ).length;
-  /** With AI governance on, every request is on the Requests page instead. */
-  const elsewhere = modulesOn("ai");
   const shown = apps
     .filter((a) => (a.status === "retired") === (filter === "retired"))
     .filter((a) =>
@@ -74,23 +70,17 @@ export function Apps() {
           Add app
         </Link>
       </PageHeader>
-      {yours > 0 && filter !== "requests" && (
+      {yours > 0 && (
         <section className="card flex flex-wrap items-center gap-3 p-4">
           <p className="flex-[1_1_200px]">
             {plural(yours, "request")} for a new app {yours === 1 ? "needs" : "need"} an answer from you.
           </p>
-          {elsewhere ? (
-            <Link to="/requests" className="btn">
-              See requests
-            </Link>
-          ) : (
-            <button type="button" className="btn" onClick={() => setFilter("requests")}>
-              See requests
-            </button>
-          )}
+          <Link to="/requests" className="btn">
+            See requests
+          </Link>
         </section>
       )}
-      {apps.length === 0 && (elsewhere || requests.length === 0) ? (
+      {apps.length === 0 ? (
         <section className="card flex flex-col items-start gap-3 p-6">
           <h2>Add your first app</h2>
           <p className="max-w-[60ch]">
@@ -104,32 +94,22 @@ export function Apps() {
         <>
           <div className="flex flex-wrap items-center gap-2">
             <fieldset className="choices" aria-label="Show">
-              {(Object.keys(FILTERS) as (keyof typeof FILTERS)[])
-                .filter((key) => key !== "requests" || !elsewhere)
-                .map((key) => (
-                  <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                    {FILTERS[key]}
-                  </button>
-                ))}
+              {(Object.keys(FILTERS) as (keyof typeof FILTERS)[]).map((key) => (
+                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                  {FILTERS[key]}
+                </button>
+              ))}
             </fieldset>
             <input
               type="search"
-              aria-label={filter === "requests" ? "Search requests" : "Search apps"}
-              placeholder={filter === "requests" ? "Search requests" : "Search apps, owners, systems"}
+              aria-label="Search apps"
+              placeholder="Search apps, owners, systems"
               className="input list-search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          {filter === "requests" ? (
-            asked.length ? (
-              <RequestList requests={asked} />
-            ) : (
-              <p className="card p-5">
-                {wanted ? "No requests match that search." : "No open requests. Ask for a new app before you build it."}
-              </p>
-            )
-          ) : shown.length === 0 ? (
+          {shown.length === 0 ? (
             <p className="card p-5">
               {wanted
                 ? "No apps match that search."

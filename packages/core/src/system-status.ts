@@ -2,7 +2,7 @@ import { schema, type Tx } from "@palouse/db";
 import type { SystemUpdate, SystemUpdateInput } from "@palouse/schemas";
 import { and, desc, eq } from "drizzle-orm";
 import { audit } from "./audit.ts";
-import { type Context, inTenant, requireModule } from "./context.ts";
+import { type Context, inTenant, requireAnyModule } from "./context.ts";
 import { notFound } from "./errors.ts";
 import { shownSystems, systemToEdit } from "./system-access.ts";
 
@@ -45,7 +45,7 @@ export async function updatesOf(tx: Tx, ctx: Context, systemId: string, limit: n
 }
 
 export function listSystemUpdates(ctx: Context, systemId: string, limit: number): Promise<SystemUpdate[]> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   return inTenant(ctx, async (tx) => {
     const [found] = await tx
       .select({ id: system.id })

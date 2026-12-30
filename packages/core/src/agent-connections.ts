@@ -8,7 +8,7 @@ import {
 } from "@palouse/schemas";
 import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
 import { audit } from "./audit.ts";
-import { type Context, inTenant, requireModule } from "./context.ts";
+import { type Context, inTenant, requireAnyModule } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { listOrganizations } from "./members.ts";
 
@@ -100,7 +100,7 @@ const mineWith = (ctx: Context, clientId: string) =>
 
 /** The connection this agent already has with this person here, or the id a new one will get. */
 export async function agentIdFor(ctx: Context, clientId: string): Promise<string> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   const mine = await inTenant(ctx, (tx) =>
     tx
       .select({ id: agentConnection.id, clientId: agentConnection.clientId })

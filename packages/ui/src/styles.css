@@ -222,6 +222,10 @@
   .nav-group {
     padding: 12px 12px 4px;
   }
+  /* A part of the item above it. */
+  .nav-part {
+    padding-left: 28px;
+  }
   /* Only icons. The names stay for screen readers. */
   .sidebar-small {
     .nav-label {
@@ -295,7 +299,7 @@
     border-radius: var(--radius-control);
     overflow: hidden;
   }
-  .choices > button {
+  .choices > :is(button, a) {
     min-height: 36px;
     padding: 0 14px;
     background: var(--surface);
@@ -303,21 +307,26 @@
     font-weight: 500;
     cursor: pointer;
   }
-  .choices > button:hover {
+  .choices > a {
+    display: flex;
+    align-items: center;
+    text-decoration: none;
+  }
+  .choices > :is(button, a):hover {
     background: var(--sunken);
   }
-  .choices > button[aria-pressed="true"] {
+  .choices > :is(button, a):is([aria-pressed="true"], [aria-current="page"]) {
     background: var(--ink);
     color: var(--surface);
   }
-  .choices > button:focus-visible {
+  .choices > :is(button, a):focus-visible {
     outline-offset: -4px;
   }
-  .choices > button[aria-pressed="true"]:focus-visible {
+  .choices > :is(button, a):is([aria-pressed="true"], [aria-current="page"]):focus-visible {
     outline-color: var(--surface);
   }
   @media (width < 64rem), (pointer: coarse) {
-    .choices > button {
+    .choices > :is(button, a) {
       min-height: 44px;
     }
   }

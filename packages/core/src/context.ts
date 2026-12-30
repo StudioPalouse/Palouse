@@ -1,5 +1,5 @@
 import { type Db, type Tx, withScope } from "@palouse/db";
-import { type Module, moduleOn, type Role, type TokenScope } from "@palouse/schemas";
+import { anyModuleOn, type Module, moduleOn, type Role, type TokenScope } from "@palouse/schemas";
 import { AppError } from "./errors.ts";
 
 /** Who is asking, and for which organization. Built from a checked membership, never from request input. */
@@ -36,6 +36,10 @@ export function requireRole(ctx: Context, ...roles: Role[]) {
 }
 
 /** A part that's off isn't there, for anyone. */
+/** For what every module shares. */
+export function requireAnyModule(ctx: Context) {
+  if (!anyModuleOn(ctx.modules)) throw new AppError(404, "Your organization doesn't use this part of Palouse");
+}
 export function requireModule(ctx: Context, module: Module) {
   if (!moduleOn(ctx.modules, module)) throw new AppError(404, "Your organization doesn't use this part of Palouse");
 }

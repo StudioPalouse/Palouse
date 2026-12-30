@@ -4,7 +4,7 @@ import { LOGO_MAX, LOGO_TYPES } from "@palouse/schemas";
 import { STARTER_SYSTEMS } from "@palouse/schemas/starter-catalog";
 import { and, eq } from "drizzle-orm";
 import { audit } from "./audit.ts";
-import { type Context, inTenant, requireModule } from "./context.ts";
+import { type Context, inTenant, requireAnyModule } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { shownSystems, systemToEdit } from "./system-access.ts";
 
@@ -140,7 +140,7 @@ async function iconOf(ctx: Context, domain: string, get: SafeGet | null): Promis
 
 /** Without `get`, only what's uploaded or already kept. */
 export async function getSystemLogo(ctx: Context, id: string, get: SafeGet | null): Promise<Image | null> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   const [row] = await inTenant(ctx, (tx) =>
     tx
       .select({
@@ -173,7 +173,7 @@ const STARTER_DOMAINS = new Set(STARTER_SYSTEMS.map((s) => domainOf(s.url)));
  * already uses, so nobody can point Palouse at an address of their choice this way.
  */
 export async function getIcon(ctx: Context, url: string, get: SafeGet | null): Promise<Image | null> {
-  requireModule(ctx, "systems");
+  requireAnyModule(ctx);
   const domain = domainOf(url);
   if (!domain) return null;
   if (!STARTER_DOMAINS.has(domain)) {

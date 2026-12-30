@@ -3,7 +3,6 @@ import {
   KEEP_DELETED_MONTHS,
   MODULES,
   type Module,
-  moduleOn,
   type OnboardingInput,
   type UpdateOrganizationInput,
 } from "@palouse/schemas";
@@ -48,9 +47,6 @@ async function changeModules(tx: Tx, ctx: Context, org: { id: string; name: stri
     .where(eq(organizationSettings.organizationId, ctx.organizationId));
   const before = settings?.modules ?? [];
   const after = MODULES.filter((m) => wanted[m] ?? before.includes(m));
-  if (MODULES.some((m) => wanted[m] && !moduleOn(after, m))) {
-    throw new AppError(409, "Turn on Systems first. The other parts build on it.");
-  }
   if (after.length === before.length && after.every((m) => before.includes(m))) return;
   await saveModules(tx, ctx, after);
   await audit(tx, ctx, {
@@ -139,9 +135,6 @@ export function finishOnboarding(ctx: Context, input: OnboardingInput) {
     const org = await lock(tx, ctx);
     if (org.onboardedAt) throw new AppError(409, "This organization is already set up. Change it in its settings.");
     const { requireTwoStep, modules = [] } = input;
-    if (modules.some((m) => !moduleOn(modules, m))) {
-      throw new AppError(409, "Turn on Systems first. The other parts build on it.");
-    }
     await tx
       .update(organization)
       .set({ requireTwoStep, onboardedAt: new Date() })

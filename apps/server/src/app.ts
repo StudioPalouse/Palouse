@@ -187,7 +187,7 @@ export function createServer(deps: {
   });
 
   const api = new Hono<Env>();
-  const allowed = atMost(300);
+  const allowed = atMost(config.requestsPerMinute);
   // A page of systems asks for a picture of each, so those have a limit of their own.
   const allowedImages = atMost(1_000);
   const isImage = (c: HonoContext) => c.req.method === "GET" && IMAGES.test(c.req.path);

@@ -344,7 +344,7 @@ describe("modules that are off", () => {
       expect([method, (await admin.call(method, `/vendors${path}`, json)).status]).toEqual([method, 404]);
     }
     expect((await member.call("GET", "/search?q=adp")).body).toMatchObject([{ type: "service" }]);
-    await turn({ systems: false });
+    await turn({ systems: false, services: false });
     for (const path of ["/starter-catalog", "/vendors", `/systems/${id}`, `/systems/${id}/updates`]) {
       expect([path, (await admin.call("GET", path)).status]).toEqual([path, 404]);
     }

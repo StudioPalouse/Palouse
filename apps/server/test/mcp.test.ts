@@ -92,6 +92,9 @@ describe("the list of tools", () => {
     const left = READS.filter((t) => !["get_vendor", "list_incidents", "list_ai_tools"].includes(t));
     expect(await toolNames(small.write)).toEqual(left);
     await small.make("/organization", { modules: { systems: false } }, "PATCH");
+    expect(await toolNames(small.write)).toEqual(left);
+    const allOff = Object.fromEntries(Object.keys(ALL_ON).map((m) => [m, false]));
+    await small.make("/organization", { modules: allOff }, "PATCH");
     const none = await rpc(small.write);
     expect(none.body.result?.tools ?? []).toEqual([]);
   });
