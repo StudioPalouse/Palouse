@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import type { Locator } from "@playwright/test";
 
 import { totp } from "../../server/test/totp.ts";
 import { allowCopying, check, expect, forgive, problems, test } from "./check.ts";
@@ -204,6 +205,24 @@ test("register, change and retire an app", async ({ page }, info) => {
   await expect(page.getByRole("link", { name: "invoices.example.com" })).toBeVisible();
   await check(page);
   await page.screenshot({ path: `test-results/shots/${info.project.name}-detail.png`, fullPage: true });
+
+  // On a wide screen, the search reaches from the first button to the bell.
+  await page.goto("/");
+  const search = page.getByRole("searchbox", { name: "Search apps" });
+  await expect(search).toBeVisible();
+  if (info.project.name === "desktop") {
+    const edges = async (l: Locator) => {
+      const box = await l.boundingBox();
+      if (!box) throw new Error("Not on the page");
+      return { left: Math.round(box.x), right: Math.round(box.x + box.width), top: box.y, height: box.height };
+    };
+    const first = await edges(page.getByRole("link", { name: "Ask for a new app" }));
+    const bell = await edges(page.getByRole("button", { name: /^Notifications/ }));
+    expect(await edges(search)).toMatchObject({ left: first.left, right: bell.right });
+    expect({ top: bell.top, height: bell.height }).toEqual({ top: first.top, height: first.height });
+  }
+  await check(page);
+  await page.goBack();
 
   // Nothing answers there. A check that fails says so, and the app still counts as not scanned.
   await page.getByRole("button", { name: "Check address" }).click();

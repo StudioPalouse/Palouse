@@ -114,7 +114,7 @@ export function Apps() {
               type="search"
               aria-label={filter === "requests" ? "Search requests" : "Search apps"}
               placeholder={filter === "requests" ? "Search requests" : "Search apps, owners, systems"}
-              className="input sm:ml-auto sm:max-w-[280px]"
+              className="input list-search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />

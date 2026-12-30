@@ -164,7 +164,7 @@ export function Requests() {
               type="search"
               aria-label="Search requests"
               placeholder="Search requests"
-              className="input sm:ml-auto sm:max-w-[280px]"
+              className="input list-search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
