@@ -776,7 +776,7 @@ Scans and background jobs run inside the app machine at first, to save cost. The
 ## 16. Licensing
 
 - Everything outside `/ee` is AGPL-3.0. `/ee` is source-available under a commercial license, drafted in [ee/LICENSE](ee/LICENSE) and not in force until counsel approves it. Copyright Studio Palouse.
-- Outside contributors sign a contributor license agreement.
+- Outside contributors sign a contributor license agreement. It isn't ready, so no outside pull request is merged until it is. [CONTRIBUTING.md](CONTRIBUTING.md) says so.
 - `/ee` in v1: SSO/SCIM, fine-grained RBAC, compliance report export.
 - License tiers are checked offline with a signed license file. An expired license turns `/ee` features off and never blocks core or hides data.
 - Core is useful alone: registry, scans, policy, approvals, audit log, design systems, building standards, comments, every module in section 2, IT tool connectors, MCP and webhooks.

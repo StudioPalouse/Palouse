@@ -98,6 +98,8 @@ pnpm test        # needs the database: pnpm db:up
 pnpm e2e         # builds the container and tests it in a browser
 ```
 
+To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 Everything outside `/ee` is licensed under [AGPL-3.0](LICENSE). `/ee` will hold commercial features under a [separate license](ee/LICENSE), which is still a draft.
