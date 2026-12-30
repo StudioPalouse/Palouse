@@ -19,7 +19,7 @@ export type Scanner = (job: {
 export class ScanError extends Error {}
 
 export const MAX_ARCHIVE = 200_000_000;
-/** The hosted server has 256MB of memory, and reading JSON takes many times its size. */
+/** The hosted server has 512MB of memory, and reading JSON takes many times its size. */
 export const MAX_RESULT = 10_000_000;
 
 export async function* capped(source: AsyncIterable<Uint8Array>, max = MAX_ARCHIVE) {

@@ -14,7 +14,7 @@ export const UPLOAD_TIME = 15 * 60_000;
 
 /**
  * Keeps an uploaded zip on disk until its scan has read it, and no longer. It goes straight from the network to a
- * file, because the hosted server has 256 MB of memory. A server that restarts forgets what it held.
+ * file, because the hosted server has 512 MB of memory. A server that restarts forgets what it held.
  */
 export function createUploads(dir: string) {
   const held = new Map<string, string>();

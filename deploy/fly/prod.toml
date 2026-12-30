@@ -33,7 +33,8 @@ kill_timeout = "20s"
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "256mb"
+  # An address check runs beside the server. With 256MB, checks timed out when memory ran short.
+  memory = "512mb"
 
 # So that it stays stopped when it stops itself, and comes back after a crash.
 [[restart]]

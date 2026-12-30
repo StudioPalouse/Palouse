@@ -49,7 +49,7 @@ The user namespace limit has to be set before `unshare` runs. It was tested in t
 
 ## Getting code in and results out
 
-With the policy on, the Palouse server sent 30MB to the scan machine over the private network in 0.25 seconds and got the reply. The server must stream it: its machine has 256MB of memory, and holding 30MB at once ran it out.
+With the policy on, the Palouse server sent 30MB to the scan machine over the private network in 0.25 seconds and got the reply. The server must stream it: its machine had 256MB of memory then, and holding 30MB at once ran it out.
 
 ## The real scan app
 
