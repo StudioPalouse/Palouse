@@ -1,3 +1,6 @@
+// First, before anything that has a schema.
+import "@palouse/schemas/no-eval";
+
 import "./styles.css";
 import { type Me, type Module, mustSetUpTwoStep } from "@palouse/schemas";
 import { Loading } from "@palouse/ui";

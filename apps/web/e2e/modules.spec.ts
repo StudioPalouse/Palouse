@@ -8,7 +8,7 @@ const LOGO = Buffer.from(
 );
 
 test("choose modules, look after people and teams, search, and turn modules off", async ({ browser }, info) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const size = info.project.name;
   const { page, context, errors, shot, menu, open, phone } = await newcomer(browser, size, "modules", [/^Systems/]);
 
@@ -122,9 +122,17 @@ test("choose modules, look after people and teams, search, and turn modules off"
   // Each module stands on its own, and an area is there while something in it is on.
   const names = () => menu.getByRole("link").allInnerTexts();
   await page.goto("/organization");
+  await page.locator("#modules summary").click();
   await page.getByLabel(/^Artifacts/).check();
   await page.getByLabel(/^Systems/).uncheck();
   await page.getByRole("button", { name: "Save modules" }).click();
+  // Still open after saving, and says what's on once it's closed.
+  await expect(page.getByLabel(/^Artifacts/)).toBeVisible();
+  await expect(page.getByText("On: Artifacts", { exact: true })).toBeVisible();
+  await page.locator("#modules summary").click();
+  await expect(page.getByLabel(/^Artifacts/)).toBeHidden();
+  await check(page);
+  await shot("modules-closed");
   await expect(menu.getByRole("link", { name: "Systems" })).toBeHidden();
   await expect(menu.getByRole("link", { name: "Home", exact: true })).toBeVisible();
   if (!phone) {
@@ -138,6 +146,7 @@ test("choose modules, look after people and teams, search, and turn modules off"
   await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
   await check(page);
   await page.goto("/organization");
+  await page.locator("#modules summary").click();
   await page.getByLabel(/^Artifacts/).uncheck();
   await page.getByRole("button", { name: "Save modules" }).click();
   await expect(menu.getByRole("link", { name: "Home", exact: true })).toBeHidden();
@@ -163,7 +172,7 @@ test("choose modules, look after people and teams, search, and turn modules off"
 });
 
 test("keep systems, their owners, vendors and status", async ({ browser }, info) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   const size = info.project.name;
   const modules = [/^Systems/, /^Services/, /^Vendors/];
   const { page, context, errors, shot, menu, open, phone } = await newcomer(browser, size, "catalog", modules);

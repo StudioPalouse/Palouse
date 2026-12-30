@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
 
 /**
  * Accessible, nothing off the side of the screen, and nothing blocked by the security policy. On a phone, also no
@@ -60,14 +60,24 @@ export function watch(page: Page, list: string[]) {
 }
 
 export const problems: string[] = [];
-test.beforeEach(({ page }) => {
-  problems.length = 0;
-  watch(page, problems);
+/**
+ * Every test fails if the browser complains about its page. This is a fixture because Playwright loads this file once
+ * for each worker, so a hook here would only cover the first test file that a worker runs.
+ */
+export const test = base.extend<{ noProblems: undefined }>({
+  noProblems: [
+    async ({ page }, use) => {
+      problems.length = 0;
+      watch(page, problems);
+      await use(undefined);
+      expect(problems).toEqual([]);
+    },
+    { auto: true },
+  ],
 });
-test.afterEach(() => expect(problems).toEqual([]));
 
 /** The browser logs a refusal itself, so a test that causes one on purpose takes it off the list. */
 export function forgive(status: string) {
   problems.splice(0, Infinity, ...problems.filter((p) => !p.includes(status)));
 }
-export { expect, test };
+export { expect };

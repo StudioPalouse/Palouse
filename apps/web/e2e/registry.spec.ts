@@ -134,6 +134,8 @@ test("scan an app and follow a finding", async ({ page }, info) => {
   await page.getByLabel("Versions (optional)").fill("newest");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByText(/^Write the versions like/)).toBeVisible();
+  // The browser logs the refusal itself.
+  forgive("400");
   await page.getByLabel("Versions (optional)").fill("<4");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const using = page.getByRole("region", { name: "Apps that use it" });

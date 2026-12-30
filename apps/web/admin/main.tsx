@@ -1,3 +1,6 @@
+// First, before anything that has a schema.
+import "@palouse/schemas/no-eval";
+
 import "./styles.css";
 import { Alert, Loading } from "@palouse/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
