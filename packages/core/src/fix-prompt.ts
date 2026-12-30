@@ -199,6 +199,7 @@ export function getFixPrompt(ctx: Context, appId: string, findingId?: string): P
         and(
           eq(scan.organizationId, ctx.organizationId),
           eq(scan.appId, appId),
+          eq(scan.kind, "code"),
           inArray(scan.status, ["done", "failed"]),
         ),
       )

@@ -51,6 +51,30 @@ export function SecurityPolicy() {
           message.
         </li>
       </ul>
+      <h2>Your live apps</h2>
+      <ul>
+        <li>
+          Palouse can check an app's web address. It asks for nothing until someone confirms that you're allowed to have
+          that address checked and then starts the first check. After that it looks again every week. If the address
+          changes, someone has to confirm and start again.
+        </li>
+        <li>
+          A check opens the page at that address, with or without www, and up to 60 scripts that it loads from the same
+          website, and asks once if plain http moves to https. It sends at most two requests a second, and they say
+          they're from Palouse.
+        </li>
+        <li>
+          It never signs in, sends a form, tries other addresses, or uses a key that it finds. It only goes to addresses
+          on the public internet.
+        </li>
+        <li>
+          We keep what's wrong and where, such as a missing header, the name of a cookie or the kind of key. We don't
+          keep the page, its scripts, or the value of a cookie or key.
+        </li>
+        <li>
+          Checks run on our server, in a process of their own that has no access to the database or to any of our keys.
+        </li>
+      </ul>
       <h2>Microsoft Entra ID</h2>
       <ul>
         <li>

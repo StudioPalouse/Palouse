@@ -7,6 +7,7 @@
   "dependencies": {
     "@lezer/common": "^1.5.7",
     "@lezer/javascript": "^1.5.8",
-    "@lezer/python": "^1.1.22"
+    "@lezer/python": "^1.1.22",
+    "@palouse/keys": "workspace:*"
   }
 }

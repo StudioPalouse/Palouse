@@ -70,6 +70,7 @@ import {
   updateVendorInput,
   withdrawInput,
 } from "@palouse/schemas";
+import { siteOf } from "@palouse/url-check";
 import { Hono, type Context as HonoContext } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
@@ -133,6 +134,8 @@ export function createServer(deps: {
   /** Holds uploaded code until it's scanned. */
   uploads?: Uploads;
   onScan?: () => void;
+  /** Called when a check of an address is waiting. */
+  onCheck?: () => void;
   /** Called when there may be a job that shouldn't wait for the next minute, such as an email. */
   onJob?: () => void;
 }) {
@@ -498,6 +501,32 @@ export function createServer(deps: {
     const scan = await core.requestScan(ctx, id);
     deps.onScan();
     return c.json(scan, 202);
+  });
+  /** Looks at the app's live address. Closed to tokens, because it makes Palouse call an outside website. */
+  api.post("/apps/:id/checks", async (c) => {
+    const ctx = c.get("ctx");
+    const id = idParam(c);
+    if (!deps.onCheck) throw new core.AppError(409, "Checking addresses isn't set up on this Palouse yet");
+    const host = await core.checkedHost(ctx, id);
+    await core.limit(db, `check:${id}`, {
+      max: 10,
+      minutes: 60,
+      message: "This address was checked 10 times in the last hour. Wait a while, then try again.",
+    });
+    await core.limit(db, `checks:${ctx.organizationId}`, {
+      max: 200,
+      minutes: 24 * 60,
+      message: "Your organization has checked addresses 200 times today. Try again tomorrow.",
+    });
+    // Across organizations, so nobody can use Palouse to flood a website.
+    await core.limit(db, `check-host:${siteOf(host)}`, {
+      max: 30,
+      minutes: 60,
+      message: "Palouse has checked this website a lot in the last hour. Wait a while, then try again.",
+    });
+    const check = await core.requestCheck(ctx, id);
+    deps.onCheck();
+    return c.json(check, 202);
   });
   api.post("/apps/:id/source", async (c) => {
     const ctx = c.get("ctx");

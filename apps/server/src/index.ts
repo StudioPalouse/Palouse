@@ -6,6 +6,8 @@ import { claude } from "@palouse/review";
 import { safeGet } from "@palouse/safe-fetch";
 import { createServer } from "./app.ts";
 import { createAuth } from "./auth.ts";
+import { checkInProcess } from "./check-process.ts";
+import { createCheckWorker } from "./check-worker.ts";
 import { config } from "./config.ts";
 import { createJobs, handlers, SCHEDULES } from "./jobs.ts";
 import { run } from "./run.ts";
@@ -24,7 +26,8 @@ const scanner =
 const reviewer = config.review && { model: config.review.model, ask: claude(config.review) };
 const uploads = createUploads(config.uploadsDir);
 const worker = scanner ? createWorker({ db, github, scanner, uploads, reviewer }) : null;
-const jobs = createJobs({ db, handlers: handlers(db, config, github), schedules: SCHEDULES });
+const checks = createCheckWorker({ db, check: checkInProcess() });
+const jobs = createJobs({ db, handlers: handlers(db, config, github, checks.wake), schedules: SCHEDULES });
 const app = createServer({
   db,
   auth: createAuth(db, config, { readPublic: safeGet }),
@@ -32,16 +35,18 @@ const app = createServer({
   github,
   entra: createEntra(config.entra),
   ...(worker ? { onScan: worker.wake, uploads } : {}),
+  onCheck: checks.wake,
   onJob: jobs.wake,
   ...(existsSync(webRoot) ? { webRoot } : {}),
   ...(config.siteIcons ? { readPublic: safeGet } : {}),
 });
 worker?.start();
+checks.start();
 jobs.start();
 run(app, {
   config,
-  busy: () => !!worker?.busy() || jobs.busy() || uploads.busy(),
+  busy: () => !!worker?.busy() || checks.busy() || jobs.busy() || uploads.busy(),
   // Whatever is running goes back in the queue, for the next server.
-  finish: () => Promise.all([worker?.stop(), jobs.stop()]),
+  finish: () => Promise.all([worker?.stop(), checks.stop(), jobs.stop()]),
   close: () => db.close(),
 });

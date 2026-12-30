@@ -5,6 +5,7 @@ import {
   type FindingReview,
   type Priority,
   packageAdvice,
+  type ScanKind,
   type ScanReview,
   type ScanStatus,
   type ScanStep,
@@ -30,7 +31,11 @@ const CATEGORY: Record<FindingCategory, string> = {
 const CONFIDENCE = { high: "High", medium: "Medium", low: "Low, so check it first" };
 /** Whether it can affect the app that people use, in words. */
 const REACH = { live: "May affect the live app", dev: "Build and test only", unknown: "Not known" } as const;
-function reachText({ reach, category, package: pack }: Finding) {
+/** Found on the live site, and not in the code. */
+const isLive = (f: Finding) => /^https?:\/\//.test(f.path);
+function reachText(f: Finding) {
+  const { reach, category, package: pack } = f;
+  if (isLive(f)) return "Yes. Palouse found it on the live site, where any visitor can see it.";
   if (category === "secrets") return "Yes. Anyone who can see the code can use it, wherever it is.";
   if (reach === "live") {
     return pack
@@ -454,9 +459,9 @@ const SCAN: Record<ScanStatus, [icon: IconName, tone: string, label: string]> = 
   done: ["ok", "ok", "Finished"],
   failed: ["warn", "critical", "Failed"],
 };
-export function ScanState({ status }: { status: ScanStatus }) {
+export function ScanState({ status, kind = "code" }: { status: ScanStatus; kind?: ScanKind }) {
   const [icon, tone, label] = SCAN[status];
-  return <State icon={icon} tone={tone} label={label} />;
+  return <State icon={icon} tone={tone} label={kind === "url" && status === "running" ? "Checking" : label} />;
 }
 
 const STEPS: { label: string; is: ScanStep[] }[] = [
@@ -516,12 +521,45 @@ function Progress({ scan }: { scan: ScanSummary }) {
   );
 }
 
-export function useScan(id: string) {
-  return useMutation({
-    mutationFn: () => api.scan(id),
-    onSuccess: () =>
-      Promise.all(["apps", "scans", "notifications"].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
-  });
+const showNewScan = () =>
+  Promise.all(["apps", "scans", "notifications"].map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
+export const useScan = (id: string) => useMutation({ mutationFn: () => api.scan(id), onSuccess: showNewScan });
+
+export const isActive = (s: ScanSummary | null | undefined) => s?.status === "queued" || s?.status === "running";
+/** What a visitor gets from the live app. Kept apart from the release status, which is about the code. */
+export function AddressCheck({ app }: { app: App }) {
+  const check = useMutation({ mutationFn: () => api.checkAddress(app.id), onSuccess: showNewScan });
+  const last = app.lastCheck;
+  const active = isActive(last);
+  const host = app.deployedUrl && new URL(app.deployedUrl).host;
+  const text = !last
+    ? `Palouse can open ${host} like a visitor would, and look for exposed keys and missing protections. After the first check, it looks again every week.`
+    : active
+      ? `Palouse is checking ${host} now. It usually takes less than a minute, and you can leave this page.`
+      : (last.error ??
+        (last.counts?.opened || last.counts?.resolved
+          ? `${last.counts.opened} new and ${last.counts.resolved} fixed. Anything still open is in the list below.`
+          : "Nothing new. Anything still open is in the list below."));
+  return (
+    <section className="card flex flex-col gap-3 p-5" aria-live="polite" aria-labelledby="live-address">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 id="live-address">Live address</h2>
+        {last && <ScanState status={last.status} kind="url" />}
+      </div>
+      <p className="max-w-[70ch] [overflow-wrap:anywhere]">{text}</p>
+      {last && !active && <Notes notes={last.notes} />}
+      {last?.finishedAt && <p className="small muted">Last checked {formatMoment(last.finishedAt)}</p>}
+      {check.error && <Alert>{check.error.message}</Alert>}
+      <button
+        type="button"
+        className="btn self-start"
+        disabled={check.isPending || active}
+        onClick={() => check.mutate()}
+      >
+        {active ? "Checking" : last ? "Check again" : "Check address"}
+      </button>
+    </section>
+  );
 }
 
 /** Copies what to fix, written for a coding agent. Where it goes from there is up to the person. */
@@ -592,7 +630,7 @@ export function ReleaseStatus({ app }: { app: App }) {
     retired: "This app is no longer in use. Its record and history stay here.",
     not_scanned: app.source
       ? `Palouse knows where this app's code is but hasn't scanned it yet.${app.canEdit ? " Press Scan to check it for leaked secrets, unsafe code and packages with known flaws." : ""}`
-      : "Palouse hasn't checked this app yet. It's registered by URL only, so nobody has looked at its source.",
+      : "Palouse hasn't scanned this app's code. It's registered by URL only, so nobody has looked at its source.",
     scanning: "Palouse is scanning the code now. It usually takes a minute or two, and you can leave this page.",
     scan_failed: last?.error ?? "The last scan failed, so nobody knows if this app is safe.",
     needs_review: !app.canEdit
@@ -719,9 +757,12 @@ function Review({ review: r }: { review: ScanReview }) {
 
 export function AppFindings({ app }: { app: App }) {
   // Part of the key, so a finished scan brings new results without a reload.
-  const at = app.lastScan?.finishedAt ?? "";
+  const at = `${app.lastScan?.finishedAt} ${app.lastCheck?.finishedAt}`;
   const findings = useQuery({ ...queries.findings("open", app.id, at), placeholderData: keepPreviousData });
-  const history = useQuery({ ...queries.scans(app.id, app.lastScan), placeholderData: keepPreviousData });
+  const history = useQuery({
+    ...queries.scans(app.id, [app.lastScan, app.lastCheck]),
+    placeholderData: keepPreviousData,
+  });
   const error = findings.error ?? history.error;
   if (error) return <Alert>{error.message}</Alert>;
   if (!history.data?.length) return null;
@@ -749,7 +790,7 @@ export function AppFindings({ app }: { app: App }) {
                   <span className="font-semibold">{formatMoment(s.createdAt)}</span>
                   <span className="small muted">{scanLine(s)}</span>
                 </span>
-                <ScanState status={s.status} />
+                <ScanState status={s.status} kind={s.kind} />
               </Link>
             </li>
           ))}
@@ -760,10 +801,11 @@ export function AppFindings({ app }: { app: App }) {
 }
 const scanLine = (s: ScanSummary) =>
   [
+    s.kind === "url" && "live address",
     s.counts && `${s.counts.opened} new, ${s.counts.resolved} fixed`,
     s.commit && `commit ${s.commit.slice(0, 7)}`,
     s.uploadHash && "uploaded",
-    s.requestedBy && `by ${s.requestedBy}`,
+    s.scheduled ? "weekly" : s.requestedBy && `by ${s.requestedBy}`,
   ]
     .filter(Boolean)
     .join(", ");
@@ -782,23 +824,31 @@ export function ScanDetail() {
             {s.app.name}
           </Back>
         }
-        title={`Scan from ${formatMoment(s.createdAt)}`}
-        sub={s.requestedBy ? `Started by ${s.requestedBy}` : "Started by someone who has left"}
+        title={`${s.url === null ? "Scan" : "Address check"} from ${formatMoment(s.createdAt)}`}
+        sub={
+          s.scheduled
+            ? "Palouse does this every week"
+            : s.requestedBy
+              ? `Started by ${s.requestedBy}`
+              : "Started by someone who has left"
+        }
       />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-4">
           <section className="card flex flex-col gap-3 p-5" aria-live="polite">
             <div className="flex flex-wrap items-center gap-3">
               <h2>Result</h2>
-              <ScanState status={s.status} />
+              <ScanState status={s.status} kind={s.kind} />
             </div>
             <p className="max-w-[70ch]">
               {s.error ??
                 (s.counts
-                  ? `${s.counts.opened} new and ${s.counts.resolved} fixed. After this scan, the app had ${countsText(s.counts) || "no"} open findings.`
-                  : "This usually takes a minute or two.")}
+                  ? `${s.counts.opened} new and ${s.counts.resolved} fixed. After this ${s.url === null ? "scan" : "check"}, the app had ${countsText(s.counts) || "no"} open findings.`
+                  : s.url === null
+                    ? "This usually takes a minute or two."
+                    : "This usually takes less than a minute.")}
             </p>
-            {!s.finishedAt && <Progress scan={s} />}
+            {!s.finishedAt && s.url === null && <Progress scan={s} />}
             <Notes notes={s.notes} />
             {s.counts && SEVERITIES.some((level) => s.counts?.[level]) && (
               <CopyPrompt appId={s.app.id} what="Covers everything open in the app now, for a coding agent.">
@@ -825,9 +875,18 @@ export function ScanDetail() {
           {s.review && <Review review={s.review} />}
         </div>
         <aside className="card flex flex-col gap-3.5 p-5">
-          <h2>What was scanned</h2>
+          <h2>{s.url === null ? "What was scanned" : "What was checked"}</h2>
           <dl className="facts">
-            {s.repo ? (
+            {s.url !== null ? (
+              <>
+                <dt>Address</dt>
+                <dd className="[overflow-wrap:anywhere]">
+                  <a href={s.url} target="_blank" rel="noreferrer">
+                    {s.url}
+                  </a>
+                </dd>
+              </>
+            ) : s.repo ? (
               <>
                 <dt>Repo</dt>
                 <dd>
@@ -854,15 +913,21 @@ export function ScanDetail() {
                 <dd className="font-mono text-[13px] [overflow-wrap:anywhere]">{s.uploadHash}</dd>
               </>
             )}
-            <dt>Files</dt>
+            <dt>{s.url === null ? "Files" : "Pages and scripts"}</dt>
             <dd>{s.files ?? "Not read"}</dd>
-            <dt>Known flaws as of</dt>
-            <dd>{s.vulnerabilityDataAt ? formatMoment(s.vulnerabilityDataAt) : "Not read"}</dd>
+            {s.url === null && (
+              <>
+                <dt>Known flaws as of</dt>
+                <dd>{s.vulnerabilityDataAt ? formatMoment(s.vulnerabilityDataAt) : "Not read"}</dd>
+              </>
+            )}
           </dl>
           <p className="small muted">
-            {s.repo
-              ? "Only the newest code is scanned. Secrets deleted in older commits aren't found."
-              : "The code itself wasn't kept. The SHA-256 of a zip shows if it's the same one."}
+            {s.url !== null
+              ? "Palouse only sees what any visitor gets. It doesn't sign in, send forms or try other addresses."
+              : s.repo
+                ? "Only the newest code is scanned. Secrets deleted in older commits aren't found."
+                : "The code itself wasn't kept. The SHA-256 of a zip shows if it's the same one."}
           </p>
         </aside>
       </div>

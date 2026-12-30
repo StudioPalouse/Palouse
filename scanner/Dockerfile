@@ -29,6 +29,7 @@ RUN npm install -g pnpm@12.25.1
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY scanner/package.json scanner/
+COPY packages/keys/package.json packages/keys/
 RUN pnpm install --frozen-lockfile --prod --filter @palouse/scanner
 
 FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS scanner
@@ -36,7 +37,8 @@ COPY --from=tools /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certifica
 COPY --from=tools /tools/ /usr/local/bin/
 COPY packages/rules/ /rules/
 COPY scanner/src/ /scanner/
-# The links in the second folder point to the first.
+# The links in the scanner's own folder point to these two.
+COPY packages/keys/ /packages/keys/
 COPY --from=packages /app/node_modules/.pnpm/ /node_modules/.pnpm/
 COPY --from=packages /app/scanner/node_modules/ /scanner/node_modules/
 RUN chmod 755 /scanner/lockdown.sh && mkdir -p /work /data /jobs/in /jobs/out && chown node:node /work /data /jobs/in /jobs/out

@@ -288,7 +288,10 @@ export function AppForm({
           <input type="checkbox" name="urlAuthorized" required className="mt-0.5 size-5 shrink-0 accent-(--primary)" />
           <span>
             <span data-required="">I'm allowed to have this address checked.</span>
-            <span className="small muted block">Palouse will only make ordinary page requests to it.</span>
+            <span className="small muted block">
+              When someone asks for a check, Palouse opens the page and its scripts like a visitor would, then looks
+              again every week.
+            </span>
           </span>
         </label>
       )}

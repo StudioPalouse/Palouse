@@ -244,6 +244,9 @@ importers:
       '@palouse/schemas':
         specifier: workspace:*
         version: link:../../packages/schemas
+      '@palouse/url-check':
+        specifier: workspace:*
+        version: link:../../packages/url-check
       better-auth:
         specifier: ^1.7.32
         version: 1.7.32(@opentelemetry/api@1.10.0)(@types/react@19.3.4)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(kysely@0.29.10)(postgres@4.3.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)))
@@ -356,6 +359,8 @@ importers:
         specifier: workspace:*
         version: link:../schemas
 
+  packages/keys: {}
+
   packages/review:
     dependencies:
       '@anthropic-ai/sdk':
@@ -407,6 +412,15 @@ importers:
         specifier: ^19.3.0
         version: 19.3.4
 
+  packages/url-check:
+    dependencies:
+      '@palouse/keys':
+        specifier: workspace:*
+        version: link:../keys
+      '@palouse/safe-fetch':
+        specifier: workspace:*
+        version: link:../safe-fetch
+
   scanner:
     dependencies:
       '@lezer/common':
@@ -418,6 +432,9 @@ importers:
       '@lezer/python':
         specifier: ^1.1.22
         version: 1.1.22
+      '@palouse/keys':
+        specifier: workspace:*
+        version: link:../packages/keys
 
 packages:
 

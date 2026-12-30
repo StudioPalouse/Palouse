@@ -201,9 +201,20 @@ test("register, change and retire an app", async ({ page }, info) => {
   await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
   await expect(page.getByText("Not scanned")).toBeVisible();
   await expect(page.locator("nav a[aria-current=page]").filter({ visible: true })).toHaveText("Apps");
-  await expect(page.getByText("invoices.example.com")).toBeVisible();
+  await expect(page.getByRole("link", { name: "invoices.example.com" })).toBeVisible();
   await check(page);
   await page.screenshot({ path: `test-results/shots/${info.project.name}-detail.png`, fullPage: true });
+
+  // Nothing answers there. A check that fails says so, and the app still counts as not scanned.
+  await page.getByRole("button", { name: "Check address" }).click();
+  await expect(page.getByText(/couldn't find this address on the public internet/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Not scanned")).toBeVisible();
+  await check(page);
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-address.png`, fullPage: true });
+  await page.getByRole("link", { name: /live address/ }).click();
+  await expect(page.getByRole("heading", { name: "What was checked" })).toBeVisible();
+  await check(page);
+  await page.goBack();
 
   await page.getByRole("link", { name: "Edit" }).click();
   await page.getByLabel("Risk tier").selectOption("Team");

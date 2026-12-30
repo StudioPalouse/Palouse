@@ -177,7 +177,9 @@ packages/
   db/         schema, migrations, tenant-scoped client
   schemas/    Zod schemas, event types, module names and the starter catalog, shared everywhere
   ingest/     reads repositories and works out what an app is (reads files, never runs them), and reads the app list from Microsoft Entra
+  keys/       what keys with full access look like, for the scanner and the URL check
   safe-fetch/ the guarded client: the only way to call an address that a person typed
+  url-check/  the check of a live address, which runs in a process of its own
   policy/     policy parsing and evaluation (pure functions)
   sarif/      SARIF parsing and normalization
   rules/      Palouse rule pack for AI-built apps
@@ -255,7 +257,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `source_connection` | provider (github, gitlab), installation id, account. GitHub tokens are made when needed and never stored |
 | `repo_inspection` | What reading a repository found, kept for a day until someone confirms it. Only the person who asked can use it |
 | `app_source` | app, provider's repository id, name, branch, folder, commit, what was detected. Several apps can share a repository, and one place can't be registered twice |
-| `scan` | app, trigger, commit or upload digest, status, scanner versions, database versions, timings, error |
+| `scan` | app, kind (code or url), trigger, commit, upload digest or address, status, scanner versions, database versions, timings, error |
 | `scan_run` | scan, tool, version, status, duration, error. The SARIF itself is read once and not kept: it is large, and could hold more of the customer's code than we need |
 | `finding` | app, fingerprint, rule, tool, severity, category, location, redacted snippet, first seen, last seen, state |
 | `finding_event` | finding, scan, whether it opened, resolved or came back. Changes made by people add an actor and reason |
@@ -362,9 +364,11 @@ Advice about reliability, such as a missing health check, is a note on the scan 
 | `palouse/unauthenticated-route` | Next.js, Express, Hono, FastAPI and Flask handlers with no recognized auth check | No |
 | `palouse/supabase-rls-disabled` | Tables created in migrations without row-level security, or with an always-true policy | No |
 | `palouse/firebase-open-rules` | Firestore, Realtime Database or Storage rules that allow public access | No |
-| `palouse/service-key-in-client` | Supabase service keys, Google service accounts and live Stripe, OpenAI and Anthropic keys in code that browsers get, and settings named like a secret with a public prefix | Keys in served JavaScript |
+| `palouse/service-key-in-client`, and `palouse/service-key-live` for the URL | Supabase service keys, Google service accounts and live Stripe, OpenAI and Anthropic keys in code that browsers get, and settings named like a secret with a public prefix | Keys in served JavaScript |
 | `palouse/wildcard-cors` | Wildcard or reflected origins, worse with credentials | Response headers |
-| `palouse/missing-security-headers` | Framework configuration | Response headers |
+| `palouse/security-headers` | Framework configuration | Response headers. One finding that lists what's missing, never more than medium |
+| `palouse/cookie-settings` | No | Cookies without `Secure`, and sign-in cookies without `HttpOnly` |
+| `palouse/no-https` | No | Plain http that isn't sent to https |
 
 "No auth" is a judgment, so those findings carry a confidence level. Low-confidence findings never block a release.
 
@@ -386,11 +390,15 @@ Each review records what it read, what it left out, what it ruled out and why, a
 
 ### External check
 
-- Ordinary GET and HEAD requests to the registered origin only, rate limited, with an identifying user agent.
+- Ordinary GET and HEAD requests to the registered host only, with or without `www`, at most two a second, with an identifying user agent. It reads the page, up to 60 scripts the page loads from the same origin, and whether http moves to https.
+- It runs when someone asks, and a week after each check. The chain stops when the address changes, or the app is retired, until someone asks again.
+- It's a `scan` of kind `url` with a queue of its own. It never changes an app's status, because it says nothing about the code. A scan of the code never closes its findings, and it never closes theirs.
+- A site that's down, refuses, or sends visitors to another host is a failed check. So is one with a script that couldn't be read, though the rest of what it found is kept.
+- `packages/url-check` does the work in a process that `apps/server/src/check-process.ts` starts for each check. It has no settings, so no database login and no keys, and Node's permission model stops it from reading other files, writing or starting programs.
 - It never submits forms, guesses paths, uses credentials it finds or queries a discovered Supabase or Firebase project.
 - Requests to private, loopback, link-local and cloud metadata addresses are refused. The resolved address is pinned for the request and rechecked on every redirect.
 - The person registering a URL confirms they are authorized to have it checked.
-- The guarded client that enforces this is `packages/safe-fetch`. Everything that calls an address a person typed uses it, starting with site icons. It also refuses Azure's `168.63.129.16`, which looks public.
+- The guarded client that enforces this is `packages/safe-fetch`. Everything that calls an address a person typed uses it: site icons and this check so far. It also refuses Azure's `168.63.129.16`, which looks public.
 
 ## 8. Policy
 
@@ -567,7 +575,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Apps | `GET, POST /apps`, `GET, PATCH, DELETE /apps/:id`, `POST /apps/:id/source` (upload) |
 | Requests | `GET, POST /requests`, `GET, PATCH /requests/:id`, `POST /requests/:id/answer`, `POST /requests/:id/decision`. Closed to tokens. Pass its id to `POST /apps` to link the app |
 | Deployments | `POST /deployment-checks`, `POST /deployments`. For a pipeline's own token, which can do nothing else |
-| Scans | `POST /apps/:id/scans`, `GET /scans/:id` |
+| Scans | `POST /apps/:id/scans`, `GET /scans/:id`. `POST /apps/:id/checks` checks the live address, and is closed to tokens |
 | Notifications | `GET /notifications`, `POST /notifications/read` |
 | Fix prompt | `GET /apps/:id/fix-prompt`: open findings, or one of them, as text for a coding agent. Holds no secret values and no code |
 | Findings | `GET /findings`, `GET /findings/:id`, `POST /findings/:id/waivers`, `POST /findings/:id/state` |

@@ -1181,19 +1181,23 @@ export const job = pgTable(
   ],
 );
 
-/** One look at an app's code. Also the queue: a worker takes the oldest one that's waiting. */
+/** One look at an app's code, or at its live address. Also the queue: a worker takes the oldest one that's waiting. */
 export const scan = pgTable(
   "scan",
   {
     id: id(),
     organizationId: org(),
     appId: uuid("app_id").notNull(),
+    /** A check of the address never counts as a scan of the code. */
+    kind: text("kind", { enum: ["code", "url"] })
+      .notNull()
+      .default("code"),
     status: text("status", { enum: ["queued", "running", "done", "failed"] })
       .notNull()
       .default("queued"),
     /** What it's doing now, for the person waiting. Only means something while it runs. */
     step: text("step", { enum: SCAN_STEPS }),
-    trigger: text("trigger", { enum: ["manual"] }).notNull(),
+    trigger: text("trigger", { enum: ["manual", "schedule"] }).notNull(),
     requestedBy: text("requested_by"),
     /** The repo it came from, or null when someone uploaded it. An app can be linked to another repo later. */
     repoId: text("repo_id"),
@@ -1203,6 +1207,8 @@ export const scan = pgTable(
     commit: text("commit"),
     /** SHA-256 of the zip that was uploaded, so that a decision can be tied to exactly that code. */
     uploadHash: text("upload_hash"),
+    /** The address that was checked. An app can move to another one later. */
+    url: text("url"),
     /** Why it failed, in words for the person looking. */
     error: text("error"),
     notes: jsonb("notes").$type<string[]>().notNull().default([]),
@@ -1222,12 +1228,12 @@ export const scan = pgTable(
   (t) => [
     unique().on(t.organizationId, t.id),
     index().on(t.organizationId, t.appId, t.createdAt),
-    // One at a time for each app, however many people press Scan.
-    uniqueIndex("scan_one_active").on(t.organizationId, t.appId).where(sql`status in ('queued', 'running')`),
+    // One of each kind at a time for each app, however many people press Scan.
+    uniqueIndex("scan_one_active").on(t.organizationId, t.appId, t.kind).where(sql`status in ('queued', 'running')`),
     index("scan_queue").on(t.createdAt).where(sql`status in ('queued', 'running')`),
     check(
       "scan_code",
-      sql`(upload_hash is null) = (repo_id is not null and full_name is not null and branch is not null)`,
+      sql`case when kind = 'url' then url is not null and upload_hash is null and repo_id is null and full_name is null and branch is null else url is null and (upload_hash is null) = (repo_id is not null and full_name is not null and branch is not null) end`,
     ),
     foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
       "cascade",

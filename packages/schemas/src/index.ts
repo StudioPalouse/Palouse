@@ -764,6 +764,8 @@ export type App = {
   requestId: string | null;
   /** Only for people who can edit the app, because it says what's wrong with it. */
   lastScan: ScanSummary | null;
+  /** The last check of its live address. It says nothing about the code, so it never changes the status. */
+  lastCheck: ScanSummary | null;
   openFindings: SeverityCounts | null;
   openReach: ReachCounts | null;
   createdAt: string;
@@ -822,13 +824,22 @@ export const TOOL_LABEL: Record<string, string> = {
   "osv-scanner": "OSV-Scanner",
   palouse: "Palouse checks",
   review: "AI review",
+  "live-page": "Page and headers",
+  "live-scripts": "Scripts on the page",
 };
 export type ScanStatus = "queued" | "running" | "done" | "failed";
 /** In the order they happen. "updating" downloads the lists of known flaws, about once a day. "reviewing" is optional. */
 export const SCAN_STEPS = ["preparing", "updating", "reading", "checking", "reviewing", "saving"] as const;
 export type ScanStep = (typeof SCAN_STEPS)[number];
+/** A scan reads the code. A check of the address only sees what any visitor gets. */
+export type ScanKind = "code" | "url";
 export type ScanSummary = {
   id: string;
+  kind: ScanKind;
+  /** The address that was checked. Null for a scan of the code. */
+  url: string | null;
+  /** Whether Palouse started it by itself, as it does each week for an address. */
+  scheduled: boolean;
   status: ScanStatus;
   /** What a running scan is doing. */
   step: ScanStep | null;
@@ -849,7 +860,7 @@ export type ScanSummary = {
 };
 export type Scan = ScanSummary & {
   app: PersonRef;
-  /** Null when the code was uploaded. */
+  /** Null when the code was uploaded, and for a check of an address. */
   repo: { fullName: string; url: string; folder: string } | null;
   files: number | null;
   /** Null when the AI review is off or didn't finish. */
@@ -944,7 +955,7 @@ export type FindingDetail = Finding & {
   snippet: { startLine: number; text: string } | null;
   link: string | null;
   tools: string[];
-  /** Opens the line on GitHub, at the commit that was scanned. */
+  /** Opens the line on GitHub, at the commit that was scanned, or the page or script on the live site. */
   sourceUrl: string | null;
   events: { type: FindingEventType; at: string; scanId: string; commit: string | null }[];
 };
@@ -979,6 +990,7 @@ export type Notification = {
   artifact: PersonRef | null;
   aiRequest: PersonRef | null;
   scanId: string | null;
+  scanKind: ScanKind | null;
   /** For a finished scan. */
   counts: ScanCounts | null;
   /** Who joined or asked to, the new role, or the GitHub account. */

@@ -2,6 +2,7 @@ import {
   AI_REQUEST_EMAIL,
   addScheduled,
   aiRequestEmail,
+  CHECK_ADDRESS,
   CHECK_CONNECTION,
   CHECK_REPO,
   checkConnection,
@@ -13,6 +14,7 @@ import {
   type Job,
   nextJobAt,
   releaseJob,
+  repeatCheck,
   SUBMISSION_EMAIL,
   submissionEmail,
 } from "@palouse/core";
@@ -47,9 +49,16 @@ export const handlers = (
   db: Db,
   config: MailConfig & { baseUrl: string },
   github: GitHub,
+  /** Called when a check of an address is waiting. */
+  onCheck: () => void = () => {},
 ): Record<string, Handler> => ({
   [CHECK_CONNECTION]: (job) => checkConnection(db, github, job).catch(askAgain),
   [CHECK_REPO]: (job) => checkRepo(db, github, job).catch(askAgain),
+  // Saves by itself, so that the check is there when the worker looks. Running twice adds nothing.
+  [CHECK_ADDRESS]: async (job) => {
+    if (await repeatCheck(db, job)) onCheck();
+    return undefined;
+  },
   clean_up: async () => {
     await deleteExpired(db);
     return undefined;

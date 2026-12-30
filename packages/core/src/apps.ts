@@ -65,7 +65,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
     : [];
   const scans = await scansByApp(tx, ctx.organizationId, ids);
   return rows.map(({ app: row, owner, team: t, source, request }) => {
-    const scanned = scans(row.id, source);
+    const scanned = scans(row.id, { source, deployedUrl: row.deployedUrl });
     const editable = canEdit(ctx, row, owner?.userId ?? null);
     return {
       row,
@@ -81,7 +81,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         deployedUrl: row.deployedUrl,
         deployedAt: row.deployedAt,
         riskTier: row.riskTier,
-        status: deriveStatus({ retiredAt: row.retiredAt, lastScan: scanned?.last.status ?? null }),
+        status: deriveStatus({ retiredAt: row.retiredAt, lastScan: scanned?.last?.status ?? null }),
         systems: systems
           .filter(({ link }) => link.appId === row.id)
           .map(({ link, name }) => ({
@@ -94,6 +94,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         canEdit: editable,
         requestId: request && (ctx.role !== "member" || request.requestedBy === ctx.user.id) ? request.id : null,
         lastScan: editable ? (scanned?.last ?? null) : null,
+        lastCheck: editable ? (scanned?.check ?? null) : null,
         openFindings: editable ? (scanned?.open ?? null) : null,
         openReach: editable ? (scanned?.reach ?? null) : null,
         createdAt: row.createdAt.toISOString(),
