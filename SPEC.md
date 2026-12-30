@@ -256,7 +256,9 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `release_decision` | release, environment, answer, reasons, valid until, and any override: who, why, whether it was their own deployment |
 | `deployment` | release, environment, decision (none if nobody asked), started by, link to the run, start, end, result, how we know |
 | `system` | name, external_refs. One record however the name is typed, and duplicates can be combined. The Systems module adds the fields listed below |
-| `app_system` | app, system, classification of the data (public, internal, confidential, regulated), evidence from the code. No evidence means a person added it |
+| `app_system` | app, system, classification of the data (public, internal, confidential, regulated), evidence from the code, and whether the last scan stopped finding it. No evidence means a person added it |
+| `seen_system`, `seen_host` | app, what the last scan saw in its code: a system with its evidence and whether someone said no to it, or a host that has no name yet with its places. Suggestions only |
+| `system_alias` | system, a host it answers on or a name it had before, so code that uses either is recognized |
 | `source_connection` | provider (github, gitlab), installation id, account. GitHub tokens are made when needed and never stored |
 | `repo_inspection` | What reading a repository found, kept for a day until someone confirms it. Only the person who asked can use it |
 | `app_source` | app, provider's repository id, name, branch, folder, commit, what was detected. Several apps can share a repository, and one place can't be registered twice |
@@ -350,7 +352,14 @@ Pointing at the repository is the main way to add an app. Palouse reads a few fi
 
 Risk tier and data sensitivity are always a person's call. Each detected value shows where it was found.
 
-This step reads text through GitHub's API, at one commit, with limits on file size and count. It doesn't clone, unpack or run anything, never opens a real `.env`, and keeps the names of settings but not their values. It covers package lists and example settings only, so the scanner will add systems found in the code itself.
+This step reads text through GitHub's API, at one commit, with limits on file size and count. It doesn't clone, unpack or run anything, never opens a real `.env`, and keeps the names of settings but not their values. It covers package lists and example settings only. Scans find the rest.
+
+**Systems found by a scan.** Our own checks also note the packages that the code imports, the names of settings, and the hosts it calls. They note only names, files and lines. An address loses its login, path and query inside the scanner, because those can hold a key. Tests, sample data, documents and links that people click on don't count.
+
+- After the scan, Palouse compares these with the systems it knows and with the hosts the organization has named. A match is a suggestion on the app's page. Nothing is added until someone who can change the app adds it and says how sensitive its data is.
+- A "no" lasts until something new points to that system. Removing a system from the app counts as a no.
+- When a complete scan stops finding a system, the app's page says so. Only a person removes it.
+- Hosts that nobody has named are listed too. Naming one makes it known for every app in the organization, from its next scan.
 
 **Who can connect GitHub.** The installation id that GitHub sends back can be forged, so Palouse also asks GitHub whether the person owns that account before connecting it. Members can add public repositories, but not reach private ones through Palouse.
 
@@ -576,6 +585,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Area | Routes |
 |---|---|
 | Apps | `GET, POST /apps`, `GET, PATCH, DELETE /apps/:id`, `POST /apps/:id/source` (upload) |
+| Systems in an app's code | `POST /apps/:id/seen-systems/add`, `POST /apps/:id/seen-systems/dismiss`, `POST /apps/:id/hosts` (names a host). Closed to tokens |
 | Requests | `GET, POST /requests`, `GET, PATCH /requests/:id`, `POST /requests/:id/answer`, `POST /requests/:id/decision`. Closed to tokens. Pass its id to `POST /apps` to link the app |
 | Deployments | `POST /deployment-checks`, `POST /deployments`. For a pipeline's own token, which can do nothing else |
 | Scans | `POST /apps/:id/scans`, `GET /scans/:id`. `POST /apps/:id/checks` checks the live address, and `POST /apps/:id/findings/clear` puts away what was found at a removed one. Both are closed to tokens |

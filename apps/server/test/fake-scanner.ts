@@ -5,7 +5,20 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
  * scan-result.json, which the real scanner made from fixtures/react-supabase.
  */
 await Promise.all(["in", "out"].map((d) => mkdir(`/jobs/${d}`, { recursive: true })));
-const answer = await readFile("/scan-result.json", "utf8");
+/** Both screen sizes scan their app with this answer, so there's an address for each of them to name. */
+const host = (name: string, line: number) => ({ kind: "host", name, path: "src/api.ts", line, called: true });
+const answer = JSON.stringify({
+  ...JSON.parse(await readFile("/scan-result.json", "utf8")),
+  signs: {
+    list: [
+      host("api.twilio.com", 12),
+      host("*.zendesk.com", 20),
+      host("desktop.ridgeline.net", 31),
+      host("phone.ridgeline.net", 32),
+    ],
+    complete: true,
+  },
+});
 /** What the real one adds when the AI review is on. */
 const source = {
   files: [{ path: "src/Notes.tsx", text: await readFile("/Notes.tsx", "utf8"), cut: false }],

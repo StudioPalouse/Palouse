@@ -23,6 +23,7 @@ import { type Context, inTenant, requireModule, requireRole } from "./context.ts
 import { checkTeam, listed } from "./directory.ts";
 import { AppError, notFound } from "./errors.ts";
 import { incidentsOn } from "./incidents.ts";
+import { dismissSeen, rememberName } from "./seen-systems.ts";
 import { artifactRefs, seenArtifacts, useCasesOn } from "./submission-access.ts";
 import { ownedSystemIds, shownSystems, systemToEdit } from "./system-access.ts";
 import { openProblems, updatesOf } from "./system-status.ts";
@@ -31,7 +32,7 @@ import { vendorNamed } from "./vendors.ts";
 const { aiCapability, aiProfile, aiRequest, aiRollout, aiUsage } = schema;
 const { app, appSystem, artifact, incident, incidentImpact, person, system, systemLogo, systemOwner, systemUpdate } =
   schema;
-const { team, useCase, useCaseSystem, vendor } = schema;
+const { systemAlias, team, useCase, useCaseSystem, vendor } = schema;
 export type SystemRow = typeof system.$inferSelect;
 type Row = SystemRow;
 
@@ -599,6 +600,7 @@ export function updateSystem(ctx: Context, id: string, input: UpdateSystemInput)
           before: { name: current.name },
           after: { name },
         });
+        if (key !== current.nameKey) await rememberName(tx, ctx.organizationId, current.nameKey, id);
       }
       await updateDetails(tx, ctx, current, input);
       return { id };
@@ -613,6 +615,7 @@ export function updateSystem(ctx: Context, id: string, input: UpdateSystemInput)
       const merged = {
         classification: twin ? moreSensitive(twin.classification, link.classification) : link.classification,
         evidence: [...new Set([...(twin?.evidence ?? []), ...link.evidence])],
+        missing: link.missing && (twin?.missing ?? true),
       };
       await tx
         .insert(appSystem)
@@ -621,6 +624,11 @@ export function updateSystem(ctx: Context, id: string, input: UpdateSystemInput)
     }
     await tx.delete(appSystem).where(and(eq(appSystem.organizationId, ctx.organizationId), eq(appSystem.systemId, id)));
     await moveDetails(tx, ctx, current, other);
+    await tx
+      .update(systemAlias)
+      .set({ systemId: other.id })
+      .where(and(eq(systemAlias.organizationId, ctx.organizationId), eq(systemAlias.systemId, id)));
+    await rememberName(tx, ctx.organizationId, current.nameKey, other.id);
     await tx.delete(system).where(and(mine, eq(system.id, id)));
     await audit(tx, ctx, {
       action: "system.combined",
@@ -652,7 +660,13 @@ export async function setSystems(
   }
   const before = await tx.select().from(appSystem).where(mine);
   await tx.delete(appSystem).where(mine);
-  if (!wanted.size) return;
+  const off = (kept: string[]) =>
+    dismissSeen(
+      tx,
+      { organizationId: ctx.organizationId, appId },
+      before.map((b) => b.systemId).filter((id) => !kept.includes(id)),
+    );
+  if (!wanted.size) return off([]);
   const keys = [...wanted.keys()].sort();
   await tx
     .insert(system)
@@ -675,6 +689,8 @@ export async function setSystems(
       systemId: s.id,
       classification: wanted.get(s.nameKey)?.classification ?? "internal",
       evidence: found ? (found.get(s.nameKey) ?? []) : (before.find((b) => b.systemId === s.id)?.evidence ?? []),
+      missing: !found && !!before.find((b) => b.systemId === s.id)?.missing,
     })),
   );
+  await off(systems.map((s) => s.id));
 }

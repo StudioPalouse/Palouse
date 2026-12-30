@@ -1,4 +1,5 @@
 import type {
+  AddSeenSystemInput,
   AgentAsking,
   AiDetails,
   AiProfileInput,
@@ -52,6 +53,7 @@ import type {
   Me,
   Member,
   Module,
+  NameHostInput,
   NewApiToken,
   NewSystems,
   Notifications,
@@ -298,6 +300,9 @@ export const api = {
   deleteStandard: (id: string) => call("DELETE", `/v1/standards/${id}`),
   createApp: (input: CreateAppInput) => call<App>("POST", "/v1/apps", input),
   updateApp: (id: string, input: UpdateAppInput) => call<App>("PATCH", `/v1/apps/${id}`, input),
+  addSeenSystem: (id: string, input: AddSeenSystemInput) => call<App>("POST", `/v1/apps/${id}/seen-systems/add`, input),
+  dismissSeenSystem: (id: string, key: string) => call<App>("POST", `/v1/apps/${id}/seen-systems/dismiss`, { key }),
+  nameHost: (id: string, input: NameHostInput) => call<App>("POST", `/v1/apps/${id}/hosts`, input),
   createRequest: (input: AppRequestInput) => call<AppRequestDetail>("POST", "/v1/requests", input),
   updateRequest: (id: string, input: UpdateRequestInput) =>
     call<AppRequestDetail>("PATCH", `/v1/requests/${id}`, input),

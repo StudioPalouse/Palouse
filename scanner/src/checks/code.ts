@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { parser as javascript } from "@lezer/javascript";
 import { parser as python } from "@lezer/python";
-import { isTestPath } from "../uses.ts";
+import { isDevList, isTestPath } from "../uses.ts";
 
 /**
  * Reads the app's code as syntax trees, for checks that have to look at more than one file. The parser takes
@@ -140,6 +140,8 @@ const PAGES = /\.(html|vue|svelte|astro)$|(^|\/)(public|static)\/.*\.[cm]?js$/;
 const SETTINGS = /(^|\/)\.env(\.[^/]+)?$/;
 /** Large data files are never a service account. */
 const MAX_DATA = 100_000;
+/** Python lists of packages. */
+const LISTS = /(^|\/)(requirements[\w.-]*\.txt|pyproject\.toml)$/;
 const isManifest = (path: string) => /(^|\/)package\.json$/.test(path);
 /** Nobody writes a file this long by hand. */
 const MAX_FILE = 1_000_000;
@@ -166,6 +168,7 @@ export class Project {
   /** JSON files with a private key in them. */
   readonly data = new Map<string, string>();
   readonly settings = new Map<string, string>();
+  readonly lists = new Map<string, string>();
   /** The packages that each package.json lists, by its folder. */
   readonly manifests = new Map<string, Set<string>>();
 
@@ -182,6 +185,10 @@ export class Project {
     }
     if (SETTINGS.test(path)) {
       this.settings.set(path, text);
+      return;
+    }
+    if (LISTS.test(path)) {
+      if (!isDevList(path)) this.lists.set(path, text);
       return;
     }
     if (PAGES.test(path)) {
@@ -216,7 +223,8 @@ export class Project {
       .filter((p) => !OTHERS.test(p) && !isTestPath(p))
       .sort();
     const isCode = (p: string) => (SOURCE.test(p) || TEXTS.test(p) || HOSTS.test(p) || isManifest(p)) && !SKIP.test(p);
-    const isMore = (p: string) => !isCode(p) && (PAGES.test(p) || SETTINGS.test(p) || p.endsWith(".json"));
+    const isMore = (p: string) =>
+      !isCode(p) && (PAGES.test(p) || SETTINGS.test(p) || LISTS.test(p) || p.endsWith(".json"));
     let total = 0;
     // The rest comes last, so a folder full of pages never takes the room of the app's own code.
     for (const path of [...all.filter(isCode), ...all.filter(isMore)]) {

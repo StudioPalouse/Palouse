@@ -16,10 +16,12 @@ import {
 } from "@palouse/schemas";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
+import { chunks } from "./chunks.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { addJob } from "./jobs.ts";
 import { notify } from "./notifications.ts";
+import { recordSeen } from "./seen-systems.ts";
 
 const { app, appSource, finding, findingEvent, organization, person, scan, scanRun, sourceConnection, user } = schema;
 type ScanRow = typeof scan.$inferSelect;
@@ -562,9 +564,6 @@ export function failScan(db: Db, job: ScanJob, error: string): Promise<void> {
   });
 }
 
-const chunks = <T>(list: T[], size = 500) =>
-  Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
-
 async function openCounts(tx: Tx, organizationId: string, appIds: string[]) {
   const rows = appIds.length
     ? await tx
@@ -750,6 +749,10 @@ export function finishScan(
     await tx
       .insert(scanRun)
       .values(report.runs.map(({ complete, ...r }) => ({ ...r, organizationId, scanId: row.id })));
+
+    if (report.signs) {
+      await recordSeen(tx, row, { list: report.signs.list, complete: report.signs.complete && !hidden });
+    }
 
     const broken = report.runs.filter((r) => !r.ok).map((r) => TOOL_LABEL[r.tool] ?? r.tool);
     const readsList = (tool: string) => tool === "trivy" || tool === "osv-scanner";

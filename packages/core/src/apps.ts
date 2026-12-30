@@ -1,10 +1,13 @@
 import { schema, type Tx } from "@palouse/db";
 import {
+  type AddSeenSystemInput,
   type App,
   type AppStatus,
   type BuilderTool,
+  type Classification,
   type CreateAppInput,
   type Detected,
+  type NameHostInput,
   RISK_TIERS,
   type ScanStatus,
   systemKey,
@@ -18,11 +21,12 @@ import { AppError, notFound } from "./errors.ts";
 import { notify } from "./notifications.ts";
 import { linkRequest } from "./requests.ts";
 import { scansByApp } from "./scans.ts";
+import { dismissSeen, seenByApp, systemNames } from "./seen-systems.ts";
 import { freeSlug, slugify } from "./slug.ts";
 import { attachSource, sourceView } from "./sources.ts";
 import { setSystems } from "./systems.ts";
 
-const { app, appRequest, appSource, appSystem, person, system, team } = schema;
+const { app, appRequest, appSource, appSystem, person, seenHost, seenSystem, system, systemAlias, team } = schema;
 type Row = typeof app.$inferSelect;
 
 /** Status is always worked out from facts, never set by hand. A clean scan still needs a person's review. */
@@ -64,9 +68,15 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         .orderBy(asc(system.name))
     : [];
   const scans = await scansByApp(tx, ctx.organizationId, ids);
+  const seen = await seenByApp(
+    tx,
+    ctx.organizationId,
+    rows.filter((r) => canEdit(ctx, r.app, r.owner?.userId ?? null)).map((r) => r.app.id),
+  );
   return rows.map(({ app: row, owner, team: t, source, request }) => {
     const scanned = scans(row.id, { source, deployedUrl: row.deployedUrl });
     const editable = canEdit(ctx, row, owner?.userId ?? null);
+    const links = systems.filter(({ link }) => link.appId === row.id);
     return {
       row,
       view: {
@@ -82,14 +92,14 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         deployedAt: row.deployedAt,
         riskTier: row.riskTier,
         status: deriveStatus({ retiredAt: row.retiredAt, lastScan: scanned?.last?.status ?? null }),
-        systems: systems
-          .filter(({ link }) => link.appId === row.id)
-          .map(({ link, name }) => ({
-            id: link.systemId,
-            name,
-            classification: link.classification,
-            evidence: link.evidence,
-          })),
+        systems: links.map(({ link, name }) => ({
+          id: link.systemId,
+          name,
+          classification: link.classification,
+          evidence: link.evidence,
+          missing: link.missing,
+        })),
+        seen: editable ? seen(row.id, new Set(links.map(({ link }) => link.systemId))) : null,
         source: source && sourceView(source, row.builderTool),
         canEdit: editable,
         requestId: request && (ctx.role !== "member" || request.requestedBy === ctx.user.id) ? request.id : null,
@@ -258,3 +268,125 @@ export function updateApp(ctx: Context, id: string, input: UpdateAppInput): Prom
     return updated.view;
   });
 }
+
+type Seen = { name: string; evidence: string[] };
+
+/** For what an app's page asks about its code. Whoever can change the app can answer. */
+function answerSeen(ctx: Context, id: string, answer: (tx: Tx, at: App) => Promise<void>): Promise<App> {
+  return inTenant(ctx, async (tx) => {
+    await tx
+      .select({ id: app.id })
+      .from(app)
+      .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, id)))
+      .for("update");
+    const [current] = await load(tx, ctx, id);
+    if (!current) throw notFound("App");
+    if (!current.view.canEdit) throw new AppError(403, "Only the app's owner, a reviewer or an admin can change it");
+    await answer(tx, current.view);
+    const [updated] = await load(tx, ctx, id);
+    if (!updated) throw notFound("App");
+    const change = diff(facts(current.view), facts(updated.view));
+    if (change) {
+      await audit(tx, ctx, { action: "app.updated", entity: { type: "app", id, name: updated.view.name }, ...change });
+    }
+    return updated.view;
+  });
+}
+
+/** Adds one system to an app, by the name it has here if it's known, and returns it. */
+async function addToApp(tx: Tx, ctx: Context, appId: string, key: string, seen: Seen, classification: Classification) {
+  const known = (await systemNames(tx, ctx.organizationId)).named(key);
+  if (!known) {
+    await tx
+      .insert(system)
+      .values({ organizationId: ctx.organizationId, name: seen.name, nameKey: key })
+      .onConflictDoNothing();
+  }
+  // Held, so it can't be combined into another one before the link is saved.
+  const [row] = await tx
+    .select({ id: system.id, name: system.name })
+    .from(system)
+    .where(
+      and(eq(system.organizationId, ctx.organizationId), known ? eq(system.id, known.id) : eq(system.nameKey, key)),
+    )
+    .for("share");
+  if (!row) throw new AppError(409, "Someone just changed the list of systems. Try again.");
+  await tx
+    .insert(appSystem)
+    .values({
+      organizationId: ctx.organizationId,
+      appId,
+      systemId: row.id,
+      classification,
+      evidence: seen.evidence,
+    })
+    // It's already listed, with a sensitivity that someone picked.
+    .onConflictDoNothing();
+  return row;
+}
+
+export const addSeenSystem = (ctx: Context, id: string, input: AddSeenSystemInput): Promise<App> =>
+  answerSeen(ctx, id, async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(seenSystem)
+      .where(
+        and(
+          eq(seenSystem.organizationId, ctx.organizationId),
+          eq(seenSystem.appId, id),
+          eq(seenSystem.nameKey, input.key),
+        ),
+      );
+    if (!row) throw new AppError(409, "The last scan didn't find that system anymore");
+    await addToApp(tx, ctx, id, row.nameKey, row, input.classification);
+  });
+
+export const dismissSeenSystem = (ctx: Context, id: string, key: string): Promise<App> =>
+  answerSeen(ctx, id, async (tx, at) => {
+    const [row] = await tx
+      .update(seenSystem)
+      .set({ dismissed: true })
+      .where(
+        and(
+          eq(seenSystem.organizationId, ctx.organizationId),
+          eq(seenSystem.appId, id),
+          eq(seenSystem.nameKey, key),
+          eq(seenSystem.dismissed, false),
+        ),
+      )
+      .returning({ name: seenSystem.name });
+    if (!row) return;
+    // Another name for the same system would ask the same question again.
+    const known = (await systemNames(tx, ctx.organizationId)).named(key);
+    if (known) await dismissSeen(tx, { organizationId: ctx.organizationId, appId: id }, [known.id]);
+    await audit(tx, ctx, {
+      action: "app.system_dismissed",
+      entity: { type: "app", id, name: at.name },
+      after: { system: known?.name ?? row.name },
+    });
+  });
+
+export const nameHost = (ctx: Context, id: string, input: NameHostInput): Promise<App> =>
+  answerSeen(ctx, id, async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(seenHost)
+      .where(
+        and(eq(seenHost.organizationId, ctx.organizationId), eq(seenHost.appId, id), eq(seenHost.host, input.host)),
+      );
+    if (!row) throw new AppError(409, "The last scan didn't find that address anymore");
+    const evidence = row.places.map((place) => `${row.host} in ${place}`);
+    const seen = { name: input.name, evidence };
+    const added = await addToApp(tx, ctx, id, systemKey(input.name), seen, input.classification);
+    const [alias] = await tx
+      .insert(systemAlias)
+      .values({ organizationId: ctx.organizationId, kind: "host", value: row.host, systemId: added.id })
+      .onConflictDoNothing()
+      .returning({ value: systemAlias.value });
+    if (!alias) throw new AppError(409, "Someone just named that address. Reload the page to see it.");
+    await audit(tx, ctx, {
+      action: "system.host_named",
+      entity: { type: "system", id: added.id, name: added.name },
+      after: { host: row.host },
+    });
+  });

@@ -129,6 +129,11 @@ beforeAll(async () => {
     },
     readAt: new Date(),
   });
+  const seen = { organizationId: b.id, appId: ids.app ?? "" };
+  await ownerDb
+    .insert(schema.seenSystem)
+    .values({ ...seen, nameKey: "netsuite", name: "NetSuite", evidence: ["Secret B file"], signs: ["host:x"] });
+  await ownerDb.insert(schema.seenHost).values({ ...seen, host: "erp.secret-b.net", places: ["Secret B file"] });
   const [person] = await ownerDb.select().from(schema.member).where(eq(schema.member.organizationId, b.id));
   const [news] = await ownerDb
     .insert(schema.notification)
@@ -261,6 +266,27 @@ const cases: Record<string, () => Promise<void>> = {
     expect((await a.call("POST", "/notifications/read", { ids: [ids.notification] })).status).toBe(204);
     expect((await a.call("POST", "/notifications/read", {})).status).toBe(204);
     expect((await b.call("GET", "/notifications")).body.unread).toBe(1);
+  },
+  "POST /apps/:id/seen-systems/add": async () => {
+    const input = { key: "netsuite", classification: "internal" };
+    expect((await a.call("POST", `/apps/${ids.app}/seen-systems/add`, input)).status).toBe(404);
+    expect((await b.call("GET", `/apps/${ids.app}`)).body).toMatchObject({
+      systems: [{ name: "Secret B system" }],
+      seen: { systems: [{ key: "netsuite" }], hosts: [{ host: "erp.secret-b.net" }] },
+    });
+  },
+  "POST /apps/:id/seen-systems/dismiss": async () => {
+    expect((await a.call("POST", `/apps/${ids.app}/seen-systems/dismiss`, { key: "netsuite" })).status).toBe(404);
+    expect((await b.call("GET", `/apps/${ids.app}`)).body.seen.systems).toHaveLength(1);
+  },
+  "POST /apps/:id/hosts": async () => {
+    const input = { host: "erp.secret-b.net", name: "Taken", classification: "internal" };
+    expect((await a.call("POST", `/apps/${ids.app}/hosts`, input)).status).toBe(404);
+    // An app of its own doesn't open B's address either.
+    const own = (await a.call("POST", "/apps", { name: "Ours", riskTier: "team" })).body.id;
+    expect((await a.call("POST", `/apps/${own}/hosts`, input)).status).toBe(409);
+    await ownerDb.delete(schema.app).where(eq(schema.app.id, own));
+    expect((await b.call("GET", `/apps/${ids.app}`)).body.seen.hosts).toHaveLength(1);
   },
   "PATCH /organization": async () => {
     expect((await a.call("PATCH", "/organization", { name: "Renamed A" })).status).toBe(204);

@@ -8,6 +8,7 @@ import { hostRules } from "./hosts.ts";
 import { KEY_MAYBE, KEY_SENT, openKeys, SETTING, type Value } from "./keys.ts";
 import { type Hit, NO_SIGN_IN, openRoutes, routesOf } from "./routes.ts";
 import { GOES_AROUND, NO_ROW_SECURITY, OPEN_POLICY, openTables } from "./supabase.ts";
+import { type Signs, signsIn } from "./uses.ts";
 
 /**
  * Palouse's own checks, for problems that take more than one file to see: node main.ts <folder> <result.sarif> <read.json>
@@ -28,7 +29,7 @@ export const CHECK_NAMES: RuleNames = new Map([
 ]);
 
 /** What the job that runs this needs besides the findings. */
-export type Report = { unread: string[]; values: Value[] };
+export type Report = { unread: string[]; values: Value[]; signs: Signs | null };
 
 const LEVEL: Record<Hit["severity"], string> = { critical: "error", high: "error", medium: "warning", low: "note" };
 export const toSarif = (hits: Hit[]): Sarif => ({
@@ -76,6 +77,7 @@ if (import.meta.main) {
     const report: Report = {
       unread: [...unread(project), ...supabase.unread, ...firebase.unread, ...hosts.unread],
       values: keys.values,
+      signs: signsIn(project),
     };
     await writeFile(read, JSON.stringify(report), { mode: 0o600 });
   }

@@ -5,6 +5,7 @@ import { and, asc, eq, gt, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { forgetSeen } from "./seen-systems.ts";
 
 const { app, appSource, person, repoInspection, sourceConnection } = schema;
 const DAY = 24 * 60 * 60 * 1000;
@@ -212,7 +213,13 @@ export async function attachSource(tx: Tx, ctx: Context, appId: string, inspecti
   // Their role may have changed since they read it.
   if (found.private) requireRole(ctx, "admin", "reviewer");
   const { id: _, createdBy: __, createdAt, ...source } = found;
-  await tx.delete(appSource).where(and(eq(appSource.organizationId, ctx.organizationId), eq(appSource.appId, appId)));
+  const [old] = await tx
+    .delete(appSource)
+    .where(and(eq(appSource.organizationId, ctx.organizationId), eq(appSource.appId, appId)))
+    .returning();
+  if (old?.repoId !== source.repoId || old.folder !== source.folder) {
+    await forgetSeen(tx, { organizationId: ctx.organizationId, appId });
+  }
   const [row] = await tx
     .insert(appSource)
     .values({ ...source, appId, readAt: createdAt })
