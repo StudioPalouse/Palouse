@@ -9,7 +9,7 @@
     "./styles.css": "./src/styles.css"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-mono": "^6.0.1",
     "@fontsource/ibm-plex-sans": "^6.0.1",
     "@palouse/schemas": "workspace:*",
     "react": "^19.3.1"
