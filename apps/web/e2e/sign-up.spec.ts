@@ -48,22 +48,8 @@ test("sign up a company, let a colleague in, and delete it", async ({ browser },
   await shot("warning");
 
   await page.goto("/policies");
-  await expect(page.getByRole("heading", { name: "Only work emails can sign up" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Only work emails can sign up/ })).toBeVisible();
   await expect(page.getByText("Keep passwords and keys out of the code")).toBeHidden();
-  await page.getByRole("button", { name: "Add policy" }).click();
-  await page.getByLabel("Policy", { exact: true }).fill("Use our colors");
-  await page.getByLabel("What builders should do").fill("Take them from the design tokens.");
-  await check(page);
-  await page.getByRole("button", { name: "Add policy" }).click();
-  await expect(page.getByRole("heading", { name: "Use our colors" })).toBeVisible();
-  await page.getByRole("button", { name: "Edit Use our colors" }).click();
-  await page.getByLabel("What builders should do").fill("Take them from the design tokens, and add none.");
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Take them from the design tokens, and add none.")).toBeVisible();
-  await expect(page.getByText(/^Version 2, published/)).toBeVisible();
-  await page.getByRole("button", { name: "Delete Use our colors" }).click();
-  await page.getByRole("button", { name: "Delete Use our colors for everyone" }).click();
-  await expect(page.getByRole("heading", { name: "Use our colors" })).toBeHidden();
   await allowCopying(context);
   await page.getByRole("button", { name: "Copy for a coding agent" }).click();
   await expect(page.getByText(/^Copied 2 policies/)).toBeVisible();

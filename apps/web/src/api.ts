@@ -74,6 +74,7 @@ import type {
   PersonRef,
   PolicyVersionRef,
   PolicyView,
+  ProposeStandardInput,
   PublishRulesInput,
   PublishStandardInput,
   Repository,
@@ -87,6 +88,10 @@ import type {
   SearchHit,
   SignUpPreview,
   Standard,
+  StandardPage,
+  StandardProposal,
+  StandardProposalDetail,
+  StandardVersion,
   StarterCatalog,
   System,
   SystemApproval,
@@ -252,6 +257,15 @@ export const queries = {
   policyVersion: (version: string) =>
     get<PolicyView>(["policy", "versions", version], `/v1/policy/versions/${encodeURIComponent(version)}`),
   standards: get<Standard[]>(["standards"], "/v1/standards"),
+  standard: (id: string) => get<StandardPage>(["standards", id], `/v1/standards/${encodeURIComponent(id)}`),
+  standardVersion: (id: string, version: string) =>
+    get<StandardVersion>(
+      ["standards", id, "versions", version],
+      `/v1/standards/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}`,
+    ),
+  proposals: get<StandardProposal[]>(["standard-proposals"], "/v1/standard-proposals"),
+  proposal: (id: string) =>
+    get<StandardProposalDetail>(["standard-proposals", id], `/v1/standard-proposals/${encodeURIComponent(id)}`),
   systems: get<System[]>(["systems"], "/v1/systems"),
   system: (id: string) => get<SystemPage>(["systems", id], `/v1/systems/${encodeURIComponent(id)}`),
   systemUpdates: (id: string) =>
@@ -345,6 +359,10 @@ export const api = {
   createStandard: (input: CreateStandardInput) => call<Standard>("POST", "/v1/standards", input),
   publishStandard: (id: string, input: PublishStandardInput) =>
     call<Standard>("POST", `/v1/standards/${id}/versions`, input),
+  proposeStandard: (input: ProposeStandardInput) => call<{ id: string }>("POST", "/v1/standard-proposals", input),
+  declineProposal: (id: string, note: string) =>
+    call<StandardProposalDetail>("POST", `/v1/standard-proposals/${id}/decline`, { note }),
+  withdrawProposal: (id: string) => call<StandardProposalDetail>("POST", `/v1/standard-proposals/${id}/withdraw`),
   deleteStandard: (id: string) => call("DELETE", `/v1/standards/${id}`),
   createApp: (input: CreateAppInput) => call<App>("POST", "/v1/apps", input),
   updateApp: (id: string, input: UpdateAppInput) => call<App>("PATCH", `/v1/apps/${id}`, input),

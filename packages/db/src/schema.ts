@@ -1812,6 +1812,9 @@ export const notification = pgTable(
         "system_approval_approved",
         "system_approval_declined",
         "system_approval_withdrawn",
+        "standard_proposed",
+        "standard_published",
+        "standard_declined",
       ],
     }).notNull(),
     appId: uuid("app_id"),
@@ -1823,7 +1826,8 @@ export const notification = pgTable(
     approvalId: uuid("approval_id"),
     findingId: uuid("finding_id"),
     systemApprovalId: uuid("system_approval_id"),
-    /** Who joined or asked to, the new role, the GitHub account, or the system that needs approval. */
+    standardProposalId: uuid("standard_proposal_id"),
+    /** Who joined or asked to, the new role, the GitHub account, the system that needs approval, or the policy. */
     detail: text("detail"),
     readAt: at("read_at"),
     createdAt: createdAt(),
@@ -1841,6 +1845,10 @@ export const notification = pgTable(
     foreignKey({
       columns: [t.organizationId, t.systemApprovalId],
       foreignColumns: [systemApproval.organizationId, systemApproval.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.standardProposalId],
+      foreignColumns: [standardProposal.organizationId, standardProposal.id],
     }).onDelete("cascade"),
     foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
       "cascade",

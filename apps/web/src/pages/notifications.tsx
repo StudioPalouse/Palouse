@@ -29,7 +29,20 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
   const system: LinkProps = n.systemApprovalId
     ? { to: "/approvals/systems/$id", params: { id: n.systemApprovalId } }
     : { to: "/approvals" };
+  const suggestion: LinkProps = n.standardProposalId
+    ? { to: "/policies/suggestions/$id", params: { id: n.standardProposalId } }
+    : { to: "/policies" };
   switch (n.type) {
+    case "standard_proposed":
+      return {
+        title: n.detail ? `A suggestion for the policy "${n.detail}"` : "Someone suggested a new policy",
+        about: "Read it, then publish or decline it.",
+        to: suggestion,
+      };
+    case "standard_published":
+      return { title: `Your suggestion for "${n.detail}" was published`, about: "It counts now.", to: suggestion };
+    case "standard_declined":
+      return { title: `Your suggestion for "${n.detail}" was declined`, about: "Read why.", to: suggestion };
     case "system_approval_needed":
       return { title: `${app} needs approval for ${needed}`, about: "Say why the app uses it.", to: system };
     case "system_approval_requested":

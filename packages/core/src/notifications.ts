@@ -6,7 +6,7 @@ import { type Context, inTenant } from "./context.ts";
 import { seenArtifacts, seenUseCases } from "./submission-access.ts";
 import { visibleTo } from "./visible.ts";
 
-const { aiRequest, app, appRequest, artifact, member, notification, person, scan, useCase } = schema;
+const { aiRequest, app, appRequest, artifact, member, notification, person, scan, standardProposal, useCase } = schema;
 type News = Pick<
   typeof notification.$inferInsert,
   | "type"
@@ -19,6 +19,7 @@ type News = Pick<
   | "approvalId"
   | "findingId"
   | "systemApprovalId"
+  | "standardProposalId"
   | "detail"
 >;
 const LIST = 50;
@@ -62,6 +63,24 @@ function mine(tx: Tx, ctx: Context) {
     visible ? or(isNull(notification.approvalId), visible) : undefined,
     visible ? or(isNull(notification.findingId), visible) : undefined,
     visible ? or(isNull(notification.systemApprovalId), visible) : undefined,
+    // Only admins see what others suggested.
+    ctx.role === "admin"
+      ? undefined
+      : or(
+          isNull(notification.standardProposalId),
+          inArray(
+            notification.standardProposalId,
+            tx
+              .select({ id: standardProposal.id })
+              .from(standardProposal)
+              .where(
+                and(
+                  eq(standardProposal.organizationId, ctx.organizationId),
+                  eq(standardProposal.proposedBy, ctx.user.id),
+                ),
+              ),
+          ),
+        ),
     ctx.role === "member" ? or(isNull(notification.requestId), eq(appRequest.requestedBy, ctx.user.id)) : undefined,
     or(
       isNull(notification.useCaseId),
@@ -153,6 +172,7 @@ export function listNotifications(ctx: Context): Promise<Notifications> {
           approvalId: n.approvalId,
           findingId: n.findingId,
           systemApprovalId: n.systemApprovalId,
+          standardProposalId: n.standardProposalId,
           scanId: n.scanId,
           scanKind,
           counts,

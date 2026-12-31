@@ -1,0 +1,2 @@
+ALTER TABLE "notification" ADD COLUMN "standard_proposal_id" uuid;--> statement-breakpoint
+ALTER TABLE "notification" ADD CONSTRAINT "notification_organization_id_standard_proposal_id_standard_proposal_organization_id_id_fk" FOREIGN KEY ("organization_id","standard_proposal_id") REFERENCES "public"."standard_proposal"("organization_id","id") ON DELETE cascade ON UPDATE no action;

@@ -46,6 +46,8 @@ import { LinkRepo, NewApp } from "./pages/repo.tsx";
 import { EditRequest, NewRequest, RequestDetail } from "./pages/requests.tsx";
 import { Search } from "./pages/search.tsx";
 import { SignUp } from "./pages/sign-up.tsx";
+import { StandardDetail, StandardOldVersion, Suggestion } from "./pages/standard.tsx";
+import { EditStandard, EditSuggestion, NewStandard } from "./pages/standard-form.tsx";
 import { Standards } from "./pages/standards.tsx";
 import { EditSystem, NewService, NewSystem, StarterSystems, SystemDetail } from "./pages/system.tsx";
 import { SystemApprovalPage } from "./pages/system-approvals.tsx";
@@ -209,7 +211,13 @@ const router = createRouter({
       page("/packages", Packages),
       page("/findings/$id", FindingDetail, ({ id }) => [queries.finding(id)]),
       page("/scans/$id", ScanDetail, ({ id }) => [queries.scan(id)]),
-      page("/policies", Standards, () => [queries.standards]),
+      page("/policies", Standards, () => [queries.standards, queries.proposals]),
+      page("/policies/new", NewStandard),
+      page("/policies/$id", StandardDetail, ({ id }) => [queries.standard(id), queries.proposals]),
+      page("/policies/$id/edit", EditStandard, ({ id }) => [queries.standard(id)]),
+      page("/policies/$id/versions/$version", StandardOldVersion, ({ id }) => [queries.standard(id)]),
+      page("/policies/suggestions/$id", Suggestion, ({ id }) => [queries.proposal(id)]),
+      page("/policies/suggestions/$id/edit", EditSuggestion, ({ id }) => [queries.proposal(id)]),
       page("/release-rules", ReleaseRules, () => [queries.policy, queries.policyVersions]),
       page("/release-rules/versions/$id", RulesVersion, ({ id }) => [queries.policy, queries.policyVersion(id)]),
       page("/systems", Systems, () => [queries.systems]),
