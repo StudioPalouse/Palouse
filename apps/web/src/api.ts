@@ -151,6 +151,7 @@ export const onCodeNeeded = (ask: typeof askForCode) => {
 };
 
 /** `json` can also be a file, which goes as it is. */
+const UNREACHABLE = "Can't reach Palouse. Check your connection and try again.";
 export async function call<T>(method: string, path: string, json?: unknown): Promise<T> {
   const org = currentOrg.get();
   const file = json instanceof File;
@@ -162,9 +163,13 @@ export async function call<T>(method: string, path: string, json?: unknown): Pro
     },
     ...(json === undefined ? {} : { body: file ? json : JSON.stringify(json) }),
   }).catch(() => {
-    throw new ApiError(0, "Can't reach Palouse. Check your connection and try again.");
+    throw new ApiError(0, UNREACHABLE);
   });
-  const data = await res.json().catch(() => null);
+  const data = await res.json().catch(() => {
+    // The connection dropped halfway through a good answer. That isn't the same as an empty one.
+    if (res.ok && res.status !== 204) throw new ApiError(0, UNREACHABLE);
+    return null;
+  });
   if (!res.ok) {
     if (data?.code === "confirm" && askForCode) {
       if (await askForCode()) return call(method, path, json);
@@ -186,7 +191,7 @@ export async function call<T>(method: string, path: string, json?: unknown): Pro
 export async function download(path: string) {
   const org = currentOrg.get();
   const res = await fetch(`/api${path}`, { headers: org ? { "palouse-organization": org } : {} }).catch(() => {
-    throw new ApiError(0, "Can't reach Palouse. Check your connection and try again.");
+    throw new ApiError(0, UNREACHABLE);
   });
   if (!res.ok) {
     const data = await res.json().catch(() => null);
