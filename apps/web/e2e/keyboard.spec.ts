@@ -6,8 +6,11 @@ import { newcomer } from "./newcomer.ts";
 async function tabTo(page: Page, target: Locator) {
   await expect(target).toBeVisible();
   const passed: string[] = [];
+  // On a Mac, Safari's Tab key only goes to fields. With Option it goes to links and buttons too.
+  const safari = page.context().browser()?.browserType().name() === "webkit";
+  const key = safari && process.platform === "darwin" ? "Alt+Tab" : "Tab";
   for (let i = 0; i < 80; i++) {
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(key);
     const at = await page.evaluate(() => {
       const element = document.activeElement;
       // After the last one, the focus leaves the page for a moment.

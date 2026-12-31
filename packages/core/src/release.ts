@@ -1,24 +1,15 @@
 import { schema, type Tx } from "@palouse/db";
 import {
   DEFAULT_POLICY,
-  DEFAULT_POLICY_YAML,
   evaluate,
   type Policy,
   type PolicyFacts,
   type PolicyFinding,
   snapshotOf,
 } from "@palouse/policy";
-import {
-  type ApprovalRef,
-  type OutsideScanner,
-  outsideTool,
-  type PolicyView,
-  type Release,
-  type RiskTier,
-} from "@palouse/schemas";
+import { type ApprovalRef, type OutsideScanner, outsideTool, type Release, type RiskTier } from "@palouse/schemas";
 import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { detailsByApp } from "./app-details.ts";
-import { type Context, inTenant } from "./context.ts";
 import { addJob } from "./jobs.ts";
 import { standing } from "./standing.ts";
 import { needsByApp } from "./system-needs.ts";
@@ -59,7 +50,7 @@ export const begun = sql`not (${scan.kind} = 'code' and ${scan.trigger} = 'sched
 export const rulesOf = async (tx: Tx, organizationId: string): Promise<Policy> =>
   (await currentRules(tx, organizationId))?.rules ?? DEFAULT_POLICY;
 /** The rules that count now. Nothing published means the ones that Palouse comes with. */
-async function currentRules(tx: Tx, organizationId: string) {
+export async function currentRules(tx: Tx, organizationId: string) {
   const [row] = await tx
     .select({ published: policyVersion })
     .from(policy)
@@ -70,17 +61,6 @@ async function currentRules(tx: Tx, organizationId: string) {
     .where(eq(policy.organizationId, organizationId));
   return row?.published ?? null;
 }
-
-export const getPolicy = (ctx: Context): Promise<PolicyView> =>
-  inTenant(ctx, async (tx) => {
-    const row = await currentRules(tx, ctx.organizationId);
-    return {
-      version: row?.version ?? null,
-      name: (row?.rules ?? DEFAULT_POLICY).name,
-      yaml: row?.yaml ?? DEFAULT_POLICY_YAML,
-      publishedAt: row?.publishedAt.toISOString() ?? null,
-    };
-  });
 
 type Code = Pick<typeof scan.$inferSelect, "appId" | "repoId" | "folder" | "commit" | "uploadHash">;
 /**

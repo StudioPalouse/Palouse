@@ -144,6 +144,10 @@ export function SecurityPolicy() {
           Palouse records the decision, and can't stop an app from connecting to a system.
         </li>
         <li>
+          Everyone in the organization can read its release rules, every earlier version, who published it and why. Only
+          an admin can change them, with a sign-in from the last 15 minutes.
+        </li>
+        <li>
           If an admin turns on the Systems module, everyone in the organization can see its systems, people and teams:
           descriptions, support contacts, status updates, logos, job titles and email addresses. That includes each
           vendor's contact person and notes, if the Vendors module is on. Admins can change them, and so can the people

@@ -108,7 +108,14 @@ export { deleteOrganization, finishOnboarding, updateOrganization } from "./orga
 export { clearResults, mayReport, receiveResults } from "./outside-results.ts";
 export { getOverview } from "./overview.ts";
 export { exportPackages, getAppPackages, searchPackages } from "./packages.ts";
-export { getPolicy, REPORT_CHECK } from "./release.ts";
+export { REPORT_CHECK } from "./release.ts";
+export {
+  getPolicy,
+  getPolicyVersion,
+  listPolicyVersions,
+  previewPolicy,
+  publishPolicy,
+} from "./release-rules.ts";
 export {
   answerRequest,
   createRequest,

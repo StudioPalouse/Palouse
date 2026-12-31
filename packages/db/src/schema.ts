@@ -1634,7 +1634,7 @@ export const policyEvaluation = pgTable(
     scanId: uuid("scan_id"),
     /** What made us look. */
     reason: text("reason", {
-      enum: ["scan", "tier", "finding", "pull_request", "approval", "details", "system"],
+      enum: ["scan", "tier", "finding", "pull_request", "approval", "details", "system", "rules"],
     }).notNull(),
     /** Null for the rules that Palouse comes with. */
     policyVersion: integer("policy_version"),

@@ -1,6 +1,7 @@
 import type { Standard, StandardInput } from "@palouse/schemas";
 import { Alert, Icon, TextArea, TextField } from "@palouse/ui";
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
 import { formatDay, plural } from "../format.ts";
@@ -61,6 +62,14 @@ export function Standards() {
           </button>
         )}
       </PageHeader>
+      <div className="px-1">
+        <p className="max-w-[70ch]">
+          These say how to build. The release rules decide whether an app can be released, and don't check these yet.
+        </p>
+        <Link to="/release-rules" className="inline-flex min-h-6 items-center">
+          See the release rules
+        </Link>
+      </div>
       {copy.isSuccess && (
         <p role="status" className="px-1">
           Copied {plural(standards.length, "policy", "policies")}. Paste them into your project's CLAUDE.md, AGENTS.md

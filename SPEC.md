@@ -491,7 +491,11 @@ settings:
 - An app with no linked repo and no uploaded code is approved for its address, its systems and how sensitive their data is. A change to any of those ends the approval, and so does adding code, even if its scan fails. Findings at the address still block it.
 - Whoever can edit an app can ask. A pull request is approved apart from its branch, because merging makes a new commit.
 - Nobody approves their own request. Lowering an app's risk tier needs a reviewer.
-- Publishing shows which apps would change outcome first.
+- Everyone in the organization can read the rules, as sentences and as YAML, on the Release rules page. Only an admin can change them, with a recent sign-in and a reason, and never with a token.
+- Publishing shows which apps would change outcome first, and which ones it can't judge because they have no good scan. The preview runs the same code on the same facts in a read-only transaction, and tells nobody.
+- An edit names the version it started from. If someone published since, it's refused and the draft stays in that person's browser.
+- Every version is kept. Going back publishes the old text as a new version.
+- Publishing works out every active app again and updates its check on GitHub. A pull request keeps the rules it was judged by until new code comes in.
 
 **Pull requests** are judged by the problems they add, compared with the last scan of the branch they go into. What the app already had doesn't count, or a pull request that fixes one of ten problems could never pass.
 
@@ -638,6 +642,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Fix prompt | `GET /apps/:id/fix-prompt`: open findings, or one of them, as text for a coding agent. Holds no secret values and no code |
 | Findings | `GET /findings`, `GET /findings/:id`, `GET /waivers`. `POST /findings/:id/waivers` asks, and `POST /waivers/:id/decisions` and `POST /waivers/:id/end` answer it and end it. All four about waivers are closed to tokens |
 | Policies | `GET, POST /policies`, `POST /policies/:id/preview`, `POST /policies/:id/publish` |
+| Release rules | `GET /policy`, `GET /policy/versions`, `GET /policy/versions/:version` (0 is the default). `POST /policy/preview` and `POST /policy/versions` (publishes) are for admins and closed to tokens |
 | Approvals | `GET /approvals`, `GET /approvals/:id`, `POST /apps/:id/approvals` (asks), `POST /approvals/:id/decisions`, `POST /approvals/:id/withdraw`. Closed to tokens |
 | System approvals | `GET /system-approvals`, `GET /system-approvals/:id`, `POST /apps/:id/systems/:systemId/approval` (asks), `POST /system-approvals/:id/decisions`, `POST /system-approvals/:id/withdraw`. `GET, PUT /systems/:id/approval` says how many apps it affects, and turns it on or off (admins). Closed to tokens |
 | Design systems | `GET, POST /design-systems`, `GET /design-systems/:id/export/:format` |

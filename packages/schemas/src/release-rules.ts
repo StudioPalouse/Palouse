@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PersonRef, RiskTier } from "./index.ts";
 import { OUTSIDE_NAME, outsideLabel } from "./outside.ts";
 
 /** Every check that release rules can name. Others arrive with the data they need. An unknown one is an error. */
@@ -11,7 +12,7 @@ export const POLICY_CHECKS = [
   "stale-scan",
   "sensitive-systems",
 ] as const;
-type KnownCheck = (typeof POLICY_CHECKS)[number];
+export type KnownCheck = (typeof POLICY_CHECKS)[number];
 /** `scanner:codeql` asks for a complete and recent result from a scanner that the customer runs. */
 export type PolicyCheck = KnownCheck | `scanner:${string}`;
 export const isScannerCheck = (check: string): check is `scanner:${string}` =>
@@ -59,13 +60,57 @@ export type Release = {
   /** Null for the rules that Palouse comes with, which count until an admin publishes others. */
   rulesVersion: number | null;
 };
-/** The rules an organization has now. */
+/** The rules as sentences, the strictest tier first. */
+export type RulesInWords = {
+  tiers: { tier: RiskTier; blocks: string[]; warns: string[]; approval: string }[];
+  /** What holds for every app. */
+  always: string[];
+};
+/** The rules an organization has now, or had in some version. */
 export type PolicyView = {
+  /** Null for the rules that Palouse comes with. */
   version: number | null;
   name: string;
   yaml: string;
+  /** Why it was changed. */
+  note: string;
+  publishedBy: string | null;
   publishedAt: string | null;
+  words: RulesInWords;
 };
+export type PolicyVersionRef = { version: number; note: string; publishedBy: string | null; publishedAt: string };
+
+const yaml = z
+  .string("Send the rules as text")
+  .min(1, "Write the rules first")
+  .max(20_000, "Use 20,000 characters or fewer");
+export const previewRulesInput = z.strictObject({ yaml });
+export const publishRulesInput = z.strictObject({
+  yaml,
+  note: z.string().trim().min(1, "Say why you're changing the rules").max(500, "Use 500 characters or fewer"),
+  /** The version that was live when the edit began, so nobody overwrites what they haven't seen. */
+  basedOn: z.int().positive().nullable(),
+});
+export type PublishRulesInput = z.output<typeof publishRulesInput>;
+
+export type RulesPreview =
+  | { valid: false; problems: { line: number | null; message: string }[] }
+  | {
+      valid: true;
+      words: RulesInWords;
+      /** Only the apps whose result would be another one. */
+      changes: {
+        app: PersonRef;
+        riskTier: RiskTier;
+        from: ReleaseOutcome;
+        to: ReleaseOutcome;
+        /** What would block it. */
+        because: string[];
+      }[];
+      /** Apps without a good scan, before and after. */
+      unjudged: PersonRef[];
+      same: number;
+    };
 
 /** A reviewer's answer to a finding that the AI review ruled out. */
 export const ruledOutDecisionInput = z.strictObject({ decision: z.enum(["agreed", "rejected"]) });

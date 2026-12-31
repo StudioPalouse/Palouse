@@ -25,6 +25,7 @@ type Item = {
     | "/approvals"
     | "/findings"
     | "/policies"
+    | "/release-rules"
     | "/systems"
     | "/services"
     | "/vendors"
@@ -118,7 +119,15 @@ const areas = (role: Role): { label: string; items: Item[] }[] => {
         ...when(role !== "member", ACTIVITY),
       ],
     },
-    { label: "Build", items: [apps(), FINDINGS, { to: "/policies", icon: "policies", label: "Policies" } as const] },
+    {
+      label: "Build",
+      items: [
+        apps(),
+        FINDINGS,
+        { to: "/policies", icon: "policies", label: "Policies" } as const,
+        { to: "/release-rules", icon: "rules", label: "Release rules" } as const,
+      ],
+    },
     {
       label: "Manage",
       items: [
@@ -216,7 +225,7 @@ export function Shell() {
     const shown = bar.some((i) => under(i.to) || (i.to !== "/" && path.startsWith(i.to)));
     const elsewhere = modulesOn()
       ? inMore || under("/organization") || under("/people")
-      : /^\/(policies|approvals|organization)/.test(path) || under("/organization");
+      : /^\/(policies|release-rules|approvals|organization)/.test(path) || under("/organization");
     return under(to) || (to === last && !shown && elsewhere) ? here : {};
   };
   return (
