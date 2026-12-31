@@ -1535,6 +1535,34 @@ describe("a worker that disappears", () => {
     expect(await status()).toBe("done");
   });
 
+  it("doesn't start the scanner when it's told to stop just before", async () => {
+    const id = await addApp(admin);
+    let started = false;
+    let stopped: Promise<unknown> | undefined;
+    const leaving = createWorker({
+      db,
+      github: githubClient,
+      uploads,
+      scanner: async () => {
+        started = true;
+        return answer();
+      },
+      // Runs right after the commit is saved.
+      onReport: () => {
+        stopped ??= leaving.stop();
+      },
+    });
+    scans.onScan = leaving.wake;
+    const scanId = (await admin("POST", `/apps/${id}/scans`)).body.id;
+    scans.onScan = worker.wake;
+    await expect.poll(() => stopped !== undefined).toBe(true);
+    await stopped;
+    expect(started).toBe(false);
+    expect((await admin("GET", `/scans/${scanId}`)).body.status).toBe("queued");
+    worker.wake();
+    await worker.idle();
+  });
+
   it("isn't replaced forever", async () => {
     const id = await addApp(admin);
     const { id: scanId } = await queue(id);

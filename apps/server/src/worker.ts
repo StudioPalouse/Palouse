@@ -92,12 +92,13 @@ export function createWorker(deps: {
     };
     try {
       const { download, code } = await codeOf(job, signal);
-      // The server may have been told to stop while GitHub was answering.
-      signal.throwIfAborted();
-      if (code.commit) {
+      if (code.commit && !signal.aborted) {
         await saveCommit(db, job, code.commit);
         onReport();
       }
+      // The server may have been told to stop while GitHub or the database was answering. A scanner that starts after
+      // that would never hear about it.
+      signal.throwIfAborted();
       const archive = async () => {
         body = await download();
         return body;
