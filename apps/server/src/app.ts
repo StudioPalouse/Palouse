@@ -28,6 +28,7 @@ import {
   createPersonInput,
   createRequestInput,
   createStageInput,
+  createStandardInput,
   createSystemInput,
   createSystemsInput,
   createTeamInput,
@@ -38,6 +39,7 @@ import {
   decideAiRequestInput,
   decideApprovalInput,
   decideRequestInput,
+  declineProposalInput,
   deleteOrganizationInput,
   dismissSeenSystemInput,
   exportQuery,
@@ -56,14 +58,15 @@ import {
   onboardingInput,
   packagesQuery,
   previewRulesInput,
+  proposeStandardInput,
   publishRulesInput,
+  publishStandardInput,
   readNotificationsInput,
   reviewInput,
   ruledOutDecisionInput,
   searchQuery,
   sendResultsQuery,
   stageOrderInput,
-  standardInput,
   systemLogoInput,
   systemNeedsApprovalInput,
   systemOwnerInput,
@@ -118,6 +121,7 @@ import {
   idParam,
   SignInStep,
   serveWeb,
+  versionParam,
 } from "./http.ts";
 import { atMost, networkOf, oneAtATime, worthRecording } from "./limits.ts";
 import { logError } from "./log.ts";
@@ -715,9 +719,7 @@ export function createServer(deps: {
   api.get("/policy", async (c) => c.json(await core.getPolicy(c.get("ctx"))));
   api.get("/policy/versions", async (c) => c.json(await core.listPolicyVersions(c.get("ctx"))));
   api.get("/policy/versions/:version", async (c) => {
-    const version = c.req.param("version");
-    if (!/^\d{1,9}$/.test(version)) throw fail(404, "Version not found");
-    return c.json(await core.getPolicyVersion(c.get("ctx"), Number(version)));
+    return c.json(await core.getPolicyVersion(c.get("ctx"), versionParam(c)));
   });
   api.post("/policy/preview", async (c) => {
     const { yaml } = await body(c, previewRulesInput);
@@ -1100,15 +1102,30 @@ export function createServer(deps: {
 
   api.get("/standards", async (c) => c.json(await core.listStandards(c.get("ctx"))));
   api.post("/standards", async (c) =>
-    c.json(await core.createStandard(c.get("ctx"), await body(c, standardInput)), 201),
+    c.json(await core.createStandard(c.get("ctx"), await body(c, createStandardInput)), 201),
   );
-  api.patch("/standards/:id", async (c) =>
-    c.json(await core.updateStandard(c.get("ctx"), idParam(c), await body(c, standardInput))),
+  api.get("/standards/:id", async (c) => c.json(await core.getStandard(c.get("ctx"), idParam(c))));
+  api.get("/standards/:id/versions/:version", async (c) =>
+    c.json(await core.getStandardVersion(c.get("ctx"), idParam(c), versionParam(c))),
+  );
+  api.post("/standards/:id/versions", async (c) =>
+    c.json(await core.publishStandard(c.get("ctx"), idParam(c), await body(c, publishStandardInput)), 201),
   );
   api.delete("/standards/:id", async (c) => {
     await core.deleteStandard(c.get("ctx"), idParam(c));
     return c.body(null, 204);
   });
+  api.get("/standard-proposals", async (c) => c.json(await core.listProposals(c.get("ctx"))));
+  api.post("/standard-proposals", async (c) =>
+    c.json(await core.proposeStandard(c.get("ctx"), await body(c, proposeStandardInput)), 201),
+  );
+  api.get("/standard-proposals/:id", async (c) => c.json(await core.getProposal(c.get("ctx"), idParam(c))));
+  api.post("/standard-proposals/:id/decline", async (c) =>
+    c.json(await core.declineProposal(c.get("ctx"), idParam(c), await body(c, declineProposalInput))),
+  );
+  api.post("/standard-proposals/:id/withdraw", async (c) =>
+    c.json(await core.withdrawProposal(c.get("ctx"), idParam(c))),
+  );
 
   api.get("/people", async (c) => c.json(await core.listPeople(c.get("ctx"))));
   api.post("/people", async (c) =>

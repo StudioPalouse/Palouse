@@ -148,6 +148,12 @@ export function SecurityPolicy() {
           an admin can change them, with a sign-in from the last 15 minutes.
         </li>
         <li>
+          Everyone in the organization can read its policies for builders, every version of them, who published it and
+          the note that goes with it. Only an admin can publish or delete one. Anyone can suggest a change. Admins and
+          the person who sent it can read a suggestion, and it has no effect until an admin publishes it. When a policy
+          is deleted, we keep its versions.
+        </li>
+        <li>
           If an admin turns on the Systems module, everyone in the organization can see its systems, people and teams:
           descriptions, support contacts, status updates, logos, job titles and email addresses. That includes each
           vendor's contact person and notes, if the Vendors module is on. Admins can change them, and so can the people

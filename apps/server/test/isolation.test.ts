@@ -174,6 +174,9 @@ beforeAll(async () => {
   const wish = { ...tool, title: "Secret B tool", systemId: ids.system, teamId: ids.team };
   ids.aiRequest = (await b.call("POST", "/ai/requests", wish)).body.id;
   ids.standard = (await b.call("POST", "/standards", { title: "Secret B policy", guidance: "Ask first." })).body.id;
+  const change = { title: "Secret B policy", guidance: "Secret B change" };
+  const suggestion = { standardId: ids.standard, basedOn: 1, content: change, reason: "Secret B reason" };
+  ids.proposal = (await b.call("POST", "/standard-proposals", suggestion)).body.id;
   ids.request = (await b.call("POST", "/requests", idea("Secret B request"))).body.id;
   ids.token = (await b.call("POST", "/tokens", { name: "Secret B token" })).body.id;
   ids.invitation = (await b.call("POST", "/invitations", { email: uniqueEmail(), role: "member" })).body.invitation.id;
@@ -561,8 +564,51 @@ const cases: Record<string, () => Promise<void>> = {
     await seesNothing("/standards");
   },
   "POST /standards": () => staysHome("/standards", { title: "Ours", guidance: "Do this." }),
-  "PATCH /standards/:id": async () => {
-    const res = await a.call("PATCH", `/standards/${ids.standard}`, { title: "Taken", guidance: "x" });
+  "GET /standards/:id": async () => {
+    expect((await b.call("GET", `/standards/${ids.standard}`)).status).toBe(200);
+    expect((await a.call("GET", `/standards/${ids.standard}`)).status).toBe(404);
+    // Nor can one of A's be about B's team, system or person.
+    const about = { title: "X", guidance: "x" };
+    for (const more of [
+      { owner: { kind: "person", id: ids.person } },
+      { owner: { kind: "team", id: ids.team } },
+      { appliesTo: { teamIds: [ids.team] } },
+      { appliesTo: { systemIds: [ids.system] } },
+    ]) {
+      expect((await a.call("POST", "/standards", { ...about, ...more })).status).toBe(400);
+    }
+  },
+  "GET /standards/:id/versions/:version": async () => {
+    expect((await b.call("GET", `/standards/${ids.standard}/versions/1`)).status).toBe(200);
+    expect((await a.call("GET", `/standards/${ids.standard}/versions/1`)).status).toBe(404);
+  },
+  "GET /standard-proposals": async () => {
+    expect((await b.call("GET", "/standard-proposals")).body).toHaveLength(1);
+    await seesNothing("/standard-proposals");
+  },
+  "POST /standard-proposals": async () => {
+    const content = { title: "Taken", guidance: "x" };
+    const input = { standardId: ids.standard, basedOn: 1, content, reason: "x" };
+    expect((await a.call("POST", "/standard-proposals", input)).status).toBe(404);
+  },
+  "GET /standard-proposals/:id": async () => {
+    expect((await b.call("GET", `/standard-proposals/${ids.proposal}`)).status).toBe(200);
+    expect((await a.call("GET", `/standard-proposals/${ids.proposal}`)).status).toBe(404);
+    // Nor can A publish B's suggestion as one of its own.
+    const taken = { title: "X", guidance: "x", proposalId: ids.proposal };
+    expect((await a.call("POST", "/standards", taken)).status).toBe(404);
+  },
+  "POST /standard-proposals/:id/decline": async () => {
+    expect((await a.call("POST", `/standard-proposals/${ids.proposal}/decline`, { note: "x" })).status).toBe(404);
+    expect((await b.call("GET", `/standard-proposals/${ids.proposal}`)).body.state).toBe("waiting");
+  },
+  "POST /standard-proposals/:id/withdraw": async () => {
+    expect((await a.call("POST", `/standard-proposals/${ids.proposal}/withdraw`)).status).toBe(404);
+    expect((await b.call("GET", `/standard-proposals/${ids.proposal}`)).body.state).toBe("waiting");
+  },
+  "POST /standards/:id/versions": async () => {
+    const taken = { title: "Taken", guidance: "x", basedOn: 1 };
+    const res = await a.call("POST", `/standards/${ids.standard}/versions`, taken);
     expect(res.status).toBe(404);
     expect((await b.call("GET", "/standards")).body[0].title).toBe("Secret B policy");
   },

@@ -281,7 +281,8 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `approval_decision` | request, reviewer, decision, note, and whether they had asked for it themselves. Insert-only, one per reviewer |
 | `design_system`, `design_system_version` | name, tokens JSON, npm package and version, component list |
 | `conformance_result` | app, scan, design system version, counts, violations |
-| `standard`, `standard_version` | topic, title, guidance, approved and avoided choices, applies-to, checks, owner. Published versions are immutable |
+| `standard`, `standard_version` | topic, title, guidance, approved and avoided choices, required, applies-to, owner. Published versions are immutable |
+| `standard_proposal` | suggested content, the version it was based on, reason, who sent it, the agent if there was one, the answer |
 | `job` | type, organization (none for Palouse's own work), ids of what it's about, run-at, tries, lease, last error. Scans keep their own queue |
 | `comment` | app, finding or approval, author, body, mentions, resolved_at |
 | `notification`, `push_subscription` | person, event, channel, read_at, and the id of what it's about. A notification keeps ids and a type, and its words are put together when shown |
@@ -557,7 +558,7 @@ Published versions are immutable. Teams can follow the latest version or pin one
 
 ## 10. Building standards
 
-The app shows standards as **Policies**, because that is what companies call them. Today they are plain text that admins edit, members read and anyone can copy for a coding agent. New organizations start by choosing from a few examples. Versions, checks and the rest of this section come in milestone 4.
+The app shows standards as **Policies**, because that is what companies call them. Each one has versions. The page shows a title and a text, which admins edit, everyone reads and anyone can copy for a coding agent. The other fields and suggestions are in the API, and get their screens with [#52](https://github.com/StudioPalouse/Palouse/issues/52). New organizations start by choosing from a few examples. Checks come with [#54](https://github.com/StudioPalouse/Palouse/issues/54).
 
 Standards tell builders and their agents how things are done here: which sign-in service to use, how to connect to internal systems, how to manage users. Policies decide what can ship. The two work together but are edited separately.
 
@@ -580,9 +581,10 @@ checks:
 ```
 
 - Starter topics: authentication, user management, internal integrations, data storage, secrets, hosting, logging, and email. Companies can add their own.
-- `applies_to` narrows a standard by risk tier, team, builder tool or data classification.
+- `applies_to` narrows a standard by risk tier, team, builder tool, data classification or system. Each of these that's filled in has to fit, and one of the things it names is enough. When something isn't known, such as the builder tool of an app, the answer is "unsure" and never a silent no. One function, `standardsThatApply`, decides this for files, checks and agents.
+- **Versions** never change once published. Every change makes a new one, and so does going back. An edit names the version it started from, and is refused if someone published since. A deleted standard keeps its versions.
 - **Checks are optional.** A small fixed set (require or forbid a package, import or host) turns a standard into findings with the category `standards`. Policy then decides whether those findings warn or block. Standards without a check are guidance only, and the UI says so.
-- Members can propose a change, and so can a coding agent over MCP when an admin allows it. A proposal has no effect until an admin publishes it, with a diff, and it goes in the audit log. A waiting proposal is untrusted text, and is never sent to other agents.
+- Members can propose a change, and so can a coding agent over MCP when an admin allows it. A proposal has no effect until an admin publishes it, with a diff, and it goes in the audit log. A proposal that was written from an older version is put on top of the live one, so it can't undo what others changed, and parts that both changed are pointed out. A person can have 10 waiting, and an organization 100. A waiting proposal is untrusted text, and is never sent to other agents.
 - Guidance can name internal systems, but the editor refuses to save anything that looks like a secret.
 
 ### Build context
@@ -646,7 +648,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Approvals | `GET /approvals`, `GET /approvals/:id`, `POST /apps/:id/approvals` (asks), `POST /approvals/:id/decisions`, `POST /approvals/:id/withdraw`. Closed to tokens |
 | System approvals | `GET /system-approvals`, `GET /system-approvals/:id`, `POST /apps/:id/systems/:systemId/approval` (asks), `POST /system-approvals/:id/decisions`, `POST /system-approvals/:id/withdraw`. `GET, PUT /systems/:id/approval` says how many apps it affects, and turns it on or off (admins). Closed to tokens |
 | Design systems | `GET, POST /design-systems`, `GET /design-systems/:id/export/:format` |
-| Standards | `GET, POST /standards`, `POST /standards/:id/publish`, `GET /build-context` |
+| Standards | `GET, POST /standards`, `GET, DELETE /standards/:id`, `POST /standards/:id/versions` (publishes), `GET /standards/:id/versions/:version`. `GET, POST /standard-proposals`, `GET /standard-proposals/:id`, `POST /standard-proposals/:id/decline`, `POST /standard-proposals/:id/withdraw`. Tokens can only list the published ones. `GET /build-context` |
 | Comments | `GET, POST /comments`, `PATCH /comments/:id` |
 | Tickets | `GET, POST /tickets`, `POST /hooks/tickets/:provider` |
 | Systems | `GET /systems`, `PATCH /systems/:id` (rename, or combine two). The Systems module adds the routes below |

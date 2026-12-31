@@ -159,6 +159,9 @@ const ACTIONS: Record<string, string> = {
   "standard.created": "added the policy",
   "standard.updated": "changed the policy",
   "standard.deleted": "deleted the policy",
+  "standard.proposed": "suggested a change to the policy",
+  "standard.proposal_declined": "declined a suggestion for the policy",
+  "standard.proposal_withdrawn": "took back a suggestion for the policy",
   "agent.connected": "connected the agent",
   "agent.disconnected": "disconnected the agent",
   "token.created": "made the API token",
@@ -177,6 +180,11 @@ const FIELDS: Record<string, string> = {
   repo: "Repo",
   problem: "Problem reading it",
   ticketUrl: "Ticket",
+  use: "What to use",
+  avoid: "What to avoid",
+  ownerTeam: "Owner team",
+  riskTiers: "Risk tiers",
+  builderTools: "Built with",
   requireTwoStep: "Required for everyone",
   domain: "Email domain",
   aiReview: "Send code to Anthropic",
@@ -339,7 +347,7 @@ function aboutEntry({ action, before, after }: AuditEvent) {
 function Entry({ event }: { event: AuditEvent }) {
   const changes =
     event.before && event.after && !WHOLE.has(event.action)
-      ? Object.keys(event.after).filter((field) => !["retired", "changed", "capability"].includes(field))
+      ? Object.keys(event.after).filter((field) => !["retired", "changed", "capability", "proposalId"].includes(field))
       : [];
   // What people typed isn't in the log, only that it changed.
   const typed = Array.isArray(event.after?.changed)

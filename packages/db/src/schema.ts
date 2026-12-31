@@ -22,6 +22,7 @@ import {
   OWNER_KINDS,
   type Package,
   type PackageGap,
+  PROPOSAL_STATES,
   RELEASE_OUTCOMES,
   REVIEW_STATUSES,
   RISK_LEVELS,
@@ -31,6 +32,7 @@ import {
   type ScanCounts,
   type ScanReview,
   STAGE_RULES,
+  type StandardContent,
   SUPPORT_KINDS,
   SYSTEM_KINDS,
   SYSTEM_STATUSES,
@@ -1929,12 +1931,67 @@ export const standard = pgTable(
   {
     id: id(),
     organizationId: org(),
-    title: text("title").notNull(),
-    guidance: text("guidance").notNull(),
+    /** The live one, in standard_version. */
+    version: integer("version").notNull(),
     createdAt: createdAt(),
-    updatedAt: updatedAt(),
+    /** Its versions stay, because findings and suggestions point to them. */
+    deletedAt: at("deleted_at"),
   },
   (t) => [unique().on(t.organizationId, t.id)],
+);
+
+/** What a standard said, and since when. Insert-only. */
+export const standardVersion = pgTable(
+  "standard_version",
+  {
+    organizationId: org(),
+    standardId: uuid("standard_id").notNull(),
+    version: integer("version").notNull(),
+    /** Read it with `standardContent`, which fills in what an older one doesn't have. */
+    content: jsonb("content").$type<StandardContent>().notNull(),
+    note: text("note").notNull().default(""),
+    proposalId: uuid("proposal_id"),
+    /** Empty for the ones from before there were versions. */
+    publishedBy: text("published_by"),
+    publishedAt: at("published_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.standardId, t.version] }),
+    foreignKey({
+      columns: [t.organizationId, t.standardId],
+      foreignColumns: [standard.organizationId, standard.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** A change that someone suggested. It has no effect until an admin publishes it, and is untrusted text until then. */
+export const standardProposal = pgTable(
+  "standard_proposal",
+  {
+    id: id(),
+    organizationId: org(),
+    /** Empty for a new one, until it's published. */
+    standardId: uuid("standard_id"),
+    basedOn: integer("based_on"),
+    content: jsonb("content").$type<StandardContent>().notNull(),
+    reason: text("reason").notNull(),
+    proposedBy: text("proposed_by").notNull(),
+    /** The name of the agent or token that sent it for them. */
+    agent: text("agent"),
+    state: text("state", { enum: PROPOSAL_STATES }).notNull().default("waiting"),
+    decidedBy: text("decided_by"),
+    decidedAt: at("decided_at"),
+    decisionNote: text("decision_note").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    index().on(t.organizationId, t.state),
+    foreignKey({
+      columns: [t.organizationId, t.standardId],
+      foreignColumns: [standard.organizationId, standard.id],
+    }).onDelete("cascade"),
+  ],
 );
 
 /**
