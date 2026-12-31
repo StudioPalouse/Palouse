@@ -1,10 +1,17 @@
-import type { Approval, ApprovalDetail, ApprovalRef, ApprovalState, DecideApprovalInput } from "@palouse/schemas";
+import type {
+  AppDetails,
+  Approval,
+  ApprovalDetail,
+  ApprovalRef,
+  ApprovalState,
+  DecideApprovalInput,
+} from "@palouse/schemas";
 import { Alert, Icon, type IconName, TextArea } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { ApiError, api, queries, queryClient } from "../api.ts";
-import { formatMoment, plural, TIER_LABEL } from "../format.ts";
+import { CLASS_LABEL, formatMoment, plural, TIER_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { RuleResults } from "./findings.tsx";
 import { WaiverList } from "./waivers.tsx";
@@ -33,7 +40,29 @@ function State({ state }: { state: ApprovalState }) {
   );
 }
 const what = (a: Approval) =>
-  `${a.pull === null ? "" : `Pull request #${a.pull}, `}${a.uploaded ? "uploaded code" : `commit ${a.code.slice(0, 7)}`}`;
+  a.details
+    ? "address and details"
+    : `${a.pull === null ? "" : `Pull request #${a.pull}, `}${a.uploaded ? "uploaded code" : `commit ${a.code.slice(0, 7)}`}`;
+
+/** What stands in for the code of an app without a source. */
+function Details({ details: d }: { details: AppDetails }) {
+  return (
+    <>
+      <dt>Address</dt>
+      <dd className="[overflow-wrap:anywhere]">{d.deployedUrl ?? "None"}</dd>
+      <dt>Systems</dt>
+      <dd className="[overflow-wrap:anywhere]">
+        {d.systems.length
+          ? d.systems.map((s) => (
+              <span key={s.name} className="block">
+                {s.name}, {CLASS_LABEL[s.classification].toLowerCase()}
+              </span>
+            ))
+          : "None"}
+      </dd>
+    </>
+  );
+}
 
 function List({ title, approvals }: { title: string; approvals: Approval[] }) {
   if (!approvals.length) return null;
@@ -154,18 +183,28 @@ export function ApprovalPage() {
           {(a.state === "waiting" || a.state === "approved") && (
             <section className="card flex flex-col gap-3 p-5">
               <h2>Checks</h2>
-              {a.release ? (
+              {a.details ? (
+                <>
+                  <p className="max-w-[70ch]">
+                    Palouse hasn't seen this app's code, so the release rules can only look at what it found at the
+                    address. Read what the app does and which systems it uses before you decide.
+                  </p>
+                  {a.release && <RuleResults checks={a.release.checks} />}
+                </>
+              ) : a.release ? (
                 <RuleResults checks={a.release.checks} all />
               ) : (
                 <p>A newer scan is still running. The result shows here when it's done.</p>
               )}
-              <Link
-                to="/scans/$id"
-                params={{ id: a.scanId }}
-                className="inline-flex min-h-6 items-center self-start underline"
-              >
-                See the scan
-              </Link>
+              {a.scanId && (
+                <Link
+                  to="/scans/$id"
+                  params={{ id: a.scanId }}
+                  className="inline-flex min-h-6 items-center self-start underline"
+                >
+                  See the scan
+                </Link>
+              )}
             </section>
           )}
           <Changed approval={a} />
@@ -214,18 +253,28 @@ export function ApprovalPage() {
                 </dd>
               </>
             )}
-            <dt>{a.uploaded ? "SHA-256" : "Commit"}</dt>
-            <dd className="[overflow-wrap:anywhere]">
-              {a.repoUrl && !a.uploaded ? (
-                <a href={`${a.repoUrl}/commit/${a.code}`} target="_blank" rel="noreferrer">
-                  <code>{a.code.slice(0, 7)}</code>
-                </a>
-              ) : (
-                <code>{a.code}</code>
-              )}
-            </dd>
+            {a.details ? (
+              <Details details={a.details} />
+            ) : (
+              <>
+                <dt>{a.uploaded ? "SHA-256" : "Commit"}</dt>
+                <dd className="[overflow-wrap:anywhere]">
+                  {a.repoUrl && !a.uploaded ? (
+                    <a href={`${a.repoUrl}/commit/${a.code}`} target="_blank" rel="noreferrer">
+                      <code>{a.code.slice(0, 7)}</code>
+                    </a>
+                  ) : (
+                    <code>{a.code}</code>
+                  )}
+                </dd>
+              </>
+            )}
           </dl>
-          <p className="small muted">The approval only counts for this code. New code needs a new one.</p>
+          <p className="small muted">
+            {a.details
+              ? "The approval only counts for this address and these systems. A change to them, or adding the code, needs a new one."
+              : "The approval only counts for this code. New code needs a new one."}
+          </p>
         </aside>
       </div>
     </>
@@ -241,16 +290,18 @@ function explain(a: ApprovalDetail): string {
       return "The reviewers and admins were told. You'll hear when one of them decides.";
     case "approved":
       return a.expiresAt
-        ? `This code can be released until ${formatMoment(a.expiresAt)}.`
-        : "This code can be released.";
+        ? `${a.details ? "This app" : "This code"} can be released until ${formatMoment(a.expiresAt)}.`
+        : `${a.details ? "This app" : "This code"} can be released.`;
     case "declined":
       return a.isYours
-        ? "Read why below. Fix it, scan the new code, then ask again."
+        ? a.details
+          ? "Read why below. Fix it, then ask again."
+          : "Read why below. Fix it, scan the new code, then ask again."
         : "It can't be released unless a later request is approved.";
     case "withdrawn":
       return "Whoever asked took it back before it was decided.";
     case "outdated":
-      return "The code, the risk tier or the repo changed since. Ask again on the app's page if you still need it.";
+      return `${a.details ? "The app's address, systems or risk tier changed since, or it has code now." : "The code, the risk tier or the repo changed since."} Ask again on the app's page if you still need it.`;
     case "expired":
       return "The approval ran out. Ask again on the app's page if you still need it.";
   }
@@ -269,6 +320,14 @@ function Changed({ approval: a }: { approval: ApprovalDetail }) {
               ? `${plural(a.previous.found, "open finding")} in the app ${a.previous.found === 1 ? "is" : "are"} newer than that.`
               : "No open finding in the app is newer than that."}
           </p>
+          {a.previous.details && (
+            <>
+              <p>It was approved with:</p>
+              <dl className="facts">
+                <Details details={a.previous.details} />
+              </dl>
+            </>
+          )}
           {a.repoUrl && !a.uploaded && (
             <a
               href={`${a.repoUrl}/compare/${a.previous.code}...${a.code}`}
@@ -327,7 +386,7 @@ function Decide({ approval: a }: { approval: ApprovalDetail }) {
             disabled={send.isPending}
             onClick={() => send.mutate("approve")}
           >
-            Approve {a.uploaded ? "this code" : `commit ${a.code.slice(0, 7)}`}
+            Approve {a.details ? "this app" : a.uploaded ? "this code" : `commit ${a.code.slice(0, 7)}`}
           </button>
         )}
         <button
@@ -351,14 +410,15 @@ export function AskApproval({
   needed,
 }: {
   appId: string;
-  scanId: string;
+  /** Null for an app with no source, which is approved for its address and details. */
+  scanId: string | null;
   approval: ApprovalRef | null;
   /** The release rules want a person to approve it. */
   needed: boolean;
 }) {
   const [asking, setAsking] = useState(false);
   const ask = useMutation({
-    mutationFn: (note: string) => api.askApproval(appId, { scanId, note }),
+    mutationFn: (note: string) => api.askApproval(appId, { ...(scanId ? { scanId } : {}), note }),
     onSuccess: async () => {
       setAsking(false);
       await refresh();
@@ -374,7 +434,12 @@ export function AskApproval({
   if (!needed) {
     return approval ? (
       <>
-        {approval.expiresAt && <p>The approval lasts until {formatMoment(approval.expiresAt)}, or until new code.</p>}
+        {approval.expiresAt && (
+          <p>
+            The approval lasts until {formatMoment(approval.expiresAt)}, or until{" "}
+            {scanId ? "new code" : "its address or systems change"}.
+          </p>
+        )}
         {to("See who approved it")}
       </>
     ) : null;

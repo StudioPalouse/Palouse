@@ -48,7 +48,8 @@ export function deriveStatus(facts: {
   outcome: ReleaseOutcome;
 }): AppStatus {
   if (facts.retiredAt) return "retired";
-  if (!facts.lastScan) return "not_scanned";
+  // Without any code, a person can approve the address and details. Nothing else moves it on.
+  if (!facts.lastScan) return facts.outcome === "unknown" ? "not_scanned" : BY_OUTCOME[facts.outcome];
   if (facts.lastScan === "done") return BY_OUTCOME[facts.outcome];
   return facts.lastScan === "failed" ? "scan_failed" : "scanning";
 }
@@ -292,6 +293,9 @@ export function updateApp(ctx: Context, id: string, input: UpdateAppInput): Prom
       await audit(tx, ctx, { action, entity: { type: "app", id, name: updated.view.name }, ...change });
     }
     if (updated.view.riskTier !== current.view.riskTier) await recordRelease(tx, ctx.organizationId, id, "tier");
+    else if (updated.view.release?.outcome !== current.view.release?.outcome) {
+      await recordRelease(tx, ctx.organizationId, id, "details");
+    }
     if (updated.row.ownerId !== current.row.ownerId) await tellOwner(tx, ctx, id, updated.row.ownerId);
     return updated.view;
   });

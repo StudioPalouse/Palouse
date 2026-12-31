@@ -10,6 +10,7 @@ import {
 } from "@palouse/policy";
 import type { ApprovalRef, PolicyView, Release, RiskTier } from "@palouse/schemas";
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { detailsByApp } from "./app-details.ts";
 import { type Context, inTenant } from "./context.ts";
 import { addJob } from "./jobs.ts";
 import { standing } from "./standing.ts";
@@ -88,7 +89,7 @@ export async function approvalsOf(tx: Tx, organizationId: string, appIds: string
           given: sql<number>`(select count(*)::int from ${approvalDecision} d where d.organization_id = ${approvalRequest.organizationId} and d.request_id = ${approvalRequest.id} and d.decision = 'approve')`,
         })
         .from(approvalRequest)
-        .innerJoin(
+        .leftJoin(
           scan,
           and(eq(scan.organizationId, approvalRequest.organizationId), eq(scan.id, approvalRequest.scanId)),
         )
@@ -103,13 +104,16 @@ export async function approvalsOf(tx: Tx, organizationId: string, appIds: string
         )
         .orderBy(desc(approvalRequest.createdAt))
     : [];
-  return (code: Code): { ref: ApprovalRef; given: number } | null => {
+  return (code: Code | { appId: string; details: string }): { ref: ApprovalRef; given: number } | null => {
     const found = rows.find(
       ({ request: r, ...from }) =>
         r.appId === code.appId &&
-        r.code === (code.commit ?? code.uploadHash) &&
-        from.repoId === code.repoId &&
-        from.folder === code.folder &&
+        ("details" in code
+          ? r.scanId === null && r.code === code.details
+          : r.scanId !== null &&
+            r.code === (code.commit ?? code.uploadHash) &&
+            from.repoId === code.repoId &&
+            from.folder === code.folder) &&
         !(r.expiresAt && r.expiresAt <= now),
     );
     if (!found || found.request.state === "declined") return null;
@@ -194,14 +198,21 @@ export async function releasesByApp(
         )
     : [];
   const approvalFor = await approvalsOf(tx, organizationId, ids, now);
+  const lastOf = ({ id, source }: { id: string; source: Source }) =>
+    scans.find((s) => s.appId === id && sameCode(s, source));
+  // No repo, and nobody uploaded code. A scan that failed or still runs is a scan, so it can't be passed by this way.
+  const without = apps.filter((a) => !a.source && !lastOf(a)).map((a) => a.id);
+  const detailsFor = await detailsByApp(tx, organizationId, without);
   const all = new Map(
     apps.map(({ id, riskTier, source }) => {
-      const last = scans.find((s) => s.appId === id && sameCode(s, source));
+      const last = lastOf({ id, source });
       const over = last && (last.status === "done" || last.status === "failed") ? last : null;
-      const approval = over && approvalFor(over);
+      const about = detailsFor(id);
+      const approval = about ? approvalFor({ appId: id, details: about.code }) : over && approvalFor(over);
       const facts: PolicyFacts = {
         at: now.toISOString(),
         approvals: approval?.given ?? 0,
+        ...(about ? { noSource: true as const } : {}),
         scan: over?.finishedAt
           ? { result: over.status === "done" ? "done" : "failed", finishedAt: over.finishedAt.toISOString() }
           : null,
@@ -219,7 +230,7 @@ export async function releasesByApp(
       };
       const snapshot = snapshotOf(rules, riskTier);
       const release: Release = { ...evaluate(snapshot, facts), rulesVersion: published?.version ?? null };
-      return [id, { release, snapshot, facts, scanId: over?.id ?? null, approval: approval?.ref ?? null }];
+      return [id, { release, snapshot, facts, scanId: over?.id ?? null, about, approval: approval?.ref ?? null }];
     }),
   );
   return (id: string) => {
