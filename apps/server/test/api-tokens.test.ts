@@ -3,7 +3,7 @@ import { TOKEN_MAX_DAYS, TOKENS_MAX, type TokenScope } from "@palouse/schemas";
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { TOKEN_ROUTES } from "../src/token-routes.ts";
-import { type Client, db, join, newOrganization, ownerDb, server } from "./helpers.ts";
+import { type Client, client, db, join, newOrganization, ownerDb, server } from "./helpers.ts";
 
 type Person = Awaited<ReturnType<typeof join>>;
 let org: { id: string };
@@ -100,9 +100,17 @@ describe("what a token can reach", () => {
         .filter((r) => r.path.startsWith("/api/v1/") && r.method !== "ALL")
         .map((r) => `${r.method} ${r.path.replace("/api/v1", "")}`)
         // GitHub signs what it sends here. A token does nothing, and the answer is 401 with or without one.
-        .filter((route) => route !== "POST /hooks/github"),
+        .filter((route) => route !== "POST /hooks/github")
+        // The same for everyone, without signing in.
+        .filter((route) => route !== "GET /policy/schema.json"),
     ),
   ];
+
+  it("needs no token to read the schema for release rules", async () => {
+    const res = await client()("GET", "/policy/schema.json");
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ title: "Palouse release rules", additionalProperties: false });
+  });
 
   it("lists only routes that exist", () => {
     for (const list of Object.values(TOKEN_ROUTES)) expect(list.filter((r) => !routes.includes(r))).toEqual([]);

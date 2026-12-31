@@ -68,6 +68,7 @@ import type {
   ReviewInput,
   Role,
   RolloutStatus,
+  RuledOutDecision,
   Scan,
   ScanSummary,
   SearchHit,
@@ -322,6 +323,8 @@ export const api = {
   scan: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/scans`),
   checkAddress: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/checks`),
   downloadPackages: (id: string) => download(`/v1/apps/${id}/packages/download`),
+  decideRuledOut: (id: string, decision: RuledOutDecision) =>
+    call<FindingDetail>("POST", `/v1/findings/${id}/decision`, { decision }),
   clearLeftFindings: (id: string) => call<{ cleared: number }>("POST", `/v1/apps/${id}/findings/clear`),
   uploadCode: (id: string, zip: File) => call<ScanSummary>("POST", `/v1/apps/${id}/source`, zip),
   fixPrompt: (appId: string, findingId?: string) =>

@@ -87,6 +87,7 @@ export { listNotifications, readNotifications } from "./notifications.ts";
 export { deleteOrganization, finishOnboarding, updateOrganization } from "./organizations.ts";
 export { getOverview } from "./overview.ts";
 export { exportPackages, getAppPackages, searchPackages } from "./packages.ts";
+export { getPolicy } from "./release.ts";
 export {
   answerRequest,
   createRequest,
@@ -100,6 +101,7 @@ export {
   checkedHost,
   claimScan,
   clearLeftFindings,
+  decideRuledOut,
   failScan,
   finishScan,
   getFinding,

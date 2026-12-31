@@ -112,6 +112,10 @@ Keep networked vulnerability database refresh separate from customer source. Tre
 3. Give the model no tools or approval authority. [Review validation](packages/review) checks cited locations and evidence. Preserve scanner severity. AI cannot dismiss leaked secrets or vulnerable packages. Keep ruled-out findings traceable.
 4. Bind results to the right app, revision and live job lease. Preserve valid findings on failure. Missing coverage, a failed tool or a failed requested review cannot establish a pass. Never infer a fix from an unread file or a stale worker result.
 
+### Findings to the release rules
+
+The [release rules](packages/policy) decide whether an app is blocked, so changing a finding or a risk tier is a way around them. A failed, partial or missing scan is never a pass. What the AI review rules out keeps blocking until a reviewer or an admin [agrees](packages/core/src/scans.ts), and API tokens can't answer, or an agent could clear the way for its own code. Rules are read as YAML with a size and depth limit, without aliases or tags, and an unknown check is refused. Keep published rules and past results insert-only.
+
 ### Stored records to people and services
 
 Commit governed writes and [audit events](packages/core/src/audit.ts) together. Preserve per-organization ordering, insert-only access and verification of historical entries. Attribute support and token actions. Record people by ID and omit sensitive free text. Check errors, telemetry, exports, email and backups as separate disclosure paths. Keep findings and code out of email. Preserve deletion, retention and backup disclosures.

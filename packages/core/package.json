@@ -9,6 +9,7 @@
     "@cyclonedx/cyclonedx-library": "^10.5.1",
     "@palouse/db": "workspace:*",
     "@palouse/ingest": "workspace:*",
+    "@palouse/policy": "workspace:*",
     "@palouse/safe-fetch": "workspace:*",
     "@palouse/sarif": "workspace:*",
     "@palouse/schemas": "workspace:*",

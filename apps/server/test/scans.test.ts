@@ -7,11 +7,12 @@ import { tmpdir } from "node:os";
 import { join as path } from "node:path";
 import { claimScan, finishScan } from "@palouse/core";
 import { schema } from "@palouse/db";
+import { evaluate } from "@palouse/policy";
 import { type Ask, ReviewError } from "@palouse/review";
 import { readScan, readUrlCheck, TOOLS } from "@palouse/sarif";
 import type { ScanStep } from "@palouse/schemas";
-import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { and, asc, eq } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { flyScanner } from "../src/scan-fly.ts";
 import { folderScanner } from "../src/scan-folder.ts";
 import { capped, MAX_ARCHIVE, ScanError, type Scanner } from "../src/scanner.ts";
@@ -20,6 +21,7 @@ import { createWorker } from "../src/worker.ts";
 import { repos } from "./fake-github.ts";
 import {
   type Client,
+  client,
   db,
   github,
   githubClient,
@@ -143,7 +145,7 @@ const findings = async (id: string, state = "open") =>
   (await admin("GET", `/findings?appId=${id}&state=${state}`)).body.findings as { id: string; title: string }[];
 
 describe("scanning an app", () => {
-  it("records the result, and leaves approving to a person", async () => {
+  it("records the result, and never says that a person approved it", async () => {
     const id = await addApp(admin);
     expect((await app(id)).status).toBe("not_scanned");
     gives({ opengrep: [{ rule: "one" }], gitleaks: [{ rule: "key" }] });
@@ -157,10 +159,14 @@ describe("scanning an app", () => {
       counts: { high: 2, opened: 2, resolved: 0 },
     });
     expect(done.runs).toHaveLength(5);
-    expect(await app(id)).toMatchObject({ status: "needs_review", openFindings: { critical: 0, high: 2 } });
+    expect(await app(id)).toMatchObject({
+      status: "blocked",
+      openFindings: { critical: 0, high: 2 },
+      release: { outcome: "blocked", rulesVersion: null },
+    });
     gives();
     await scan(id);
-    expect(await app(id)).toMatchObject({ status: "needs_review", openFindings: { high: 0 } });
+    expect(await app(id)).toMatchObject({ status: "passed", openFindings: { high: 0 } });
 
     const log = (await admin("GET", "/audit")).body.filter((e: { action: string }) => e.action.startsWith("scan."));
     expect(log.slice(0, 2)).toMatchObject([
@@ -168,6 +174,56 @@ describe("scanning an app", () => {
       { action: "scan.requested", actorName: "Test Person", entityName: "Scanned" },
     ]);
     expect((await admin("GET", "/audit/verify")).body.ok).toBe(true);
+  });
+
+  it("stores what the release rules said, so that it can be worked out again", async () => {
+    const id = await addApp(admin);
+    const stored = () =>
+      ownerDb
+        .select()
+        .from(schema.policyEvaluation)
+        .where(eq(schema.policyEvaluation.appId, id))
+        .orderBy(asc(schema.policyEvaluation.at));
+    gives({ opengrep: [{ rule: "one" }], gitleaks: [{ rule: "key", code: "sk-not-a-real-key" }] });
+    await scan(id);
+    gives({ opengrep: [{ rule: "one" }] });
+    await scan(id);
+    expect((await app(id)).status).toBe("passed");
+    // The finding was only a warning for a team's app.
+    expect((await admin("PATCH", `/apps/${id}`, { riskTier: "business-critical" })).body.status).toBe("blocked");
+    await admin("PATCH", `/apps/${id}`, { description: "Not something the rules look at" });
+    gives();
+    await scan(id);
+    expect((await app(id)).status).toBe("needs_review");
+    gives({}, ["opengrep"]);
+    await scan(id);
+    const all = await stored();
+    expect(all.map((e) => [e.reason, e.outcome])).toEqual([
+      ["scan", "blocked"],
+      ["scan", "passed"],
+      ["tier", "blocked"],
+      ["scan", "needs_approval"],
+      ["scan", "unknown"],
+    ]);
+    for (const e of all) {
+      expect(evaluate(e.rules, e.facts)).toMatchObject({ outcome: e.outcome, checks: e.checks });
+      expect(e).toMatchObject({ policyVersion: null, scanId: expect.any(String) });
+    }
+    // Counts, and nothing about the code.
+    expect(JSON.stringify(all)).not.toMatch(/src\/a\.ts|sk-not/);
+  });
+
+  it("notices by itself when a scan gets too old", async () => {
+    const id = await addApp(admin);
+    await admin("PATCH", `/apps/${id}`, { riskTier: "business-critical" });
+    const { id: scanId } = await scan(id);
+    expect((await app(id)).status).toBe("needs_review");
+    const finishedAt = new Date(Date.now() - 31 * 86_400_000);
+    await ownerDb.update(schema.scan).set({ finishedAt }).where(eq(schema.scan.id, scanId));
+    expect(await app(id)).toMatchObject({
+      status: "blocked",
+      release: { checks: expect.arrayContaining([expect.objectContaining({ check: "stale-scan", result: "block" })]) },
+    });
   });
 
   it("follows a finding as it opens, is fixed and comes back", async () => {
@@ -432,6 +488,109 @@ describe("the AI review", () => {
     expect(await listed(id, "resolved")).toHaveLength(1);
   });
 
+  describe("a reviewer's answer to what it ruled out", () => {
+    const proof = { path: "src/a.ts", line: 2, code: "if (!mine(req)) return;" };
+    const disproved = [{ id: "s1", ...verdict, verdict: "disproved", reason: "It checks first", proof }];
+    const useReview = async (aiReview: boolean) =>
+      expect((await boss("PATCH", "/organization", { aiReview })).status).toBe(204);
+    const decide = (finding: string, decision: string, call = boss) =>
+      call("POST", `/findings/${finding}/decision`, { decision });
+    /** Business critical, so that a high severity finding blocks. */
+    const ruledOut = async () => {
+      const id = await addApp(boss);
+      await boss("PATCH", `/apps/${id}`, { riskTier: "business-critical" });
+      withSource({ opengrep: [{ rule: "html" }] });
+      says([], disproved);
+      await scanned(id);
+      const [out] = await listed(id, "ruled_out");
+      return { id, finding: out.id as string, out };
+    };
+    const statusOf = async (id: string) => (await app(id, boss)).status;
+    afterEach(() => useReview(true));
+
+    it("is needed before it stops blocking, and is audited", async () => {
+      const { id, finding, out } = await ruledOut();
+      expect(out.undecided).toBe(true);
+      expect(await app(id, boss)).toMatchObject({
+        status: "blocked",
+        release: { checks: expect.arrayContaining([expect.objectContaining({ result: "block", waiting: 1 })]) },
+      });
+      const someone = (await join(organization, "member")).call;
+      expect((await decide(finding, "agreed", someone)).status).toBe(403);
+      expect((await decide(finding, "maybe")).status).toBe(400);
+      const agreed = await decide(finding, "agreed");
+      expect(agreed.body).toMatchObject({
+        state: "ruled_out",
+        undecided: false,
+        canDecide: true,
+        decision: { answer: "agreed", by: "Test Person" },
+      });
+      expect(agreed.body.events[0].type).toBe("agreed");
+      expect(await statusOf(id)).toBe("needs_review");
+      const [entry] = (await boss("GET", "/audit")).body;
+      expect(entry).toMatchObject({ action: "finding.ruling_agreed", entityId: id, after: { findingId: finding } });
+      // Saying it twice changes nothing, and people can change their mind.
+      await decide(finding, "agreed");
+      expect((await boss("GET", "/audit")).body[0].id).toBe(entry.id);
+      expect((await decide(finding, "rejected")).body.state).toBe("open");
+      expect(await statusOf(id)).toBe("blocked");
+    });
+
+    it("survives a scan without the AI review", async () => {
+      const { id, finding } = await ruledOut();
+      await decide(finding, "agreed");
+      await useReview(false);
+      expect((await scanned(id)).counts).toMatchObject({ high: 0, opened: 0 });
+      expect((await boss("GET", `/findings/${finding}`)).body).toMatchObject({
+        state: "ruled_out",
+        decision: { answer: "agreed" },
+        review: { ruledOut: { reason: "It checks first" } },
+      });
+      expect(await statusOf(id)).toBe("needs_review");
+    });
+
+    it("ends when the finding changes, or a later AI review disagrees", async () => {
+      const { id, finding } = await ruledOut();
+      await decide(finding, "agreed");
+      await useReview(false);
+      withSource({ opengrep: [{ rule: "html", code: "something else" }] });
+      await scanned(id);
+      const [changed] = await listed(id);
+      expect(changed.id).not.toBe(finding);
+      expect(await statusOf(id)).toBe("blocked");
+
+      await useReview(true);
+      const again = await ruledOut();
+      await decide(again.finding, "agreed");
+      says([], [{ id: "s1", ...verdict }]);
+      await scanned(again.id);
+      const detail = (await boss("GET", `/findings/${again.finding}`)).body;
+      expect(detail).toMatchObject({ state: "open", decision: null, canDecide: false });
+      expect((await decide(again.finding, "agreed")).status).toBe(409);
+      expect(await statusOf(again.id)).toBe("blocked");
+    });
+
+    it("keeps a finding open when a reviewer says so, whatever later reviews say", async () => {
+      const { id, finding } = await ruledOut();
+      await decide(finding, "rejected");
+      says([], disproved);
+      await scanned(id);
+      expect((await listed(id)).map((f: { id: string }) => f.id)).toEqual([finding]);
+      const { text } = (await boss("GET", `/apps/${id}/fix-prompt`)).body;
+      expect(text).toContain("A reviewer disagreed, so fix it.");
+      expect(text).not.toContain("leave these as they are");
+      expect(await statusOf(id)).toBe("blocked");
+    });
+
+    it("can't be given with a token", async () => {
+      const { finding } = await ruledOut();
+      const { token } = (await boss("POST", "/tokens", { name: "Script", scope: "write" })).body;
+      const headers = { authorization: `Bearer ${token}` };
+      const res = await client()("POST", `/findings/${finding}/decision`, { decision: "agreed" }, headers);
+      expect(res.status).toBe(403);
+    });
+  });
+
   it("moves a scanner's false alarm out of the way, and brings it back when a review can't say so again", async () => {
     const id = await addApp(boss);
     withSource({ opengrep: [{ rule: "html" }] });
@@ -518,7 +677,12 @@ describe("who can scan and see findings", () => {
     }
     expect((await other("GET", "/findings")).body.findings).toEqual([]);
     // They can see where the app stands, but not what's wrong with it.
-    expect(await app(id, other)).toMatchObject({ status: "needs_review", lastScan: null, openFindings: null });
+    expect(await app(id, other)).toMatchObject({
+      status: "passed",
+      lastScan: null,
+      openFindings: null,
+      release: null,
+    });
   });
 
   it("needs a repo, and an app that's in use", async () => {
@@ -732,7 +896,7 @@ describe("a worker that disappears", () => {
     await finishScan(db, first, { commit: "c0ffee", files: 1 }, readScan(answer({ opengrep: [{ rule: "late" }] })));
     expect(await findings(id)).toEqual([]);
     if (second) await finishScan(db, second, { commit: "c0ffee", files: 1 }, readScan(answer()));
-    expect((await app(id)).status).toBe("needs_review");
+    expect((await app(id)).status).toBe("passed");
   });
 
   it("puts the scan back when it's told to stop, for the next one to run", async () => {
@@ -1058,7 +1222,7 @@ describe("code that was uploaded", () => {
       expect((await owner.call("GET", `/apps/${id}`)).body).toMatchObject({
         sourceKind: "upload",
         source: null,
-        status: "needs_review",
+        status: "passed",
         lastScan: { uploadHash: hash },
       });
       const log = (await admin.call("GET", "/audit")).body;

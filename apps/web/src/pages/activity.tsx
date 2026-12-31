@@ -123,6 +123,8 @@ const ACTIONS: Record<string, string> = {
   "organization.base_images_changed": "changed the approved base images of",
   "organization.ai_review_changed": "changed the AI review for",
   "member.asked": "asked to join",
+  "finding.ruling_agreed": "agreed that a finding isn't a problem in",
+  "finding.ruling_rejected": "kept a finding open in",
   "standard.created": "added the policy",
   "standard.updated": "changed the policy",
   "standard.deleted": "deleted the policy",

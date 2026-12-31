@@ -1,10 +1,13 @@
 import {
   type App,
+  type FindingDetail as Detail,
   type Finding,
   type FindingCategory,
   type FindingReview,
+  POLICY_CHECK_LABEL,
   type Priority,
   packageAdvice,
+  type RuledOutDecision,
   type ScanKind,
   type ScanReview,
   type ScanStatus,
@@ -223,6 +226,7 @@ export function FindingList({ findings, showApp }: { findings: Finding[]; showAp
                 <Severity level={first.severity} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="font-semibold [overflow-wrap:anywhere]">{first.title}</span>
+                  {first.undecided && <span>Waiting for a reviewer to agree</span>}
                   {first.priority && first.state === "open" && <span>{PRIORITY[first.priority]}</span>}
                   {where}
                 </span>
@@ -269,13 +273,7 @@ export function FindingDetail() {
               {f.state === "open" && f.review && <strong>{PRIORITY[f.review.priority]}</strong>}
             </div>
             {f.review?.ruledOut ? (
-              <>
-                <p className="max-w-[70ch] [overflow-wrap:anywhere]">Nothing. {f.review.ruledOut.reason}</p>
-                <p className="small muted [overflow-wrap:anywhere]">
-                  The AI review found this in {f.review.ruledOut.path}:{f.review.ruledOut.line}. Every scan checks it
-                  again.
-                </p>
-              </>
+              <RuledOut finding={f} why={f.review.ruledOut} />
             ) : (
               <>
                 {f.review && <p className="max-w-[70ch] [overflow-wrap:anywhere]">{f.review.priorityReason}</p>}
@@ -373,6 +371,8 @@ export function FindingDetail() {
                         reopened: "Came back",
                         ruled_out: "Ruled out",
                         cleared: "Cleared",
+                        agreed: "A reviewer agreed that it's not a problem",
+                        rejected: "A reviewer kept it open",
                       }[e.type]
                     }
                   </Link>
@@ -386,6 +386,49 @@ export function FindingDetail() {
           </section>
         </aside>
       </div>
+    </>
+  );
+}
+
+/** Why the AI review thinks it's harmless, and what a reviewer says about that. */
+function RuledOut({ finding: f, why }: { finding: Detail; why: NonNullable<FindingReview["ruledOut"]> }) {
+  const decide = useMutation({
+    mutationFn: (decision: RuledOutDecision) => api.decideRuledOut(f.id, decision),
+    // It changes the lists of findings and what the release rules say about the app.
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+  const answer = f.decision?.answer;
+  return (
+    <>
+      <p className="max-w-[70ch] [overflow-wrap:anywhere]">
+        {answer === "agreed"
+          ? "Nothing."
+          : answer === "rejected"
+            ? `Fix this. ${f.decision?.by} disagreed with the AI review, which said:`
+            : "The AI review says that this isn't a problem:"}{" "}
+        {why.reason}
+      </p>
+      <p className="small muted [overflow-wrap:anywhere]">
+        It found this in {why.path}:{why.line}.{" "}
+        {f.decision
+          ? `${f.decision.by} ${answer === "agreed" ? "agreed" : "kept it open"} on ${formatMoment(f.decision.at)}.`
+          : "If it would block a release, it still does until a reviewer agrees."}
+      </p>
+      {f.canDecide && (
+        <div className="flex flex-wrap gap-2">
+          {answer !== "agreed" && (
+            <button type="button" className="btn" disabled={decide.isPending} onClick={() => decide.mutate("agreed")}>
+              It's not a problem
+            </button>
+          )}
+          {answer !== "rejected" && (
+            <button type="button" className="btn" disabled={decide.isPending} onClick={() => decide.mutate("rejected")}>
+              {answer ? "Open it again" : "Keep it open"}
+            </button>
+          )}
+        </div>
+      )}
+      {decide.error && <Alert>{decide.error.message}</Alert>}
     </>
   );
 }
@@ -709,14 +752,16 @@ export function ReleaseStatus({ app }: { app: App }) {
       : "Palouse hasn't scanned this app's code. It's registered by URL only, so nobody has looked at its source.",
     scanning: "Palouse is scanning the code now. It usually takes a minute or two, and you can leave this page.",
     scan_failed: last?.error ?? "The last scan failed, so nobody knows if this app is safe.",
-    needs_review: !app.canEdit
-      ? "The code was scanned. The app's owner, reviewers and admins can see what was found."
-      : counts
-        ? `Open findings: ${counts}. ${reach?.dev ? (first ? `Start with the ${first} that may affect the live app.` : "They're all in tools that build or test the app, not in what people use.") : "Start with the most serious."}`
-        : "The scan found nothing. A person still has to review the app before it counts as approved.",
-    blocked: "",
+    needs_review:
+      "The release rules found nothing that blocks this app. A reviewer or an admin still has to approve it.",
+    passed: "The release rules found nothing that blocks this app, and nobody has to approve it.",
+    blocked: app.canEdit
+      ? "The release rules block this app. Fix what's listed here, then scan it again."
+      : "The release rules block this app. Its owner, reviewers and admins can see why.",
     approved: "",
   }[app.status];
+  const judged = app.status === "blocked" || app.status === "needs_review" || app.status === "passed";
+  const failing = judged ? (app.release?.checks.filter((c) => c.result !== "pass") ?? []) : [];
   return (
     <section className="card flex flex-col gap-3 p-5" aria-live="polite">
       <div className="flex flex-wrap items-center gap-3">
@@ -724,6 +769,33 @@ export function ReleaseStatus({ app }: { app: App }) {
         <Status status={app.status} />
       </div>
       <p className="max-w-[70ch]">{text}</p>
+      {failing.length > 0 && (
+        <ul className="flex flex-col gap-2" aria-label="Release rules">
+          {failing.map((c) => (
+            <li key={c.check} className="flex gap-2">
+              <span className={`pt-0.5 ${c.result === "block" ? "text-(--critical)" : "text-(--medium)"}`}>
+                <Icon name={c.result === "block" ? "block" : "warn"} />
+              </span>
+              <span className="min-w-0">
+                <strong>{c.result === "block" ? "Blocks" : "Warning"}:</strong> {POLICY_CHECK_LABEL[c.check]}
+                {c.findings > 0 && ` (${c.findings})`}
+                {c.waiting > 0 &&
+                  `. The AI review ruled out ${c.waiting === c.findings ? (c.waiting === 1 ? "it" : "all of them") : c.waiting}, and a reviewer has to agree`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {judged && counts && (
+        <p className="max-w-[70ch]">
+          Open findings: {counts}.{" "}
+          {reach?.dev
+            ? first
+              ? `Start with the ${first} that may affect the live app.`
+              : "They're all in tools that build or test the app, not in what people use."
+            : "Start with the most serious."}
+        </p>
+      )}
       {app.status === "scanning" && last && <Progress scan={last} />}
       {app.status !== "retired" && last && <Notes notes={last.notes} />}
       {app.status === "scan_failed" && counts && <p>Open findings: {counts}.</p>}

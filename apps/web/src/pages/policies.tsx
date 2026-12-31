@@ -290,6 +290,10 @@ export function AiPolicy() {
           scanner's severity, or rule out a leaked secret or a package with a known flaw.
         </li>
         <li>
+          A finding that it rules out and that would block a release still does, until a reviewer agrees that it's not a
+          problem.
+        </li>
+        <li>
           A scanner's finding that it rules out stays in the list of findings under Ruled out, with the reason. Its own
           ideas that it drops are on the scan's page.
         </li>

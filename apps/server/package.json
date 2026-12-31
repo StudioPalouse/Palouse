@@ -20,6 +20,7 @@
     "@palouse/core": "workspace:*",
     "@palouse/db": "workspace:*",
     "@palouse/ingest": "workspace:*",
+    "@palouse/policy": "workspace:*",
     "@palouse/review": "workspace:*",
     "@palouse/safe-fetch": "workspace:*",
     "@palouse/sarif": "workspace:*",

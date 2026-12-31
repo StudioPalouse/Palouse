@@ -6,6 +6,7 @@ import {
   type FindingEventType,
   type FindingState,
   type ReachCounts,
+  type RuledOutDecisionInput,
   type Scan,
   type ScanKind,
   type ScanStep,
@@ -17,11 +18,12 @@ import {
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { chunks } from "./chunks.ts";
-import { type Context, inTenant } from "./context.ts";
+import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { addJob } from "./jobs.ts";
 import { notify } from "./notifications.ts";
 import { recordPackages } from "./packages.ts";
+import { recordRelease, sameCode } from "./release.ts";
 import { recordSeen } from "./seen-systems.ts";
 import { ownerJoin, visibleTo } from "./visible.ts";
 
@@ -278,6 +280,7 @@ export function clearLeftFindings(ctx: Context, appId: string): Promise<{ cleare
         })),
       );
     }
+    await recordRelease(tx, ctx.organizationId, appId, "finding");
     await audit(tx, ctx, {
       action: "app.findings_cleared",
       entity: { type: "app", id: appId, name: found.app.name },
@@ -541,6 +544,7 @@ async function record(tx: Tx, row: ScanRow, after: Record<string, unknown>) {
       key: `${CHECK_ADDRESS}:${row.id}`,
     });
   }
+  await recordRelease(tx, row.organizationId, row.appId, "scan");
   await audit(
     tx,
     { organizationId: row.organizationId, user: PALOUSE },
@@ -624,6 +628,21 @@ async function headersKnown(tx: Tx, organizationId: string, appId: string): Prom
   return !!found;
 }
 
+type Judged = Pick<FindingRow, "review" | "decision" | "decidedBy" | "decidedAt">;
+/**
+ * Where a finding stands after a scan, given what a reviewer said about it before. A reviewer who agreed that it's not
+ * a problem is only overruled by a later AI review that looked at it and no longer says so. A scan without one changes
+ * nothing. Once a reviewer rejected that, the AI review can't rule it out again.
+ */
+function judged(f: ScanFinding, before: Judged | undefined): Judged & { state: "open" | "ruled_out" } {
+  const { decision = null, decidedBy = null, decidedAt = null } = before ?? {};
+  const answer = { decision, decidedBy, decidedAt };
+  if (decision === "rejected") return { state: "open", review: f.review, ...answer };
+  if (f.review?.ruledOut) return { state: "ruled_out", review: f.review, ...answer };
+  if (decision === "agreed" && !f.review) return { state: "ruled_out", review: before?.review ?? null, ...answer };
+  return { state: "open", review: f.review, decision: null, decidedBy: null, decidedAt: null };
+}
+
 /**
  * Stores what a scan found. A finding is resolved only when every tool that reported it ran and no longer
  * does, so a tool that failed can't make a problem disappear. The exception is a guess about security headers: once
@@ -675,21 +694,26 @@ export function finishScan(
             tools: finding.tools,
             ruleId: finding.ruleId,
             path: finding.path,
+            review: finding.review,
+            decision: finding.decision,
+            decidedBy: finding.decidedBy,
+            decidedAt: finding.decidedAt,
           })
           .from(finding)
           .where(and(eq(finding.organizationId, organizationId), eq(finding.appId, appId)))
+          // Held, so that a reviewer's answer can't get lost in between.
+          .for("update")
       ).map((f) => [f.fingerprint, f]),
     );
     const finished = new Set(hidden ? [] : report.runs.filter((r) => r.ok && r.complete).map((r) => r.tool));
     const skipped = new Set(report.skipped);
-    const stateOf = (f: ScanFinding) => (f.review?.ruledOut ? ("ruled_out" as const) : ("open" as const));
     const values = (f: ScanFinding) => ({
       ...f,
+      ...judged(f, before.get(f.fingerprint)),
       organizationId,
       appId,
       // A tool that failed this time still counts as one that reported it.
       tools: [...new Set([...f.tools, ...(before.get(f.fingerprint)?.tools ?? []).filter((t) => !finished.has(t))])],
-      state: stateOf(f),
       firstSeenAt: now,
       lastSeenAt: now,
       lastScanId: row.id,
@@ -718,6 +742,9 @@ export function finishScan(
             tools: latest("tools"),
             review: latest("review"),
             state: latest("state"),
+            decision: latest("decision"),
+            decidedBy: latest("decided_by"),
+            decidedAt: latest("decided_at"),
             lastSeenAt: latest("last_seen_at"),
             lastScanId: latest("last_scan_id"),
           },
@@ -821,12 +848,6 @@ export function finishScan(
     });
   });
 }
-
-/** Whether a scan was of what the app is linked to now. Without a repo, that's whatever was uploaded last. */
-const sameCode = (row: ScanRow, source: { repoId: string; folder: string; branch: string } | null) =>
-  row.repoId === (source?.repoId ?? null) &&
-  row.folder === (source?.folder ?? "") &&
-  row.branch === (source?.branch ?? null);
 
 /** The newest scan of each app, the newest check of its address, and its open findings. For the apps list. */
 export async function scansByApp(tx: Tx, organizationId: string, appIds: string[]) {
@@ -940,6 +961,7 @@ const findingOf = (row: FindingRow, name: string): Finding => ({
   package: row.package && { ...row.package, via: row.package.via ?? null },
   priority: row.review?.priority ?? null,
   state: row.state,
+  undecided: row.state === "ruled_out" && !row.decision,
   firstSeenAt: row.firstSeenAt.toISOString(),
   lastSeenAt: row.lastSeenAt.toISOString(),
 });
@@ -969,40 +991,94 @@ export function listFindings(
   });
 }
 
-export function getFinding(ctx: Context, id: string): Promise<FindingDetail> {
+const mayDecide = (ctx: Context) => ctx.role !== "member" && !ctx.token;
+/** The AI review ruled it out, and it's still in the code. Someone can change an answer they gave before. */
+const answerable = (row: Pick<FindingRow, "state" | "review">) =>
+  !!row.review?.ruledOut && (row.state === "ruled_out" || row.state === "open");
+
+/** A reviewer says whether the AI review was right to rule a finding out. Until then it counts in the release rules. */
+export function decideRuledOut(ctx: Context, id: string, { decision }: RuledOutDecisionInput): Promise<FindingDetail> {
+  requireRole(ctx, "admin", "reviewer");
+  // Tokens have no route here either. An agent could otherwise clear the way for its own code.
+  if (ctx.token) throw new AppError(403, "A person has to decide this in Palouse");
   return inTenant(ctx, async (tx) => {
-    const [found] = await tx
-      .select({ finding, name: app.name, scan })
+    const [row] = await tx
+      .select()
       .from(finding)
-      .innerJoin(app, and(eq(app.organizationId, finding.organizationId), eq(app.id, finding.appId)))
-      .innerJoin(scan, and(eq(scan.organizationId, finding.organizationId), eq(scan.id, finding.lastScanId)))
-      .leftJoin(person, ownerJoin)
-      .where(and(eq(finding.organizationId, ctx.organizationId), eq(finding.id, id), visibleTo(ctx)));
-    if (!found) throw notFound("Finding");
-    const { finding: row, scan: last } = found;
-    const events = await tx
-      .select({ type: findingEvent.type, at: findingEvent.at, scanId: scan.id, commit: scan.commit })
-      .from(findingEvent)
-      .innerJoin(scan, and(eq(scan.organizationId, findingEvent.organizationId), eq(scan.id, findingEvent.scanId)))
-      .where(and(eq(findingEvent.organizationId, ctx.organizationId), eq(findingEvent.findingId, id)))
-      .orderBy(desc(findingEvent.at))
-      .limit(100);
-    const path = row.path.split("/").map(encodeURIComponent).join("/");
-    return {
-      ...findingOf(row, found.name),
-      ruleId: row.ruleId,
-      message: row.message,
-      snippet: row.snippet,
-      link: row.link,
-      tools: row.tools,
-      review: row.review,
-      sourceUrl:
-        last.kind === "url"
-          ? row.path
-          : last.commit && row.path
-            ? `https://github.com/${last.fullName}/blob/${encodeURIComponent(last.commit)}/${path}${row.line ? `#L${row.line}` : ""}`
-            : null,
-      events: events.map((e) => ({ ...e, at: e.at.toISOString() })),
-    };
+      .where(and(eq(finding.organizationId, ctx.organizationId), eq(finding.id, id)))
+      .for("update");
+    if (!row) throw notFound("Finding");
+    if (!answerable(row)) throw new AppError(409, "The AI review doesn't rule this out anymore. Reload the page.");
+    if (row.decision !== decision) {
+      const at = new Date();
+      await tx
+        .update(finding)
+        .set({
+          state: decision === "agreed" ? "ruled_out" : "open",
+          decision,
+          decidedBy: ctx.user.id,
+          decidedAt: at,
+        })
+        .where(and(eq(finding.organizationId, ctx.organizationId), eq(finding.id, id)));
+      await tx
+        .insert(findingEvent)
+        .values({ organizationId: ctx.organizationId, findingId: id, scanId: row.lastScanId, type: decision, at });
+      const [on] = await tx
+        .select({ name: app.name })
+        .from(app)
+        .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, row.appId)));
+      await recordRelease(tx, ctx.organizationId, row.appId, "finding");
+      await audit(tx, ctx, {
+        action: decision === "agreed" ? "finding.ruling_agreed" : "finding.ruling_rejected",
+        entity: { type: "app", id: row.appId, name: on?.name ?? "" },
+        before: { decision: row.decision },
+        after: { decision, findingId: id, rule: row.ruleId, severity: row.severity },
+      });
+    }
+    return detailOf(tx, ctx, id);
   });
+}
+
+export const getFinding = (ctx: Context, id: string): Promise<FindingDetail> =>
+  inTenant(ctx, (tx) => detailOf(tx, ctx, id));
+async function detailOf(tx: Tx, ctx: Context, id: string): Promise<FindingDetail> {
+  const [found] = await tx
+    .select({ finding, name: app.name, scan, decidedBy: user.name })
+    .from(finding)
+    .innerJoin(app, and(eq(app.organizationId, finding.organizationId), eq(app.id, finding.appId)))
+    .innerJoin(scan, and(eq(scan.organizationId, finding.organizationId), eq(scan.id, finding.lastScanId)))
+    .leftJoin(user, eq(user.id, finding.decidedBy))
+    .leftJoin(person, ownerJoin)
+    .where(and(eq(finding.organizationId, ctx.organizationId), eq(finding.id, id), visibleTo(ctx)));
+  if (!found) throw notFound("Finding");
+  const { finding: row, scan: last } = found;
+  const events = await tx
+    .select({ type: findingEvent.type, at: findingEvent.at, scanId: scan.id, commit: scan.commit })
+    .from(findingEvent)
+    .innerJoin(scan, and(eq(scan.organizationId, findingEvent.organizationId), eq(scan.id, findingEvent.scanId)))
+    .where(and(eq(findingEvent.organizationId, ctx.organizationId), eq(findingEvent.findingId, id)))
+    .orderBy(desc(findingEvent.at))
+    .limit(100);
+  const path = row.path.split("/").map(encodeURIComponent).join("/");
+  return {
+    ...findingOf(row, found.name),
+    ruleId: row.ruleId,
+    message: row.message,
+    snippet: row.snippet,
+    link: row.link,
+    tools: row.tools,
+    review: row.review,
+    decision:
+      row.decision && row.decidedAt
+        ? { answer: row.decision, by: found.decidedBy ?? "Someone who left", at: row.decidedAt.toISOString() }
+        : null,
+    canDecide: mayDecide(ctx) && answerable(row),
+    sourceUrl:
+      last.kind === "url"
+        ? row.path
+        : last.commit && row.path
+          ? `https://github.com/${last.fullName}/blob/${encodeURIComponent(last.commit)}/${path}${row.line ? `#L${row.line}` : ""}`
+          : null,
+    events: events.map((e) => ({ ...e, at: e.at.toISOString() })),
+  };
 }

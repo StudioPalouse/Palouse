@@ -8,6 +8,7 @@ import {
   type CreateAppInput,
   type Detected,
   type NameHostInput,
+  type ReleaseOutcome,
   RISK_TIERS,
   type ScanStatus,
   systemKey,
@@ -19,6 +20,7 @@ import { audit, diff } from "./audit.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { notify } from "./notifications.ts";
+import { recordRelease, releasesByApp } from "./release.ts";
 import { linkRequest } from "./requests.ts";
 import { scansByApp } from "./scans.ts";
 import { dismissSeen, seenByApp, systemNames } from "./seen-systems.ts";
@@ -29,13 +31,25 @@ import { setSystems } from "./systems.ts";
 const { app, appRequest, appSource, appSystem, person, seenHost, seenSystem, system, systemAlias, team } = schema;
 type Row = typeof app.$inferSelect;
 
-/** Status is always worked out from facts, never set by hand. A clean scan still needs a person's review. */
-export function deriveStatus(facts: { retiredAt: Date | null; lastScan: ScanStatus | null }): AppStatus {
+const BY_OUTCOME = {
+  blocked: "blocked",
+  needs_approval: "needs_review",
+  passed: "passed",
+  unknown: "scan_failed",
+} as const;
+/**
+ * Status is always worked out from facts, never set by hand. Passed means that the release rules passed and nobody has
+ * to approve. Only a person's approval can make it Approved.
+ */
+export function deriveStatus(facts: {
+  retiredAt: Date | null;
+  lastScan: ScanStatus | null;
+  outcome: ReleaseOutcome;
+}): AppStatus {
   if (facts.retiredAt) return "retired";
   if (!facts.lastScan) return "not_scanned";
-  return ({ queued: "scanning", running: "scanning", done: "needs_review", failed: "scan_failed" } as const)[
-    facts.lastScan
-  ];
+  if (facts.lastScan === "done") return BY_OUTCOME[facts.outcome];
+  return facts.lastScan === "failed" ? "scan_failed" : "scanning";
 }
 
 /** Admins and reviewers edit any app. Members edit apps they added or own. */
@@ -68,6 +82,11 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         .orderBy(asc(system.name))
     : [];
   const scans = await scansByApp(tx, ctx.organizationId, ids);
+  const releases = await releasesByApp(
+    tx,
+    ctx.organizationId,
+    rows.map((r) => ({ id: r.app.id, riskTier: r.app.riskTier, source: r.source })),
+  );
   const seen = await seenByApp(
     tx,
     ctx.organizationId,
@@ -76,6 +95,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
   return rows.map(({ app: row, owner, team: t, source, request }) => {
     const scanned = scans(row.id, { source, deployedUrl: row.deployedUrl });
     const editable = canEdit(ctx, row, owner?.userId ?? null);
+    const release = releases(row.id).release;
     const links = systems.filter(({ link }) => link.appId === row.id);
     return {
       row,
@@ -91,7 +111,11 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         deployedUrl: row.deployedUrl,
         deployedAt: row.deployedAt,
         riskTier: row.riskTier,
-        status: deriveStatus({ retiredAt: row.retiredAt, lastScan: scanned?.last?.status ?? null }),
+        status: deriveStatus({
+          retiredAt: row.retiredAt,
+          lastScan: scanned?.last?.status ?? null,
+          outcome: release.outcome,
+        }),
         systems: links.map(({ link, name }) => ({
           id: link.systemId,
           name,
@@ -108,6 +132,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         leftFindings: editable ? (scanned?.left ?? null) : null,
         openFindings: editable ? (scanned?.open ?? null) : null,
         openReach: editable ? (scanned?.reach ?? null) : null,
+        release: editable ? release : null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
       } satisfies App,
@@ -264,6 +289,7 @@ export function updateApp(ctx: Context, id: string, input: UpdateAppInput): Prom
         change.after.retired === true ? "app.retired" : change.after.retired === false ? "app.restored" : "app.updated";
       await audit(tx, ctx, { action, entity: { type: "app", id, name: updated.view.name }, ...change });
     }
+    if (updated.view.riskTier !== current.view.riskTier) await recordRelease(tx, ctx.organizationId, id, "tier");
     if (updated.row.ownerId !== current.row.ownerId) await tellOwner(tx, ctx, id, updated.row.ownerId);
     return updated.view;
   });

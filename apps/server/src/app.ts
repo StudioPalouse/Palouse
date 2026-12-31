@@ -1,6 +1,7 @@
 import * as core from "@palouse/core";
 import type { Db } from "@palouse/db";
 import { detect, type Entra, EntraError, type GitHub, GitHubError, mainAuthor, parseRepo } from "@palouse/ingest";
+import { policyJsonSchema } from "@palouse/policy";
 import type { SafeGet } from "@palouse/safe-fetch";
 import {
   acceptInvitationInput,
@@ -51,6 +52,7 @@ import {
   packagesQuery,
   readNotificationsInput,
   reviewInput,
+  ruledOutDecisionInput,
   searchQuery,
   stageOrderInput,
   standardInput,
@@ -184,6 +186,13 @@ export function createServer(deps: {
     // Only notes what to look at. GitHub waits 10 seconds for an answer, and asking it things can take longer.
     if (news && (await core.takeGitHubNews(db, news))) deps.onJob?.();
     return c.json({ ok: true }, 202);
+  });
+
+  // For editors, which check release rules while someone writes them and can't sign in. It's the same for everyone.
+  const rulesSchema = policyJsonSchema();
+  app.get("/api/v1/policy/schema.json", (c) => {
+    c.header("cache-control", "public, max-age=3600");
+    return c.json(rulesSchema);
   });
 
   const api = new Hono<Env>();
@@ -586,6 +595,12 @@ export function createServer(deps: {
     return c.json(await core.listFindings(c.get("ctx"), query));
   });
   api.get("/findings/:id", async (c) => c.json(await core.getFinding(c.get("ctx"), idParam(c))));
+
+  /** Closed to tokens, because a person has to decide. */
+  api.post("/findings/:id/decision", async (c) =>
+    c.json(await core.decideRuledOut(c.get("ctx"), idParam(c), await body(c, ruledOutDecisionInput))),
+  );
+  api.get("/policy", async (c) => c.json(await core.getPolicy(c.get("ctx"))));
 
   api.get("/notifications", async (c) => c.json(await core.listNotifications(c.get("ctx"))));
   api.post("/notifications/read", async (c) => {
