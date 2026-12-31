@@ -16,7 +16,7 @@
     "@palouse/policy": "workspace:*",
     "@palouse/schemas": "workspace:*",
     "drizzle-orm": "^0.45.4",
-    "postgres": "^4.3.0"
+    "postgres": "^4.4.0"
   },
   "devDependencies": {
     "drizzle-kit": "^0.31.11"
