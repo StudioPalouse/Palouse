@@ -738,6 +738,15 @@ test("the address says which organization a page is in", async ({ page }, info) 
   await expect(page).toHaveURL(/\/ridgeline-freight$/);
 });
 
+test("an answer that's cut off halfway says so, instead of showing nothing", async ({ page }) => {
+  await page.route("**/api/v1/findings?*", (route) =>
+    route.fulfill({ contentType: "application/json", body: '{"findings":[' }),
+  );
+  await page.goto("/findings");
+  await expect(page.getByRole("alert")).toContainText("Can't reach Palouse", { timeout: 20_000 });
+  await check(page);
+});
+
 test("the menu stays put while the next area loads", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Apps", level: 1 })).toBeVisible();
