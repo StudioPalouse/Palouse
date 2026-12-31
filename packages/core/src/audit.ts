@@ -33,7 +33,17 @@ type Entity =
       name?: never;
     }
   | {
-      type: "agent" | "app" | "connection" | "organization" | "request" | "standard" | "system" | "team" | "token";
+      type:
+        | "agent"
+        | "app"
+        | "connection"
+        | "organization"
+        | "policy"
+        | "request"
+        | "standard"
+        | "system"
+        | "team"
+        | "token";
       id: string;
       name: string;
     };

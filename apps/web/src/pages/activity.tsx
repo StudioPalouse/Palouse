@@ -155,6 +155,7 @@ const ACTIONS: Record<string, string> = {
   "member.asked": "asked to join",
   "finding.ruling_agreed": "agreed that a finding isn't a problem in",
   "finding.ruling_rejected": "kept a finding open in",
+  "policy.published": "published the release rules",
   "standard.created": "added the policy",
   "standard.updated": "changed the policy",
   "standard.deleted": "deleted the policy",

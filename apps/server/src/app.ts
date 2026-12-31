@@ -55,6 +55,8 @@ import {
   type Organization,
   onboardingInput,
   packagesQuery,
+  previewRulesInput,
+  publishRulesInput,
   readNotificationsInput,
   reviewInput,
   ruledOutDecisionInput,
@@ -711,6 +713,19 @@ export function createServer(deps: {
     return c.json(saved);
   });
   api.get("/policy", async (c) => c.json(await core.getPolicy(c.get("ctx"))));
+  api.get("/policy/versions", async (c) => c.json(await core.listPolicyVersions(c.get("ctx"))));
+  api.get("/policy/versions/:version", async (c) => {
+    const version = c.req.param("version");
+    if (!/^\d{1,9}$/.test(version)) throw fail(404, "Version not found");
+    return c.json(await core.getPolicyVersion(c.get("ctx"), Number(version)));
+  });
+  api.post("/policy/preview", async (c) => {
+    const { yaml } = await body(c, previewRulesInput);
+    return c.json(await core.previewPolicy(c.get("ctx"), yaml));
+  });
+  api.post("/policy/versions", confirmed, async (c) =>
+    c.json(await core.publishPolicy(c.get("ctx"), await body(c, publishRulesInput)), 201),
+  );
 
   api.get("/notifications", async (c) => c.json(await core.listNotifications(c.get("ctx"))));
   api.post("/notifications/read", async (c) => {

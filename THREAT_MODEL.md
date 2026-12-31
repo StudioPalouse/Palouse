@@ -121,7 +121,7 @@ Keep networked vulnerability database refresh separate from customer source. Tre
 
 ### Findings to the release rules
 
-The [release rules](packages/policy) decide whether an app is blocked, so changing a finding or a risk tier is a way around them. A failed, partial or missing scan is never a pass. What the AI review rules out keeps blocking until a reviewer or an admin [agrees](packages/core/src/scans.ts), and API tokens can't answer, or an agent could clear the way for its own code. Rules are read as YAML with a size and depth limit, without aliases or tags, and an unknown check is refused. Keep published rules and past results insert-only.
+The [release rules](packages/policy) decide whether an app is blocked, so changing a finding or a risk tier is a way around them. A failed, partial or missing scan is never a pass. What the AI review rules out keeps blocking until a reviewer or an admin [agrees](packages/core/src/scans.ts), and API tokens can't answer, or an agent could clear the way for its own code. Rules are read as YAML with a size and depth limit, without aliases or tags, and an unknown check is refused. Keep published rules and past results insert-only. [Publishing](packages/core/src/release-rules.ts) needs an admin with a recent sign-in, is closed to tokens, and is refused if someone else published since the edit began. A preview runs read-only.
 
 ### Asking for a release to approving it
 

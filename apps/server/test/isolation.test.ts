@@ -475,12 +475,33 @@ const cases: Record<string, () => Promise<void>> = {
     await ownerDb.insert(schema.policy).values({ organizationId: b.id, version: 1 });
     expect((await b.call("GET", "/policy")).body).toMatchObject({ version: 1, yaml: "# Secret B rules" });
     // Marked as the default, because A hasn't published anything.
-    expect((await a.call("GET", "/policy")).body).toEqual({
+    expect((await a.call("GET", "/policy")).body).toMatchObject({
       version: null,
       name: "Company baseline",
       yaml: DEFAULT_POLICY_YAML,
       publishedAt: null,
+      publishedBy: null,
     });
+  },
+  "GET /policy/versions": async () => {
+    expect((await b.call("GET", "/policy/versions")).body).toMatchObject([{ version: 1 }]);
+    expect((await a.call("GET", "/policy/versions")).body).toEqual([]);
+  },
+  "GET /policy/versions/:version": async () => {
+    expect((await b.call("GET", "/policy/versions/1")).body.yaml).toBe("# Secret B rules");
+    expect((await a.call("GET", "/policy/versions/1")).status).toBe(404);
+  },
+  "POST /policy/preview": async () => {
+    const yaml = DEFAULT_POLICY_YAML.replace("[secrets,", "[");
+    const seen = await a.call("POST", "/policy/preview", { yaml });
+    expect(seen.body.valid).toBe(true);
+    expect(JSON.stringify(seen.body)).not.toContain(ids.app);
+  },
+  "POST /policy/versions": async () => {
+    const yaml = `# A\n${DEFAULT_POLICY_YAML}`;
+    const sent = await a.call("POST", "/policy/versions", { yaml, note: "x", basedOn: null });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+    expect((await b.call("GET", "/policy")).body.yaml).toBe("# Secret B rules");
   },
   "GET /apps/:id/fix-prompt": async () => {
     expect((await b.call("GET", `/apps/${ids.app}/fix-prompt`)).body.text).toContain("Secret B finding");

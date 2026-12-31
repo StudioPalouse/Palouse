@@ -4,6 +4,7 @@ import {
   DEFAULT_POLICY,
   DEFAULT_POLICY_YAML,
   evaluate,
+  inWords,
   PolicyError,
   type PolicyFacts,
   type PolicyFinding,
@@ -213,5 +214,40 @@ describe("reading rules", () => {
     const schema = policyJsonSchema();
     expect(schema).toMatchObject({ type: "object", additionalProperties: false });
     for (const check of POLICY_CHECKS) expect(JSON.stringify(schema)).toContain(JSON.stringify(check));
+  });
+});
+
+describe("the rules in words", () => {
+  const said = (text = DEFAULT_POLICY_YAML) => inWords(parsePolicy(text));
+  it("has words for every check", () => {
+    for (const check of POLICY_CHECKS) {
+      const rules = parsePolicy(DEFAULT_POLICY_YAML);
+      rules.tiers.personal.warn = [check];
+      const [line] = inWords(rules).tiers.find((t) => t.tier === "personal")?.warns ?? [];
+      expect(line, check).toMatch(/^[A-Z].{5,}/);
+      expect(line, check).not.toContain(check);
+    }
+  });
+  it("says each tier, the strictest first", () => {
+    const { tiers, always } = said();
+    expect(tiers.map((t) => t.tier)).toEqual(["business-critical", "team", "personal"]);
+    expect(tiers[0]).toMatchObject({
+      blocks: [
+        "A leaked secret",
+        "A high or critical finding",
+        "A last scan that's more than 30 days old",
+        "A system that still needs approval for this app",
+      ],
+      warns: ["A medium, high or critical finding"],
+      approval: "One reviewer or admin has to approve each version. That lasts 90 days.",
+    });
+    expect(tiers[2]).toMatchObject({ blocks: [], approval: "Nobody has to approve it." });
+    expect(always.join(" ")).toContain("90 days");
+  });
+  it("names a scanner of your own", () => {
+    const text = DEFAULT_POLICY_YAML.replace("[secrets,", '["scanner:codeql", secrets,')
+      .replace("block: []", 'block: ["scanner:codeql"]')
+      .replace('warn: ["scanner:codeql", ', "warn: [");
+    expect(said(text).tiers[2]?.blocks).toEqual(["No complete result from CodeQL in the last 30 days"]);
   });
 });

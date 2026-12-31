@@ -717,7 +717,18 @@ export type StandardInput = z.infer<typeof standardInput>;
  */
 export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   ...["sign-in", "sign-up", "forgot-password", "reset-password", "invite", "welcome", "two-step", "no-organization"],
-  ...["apps", "findings", "scans", "policies", "systems", "members", "activity", "account", "organization"],
+  ...[
+    "apps",
+    "findings",
+    "scans",
+    "policies",
+    "release-rules",
+    "systems",
+    "members",
+    "activity",
+    "account",
+    "organization",
+  ],
   ...["security", "ai-policy", "api", "assets", "healthz", "mcp", "oauth", "well-known"],
   ...[
     "requests",

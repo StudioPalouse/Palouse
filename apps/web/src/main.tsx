@@ -41,6 +41,7 @@ import { Home, More } from "./pages/overview.tsx";
 import { Packages } from "./pages/packages.tsx";
 import { Members } from "./pages/people.tsx";
 import { AiPolicy, SecurityPolicy } from "./pages/policies.tsx";
+import { ReleaseRules, RulesVersion } from "./pages/release-rules.tsx";
 import { LinkRepo, NewApp } from "./pages/repo.tsx";
 import { EditRequest, NewRequest, RequestDetail } from "./pages/requests.tsx";
 import { Search } from "./pages/search.tsx";
@@ -209,6 +210,8 @@ const router = createRouter({
       page("/findings/$id", FindingDetail, ({ id }) => [queries.finding(id)]),
       page("/scans/$id", ScanDetail, ({ id }) => [queries.scan(id)]),
       page("/policies", Standards, () => [queries.standards]),
+      page("/release-rules", ReleaseRules, () => [queries.policy, queries.policyVersions]),
+      page("/release-rules/versions/$id", RulesVersion, ({ id }) => [queries.policy, queries.policyVersion(id)]),
       page("/systems", Systems, () => [queries.systems]),
       page(
         "/systems/new",

@@ -154,7 +154,18 @@ test("choose modules, look after people and teams, search, and turn modules off"
   expect((await names()).map((n) => n.trim())).toEqual(
     phone
       ? ["Apps", "Findings", "Requests", "People", "Activity", "Account"]
-      : ["Requests", "Approvals", "Activity", "Apps", "Findings", "Policies", "People", "Settings", "User settings"],
+      : [
+          "Requests",
+          "Approvals",
+          "Activity",
+          "Apps",
+          "Findings",
+          "Policies",
+          "Release rules",
+          "People",
+          "Settings",
+          "User settings",
+        ],
   );
   await check(page);
   await shot("modules-off");

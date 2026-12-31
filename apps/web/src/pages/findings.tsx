@@ -793,6 +793,15 @@ export function RuleResults({ checks, all = false }: { checks: CheckResult[]; al
   );
 }
 
+/** How a result looks. Without a good scan there's no result. */
+export const OUTCOME_STATUS = {
+  blocked: "blocked",
+  needs_approval: "needs_review",
+  approved: "approved",
+  passed: "passed",
+  unknown: "scan_failed",
+} as const;
+
 /** What the release rules say about the problems that a pull request adds. Its findings aren't the app's. */
 function PullResult({ scan, adds }: { scan: Scan; adds: NonNullable<Scan["adds"]> }) {
   const { branch } = scan;
@@ -810,19 +819,7 @@ function PullResult({ scan, adds }: { scan: Scan; adds: NonNullable<Scan["adds"]
         <section className="card flex flex-col gap-3 p-5">
           <div className="flex flex-wrap items-center gap-3">
             <h2>Release rules</h2>
-            <Status
-              status={
-                (
-                  {
-                    blocked: "blocked",
-                    needs_approval: "needs_review",
-                    approved: "approved",
-                    passed: "passed",
-                    unknown: "scan_failed",
-                  } as const
-                )[outcome]
-              }
-            />
+            <Status status={OUTCOME_STATUS[outcome]} />
           </div>
           <p className="max-w-[70ch]">{text[outcome]}</p>
           <RuleResults checks={adds.release.checks} />
