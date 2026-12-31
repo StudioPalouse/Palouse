@@ -14,6 +14,7 @@ import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { notify } from "./notifications.ts";
 import { approvalsOf, lastEvaluation, recordPullApproval, recordRelease, releasesByApp, sameCode } from "./release.ts";
+import { refuseSecrets } from "./secrets.ts";
 import { ownerJoin, visibleTo } from "./visible.ts";
 
 const { app, appSource, finding, approvalDecision, approvalRequest, member, organizationSettings, person, scan, user } =
@@ -248,6 +249,7 @@ export const getApproval = (ctx: Context, id: string): Promise<ApprovalDetail> =
 /** Asks the reviewers to approve the newest code. Whoever can edit the app can ask. */
 export function askApproval(ctx: Context, appId: string, input: AskApprovalInput): Promise<ApprovalDetail> {
   personOnly(ctx);
+  refuseSecrets(input.note);
   return inTenant(ctx, async (tx) => {
     const [found] = await tx
       .select({ app, scan })
@@ -329,6 +331,7 @@ export function decideApproval(
 ): Promise<ApprovalDetail> {
   personOnly(ctx);
   requireRole(ctx, "admin", "reviewer");
+  refuseSecrets(input.note);
   return inTenant(ctx, async (tx) => {
     // Held, so two reviewers can't answer at once and leave a mixed result.
     await tx

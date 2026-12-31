@@ -183,6 +183,16 @@ describe("approving a release", () => {
     expect(await statusOf(third.app)).toBe("blocked");
   });
 
+  it("refuses a key that someone pastes into a note", async () => {
+    const app = await newApp();
+    const scan = await scanned(app);
+    const pasted = `Use ghp_${"a".repeat(36)}`;
+    expect((await ask(app, scan, builder, pasted)).status).toBe(400);
+    const { id } = (await ask(app, scan)).body;
+    expect((await decide(id, reviewer, "approve", pasted)).status).toBe(400);
+    expect(await stateOf(id)).toBe("waiting");
+  });
+
   it("isn't for code whose scan failed, or that nobody has to approve", async () => {
     const app = await newApp();
     const failed = await scanned(app, randomUUID(), { status: "failed" });
