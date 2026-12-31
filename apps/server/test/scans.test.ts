@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join as path } from "node:path";
-import { claimScan, finishScan, nextNight, SCAN_NIGHTLY, SCAN_PUSH } from "@palouse/core";
+import { claimScan, finishScan, nextNight, SCAN_NIGHTLY, SCAN_PULL, SCAN_PUSH } from "@palouse/core";
 import { schema } from "@palouse/db";
 import { evaluate } from "@palouse/policy";
 import { type Ask, ReviewError } from "@palouse/review";
@@ -635,8 +635,9 @@ describe("the AI review", () => {
 
 describe("scans that nobody asked for", () => {
   const every = handlers(db, config, githubClient, undefined, () => worker.wake());
-  const { [SCAN_PUSH]: pushed, [SCAN_NIGHTLY]: nightly } = every;
-  const jobs = createJobs({ db, handlers: { [SCAN_PUSH]: pushed, [SCAN_NIGHTLY]: nightly } as never });
+  const { [SCAN_PUSH]: pushed, [SCAN_PULL]: pulled, [SCAN_NIGHTLY]: nightly } = every;
+  const mine = { [SCAN_PUSH]: pushed, [SCAN_PULL]: pulled, [SCAN_NIGHTLY]: nightly };
+  const jobs = createJobs({ db, handlers: mine as never });
   const work = async () => {
     jobs.wake();
     await jobs.idle();
@@ -646,18 +647,29 @@ describe("scans that nobody asked for", () => {
     const name = newRepo();
     return { id: await addApp(call, name), repo: repos[name] ?? { id: 0, files: {} } };
   };
-  const push = async (repoId: number, change: object = {}, installation = 7001) => {
-    const text = JSON.stringify({
+  const push = (repoId: number, change: object = {}, installation = 7001) =>
+    message("push", {
       ref: "refs/heads/main",
       deleted: false,
       installation: { id: installation },
       repository: { id: repoId },
       ...change,
     });
+  const pull = (repoId: number, number: number, change: object = {}, installation = 7001) =>
+    message("pull_request", {
+      action: "synchronize",
+      number,
+      pull_request: { base: { ref: "main" } },
+      installation: { id: installation },
+      repository: { id: repoId },
+      ...change,
+    });
+  const message = async (event: string, body: object) => {
+    const text = JSON.stringify(body);
     const res = await server.request("/api/v1/hooks/github", {
       method: "POST",
       headers: {
-        "x-github-event": "push",
+        "x-github-event": event,
         "x-github-delivery": randomUUID(),
         "x-hub-signature-256": `sha256=${createHmac("sha256", HOOK_SECRET).update(text).digest("hex")}`,
       },
@@ -746,12 +758,120 @@ describe("scans that nobody asked for", () => {
     expect((await scan(id)).status).toBe("done");
   });
 
+  const pullsOf = async (id: string, call = admin) => (await call("GET", `/apps/${id}/pull-requests`)).body;
+
+  it("scans a pull request, and keeps what it finds away from the app", async () => {
+    const { id, repo } = await linked();
+    gives({ opengrep: [{ rule: "old-problem" }, { rule: "will-be-fixed" }] });
+    await scan(id);
+    const before = { findings: await findings(id), app: (await admin("GET", `/apps/${id}`)).body };
+    repo.pulls = { 7: { head: "feed07", files: { "src/a.ts": "x" } } };
+    gives({ opengrep: [{ rule: "old-problem" }], gitleaks: [{ rule: "aws-access-token", path: "src/key.ts" }] });
+    await pull(repo.id, 7, { action: "opened" });
+    await work();
+
+    const [one, ...more] = await pullsOf(id);
+    expect(more).toEqual([]);
+    expect(one).toMatchObject({ pull: 7, trigger: "pull_request", status: "done", commit: "feed07" });
+    expect(one.counts).toMatchObject({ opened: 1, resolved: 1 });
+    const detail = (await admin("GET", `/scans/${one.id}`)).body;
+    expect(detail.adds.findings).toMatchObject([{ category: "secrets", path: "src/key.ts" }]);
+    // A leaked key blocks. The app's old problems aren't held against the pull request.
+    expect(detail.adds.release.outcome).toBe("blocked");
+    expect(detail.review).toBeNull();
+
+    expect(await findings(id)).toEqual(before.findings);
+    const after = (await admin("GET", `/apps/${id}`)).body;
+    expect(after.status).toBe(before.app.status);
+    expect(after.lastScan.id).toBe(before.app.lastScan.id);
+    expect(await scansOf(id)).toHaveLength(1);
+    expect((await other("GET", `/apps/${id}/pull-requests`)).status).toBe(404);
+    expect((await other("GET", `/scans/${one.id}`)).status).toBe(404);
+  });
+
+  it("only scans pull requests with new code, into the linked branch, from the right installation", async () => {
+    const { id, repo } = await linked();
+    repo.pulls = { 8: { head: "feed08", files: { "src/a.ts": "x" } } };
+    gives({});
+    await pull(repo.id, 8, { pull_request: { base: { ref: "develop" } } });
+    await pull(repo.id, 8, { action: "closed" });
+    await pull(repo.id, 8, { action: "edited", changes: { title: {} } });
+    await pull(repo.id, 8, {}, 7002);
+    await work();
+    expect(await pullsOf(id)).toEqual([]);
+    // Now it goes into the linked branch, which is new here.
+    await pull(repo.id, 8, { action: "edited", changes: { base: { ref: { from: "develop" } } } });
+    await work();
+    expect(await pullsOf(id)).toMatchObject([{ pull: 8, status: "done" }]);
+  });
+
+  it("scans a pull request again when it got new code meanwhile, and shows the last scan of each", async () => {
+    const { id, repo } = await linked();
+    const files = { "src/a.ts": "x" };
+    repo.pulls = { 1: { head: "feed01", files }, 2: { head: "feed02", files } };
+    let times = 0;
+    run = async ({ archive }) => {
+      for await (const _ of await archive());
+      if (++times === 1) {
+        repo.pulls = { 1: { head: "feed11", files }, 2: { head: "feed02", files } };
+        // Neither the other pull request nor new code on the branch has to wait for this scan to be over.
+        for (const send of [() => pull(repo.id, 1), () => pull(repo.id, 2), () => push(repo.id)]) await send();
+        jobs.wake();
+        await jobs.idle();
+      }
+      return answer();
+    };
+    await pull(repo.id, 1);
+    await work();
+    expect(times).toBe(4);
+    expect(await pullsOf(id)).toMatchObject([
+      { pull: 2, commit: "feed02" },
+      { pull: 1, commit: "feed11" },
+    ]);
+    expect(await scansOf(id)).toMatchObject([{ trigger: "push" }]);
+  });
+
+  it("never counts a pull request as passed when its scan is partial or fails", async () => {
+    const { id, repo } = await linked();
+    gives({});
+    await scan(id);
+    const status = (await admin("GET", `/apps/${id}`)).body.status;
+    repo.pulls = { 3: { head: "feed03", files: { "src/a.ts": "x" } } };
+    gives({}, ["gitleaks"]);
+    await pull(repo.id, 3);
+    // GitHub doesn't know this one.
+    await pull(repo.id, 4);
+    await work();
+    const all = await pullsOf(id);
+    expect(all).toMatchObject([
+      { pull: 4, status: "failed" },
+      { pull: 3, status: "failed" },
+    ]);
+    for (const one of all) {
+      expect((await admin("GET", `/scans/${one.id}`)).body.adds.release.outcome).toBe("unknown");
+    }
+    expect((await admin("GET", `/apps/${id}`)).body.status).toBe(status);
+  });
+
+  it("says so when there's no scan of the branch to compare a pull request with", async () => {
+    const { id, repo } = await linked();
+    repo.pulls = { 5: { head: "feed05", files: { "src/a.ts": "x" } } };
+    gives({ opengrep: [{ rule: "old-problem" }] });
+    await pull(repo.id, 5);
+    await work();
+    const [one] = await pullsOf(id);
+    expect(one.counts.opened).toBe(1);
+    expect((await admin("GET", `/scans/${one.id}`)).body.notes[0]).toMatch(/^Nobody has scanned main yet/);
+  });
+
   it("leaves a retired app alone", async () => {
     const { id, repo } = await linked();
     await scan(id);
     await admin("PATCH", `/apps/${id}`, { retired: true });
     await push(repo.id);
+    await pull(repo.id, 1);
     await work();
+    expect(await pullsOf(id)).toEqual([]);
     repo.head = "beef03";
     await night(id);
     expect(await scansOf(id)).toHaveLength(1);

@@ -232,6 +232,46 @@ const cases: Record<string, () => Promise<void>> = {
     expect((await b.call("GET", `/apps/${ids.app}/scans`)).body).toHaveLength(1);
     expect((await a.call("GET", `/apps/${ids.app}/scans`)).status).toBe(404);
   },
+  "GET /apps/:id/pull-requests": async () => {
+    const of = { organizationId: b.id, appId: ids.app ?? "" };
+    await ownerDb.insert(schema.pullRequest).values({ ...of, number: 7, pushedAt: new Date() });
+    const [added] = await ownerDb
+      .insert(schema.scan)
+      .values({
+        ...of,
+        kind: "pull",
+        trigger: "pull_request",
+        pull: 7,
+        status: "done",
+        repoId: "101",
+        fullName: "ridgeline/secret-b",
+        branch: "main",
+        folder: "",
+      })
+      .returning({ id: schema.scan.id });
+    const scanId = added?.id ?? "";
+    await ownerDb.insert(schema.scanFinding).values({
+      organizationId: b.id,
+      scanId,
+      fingerprint: "p",
+      category: "code",
+      severity: "high",
+      confidence: "high",
+      title: "Secret B addition",
+      message: "m",
+      path: "a.ts",
+    });
+    expect((await b.call("GET", `/apps/${ids.app}/pull-requests`)).body).toMatchObject([{ pull: 7 }]);
+    expect((await b.call("GET", `/scans/${scanId}`)).body.adds.findings).toHaveLength(1);
+    expect((await a.call("GET", `/apps/${ids.app}/pull-requests`)).status).toBe(404);
+    expect((await a.call("GET", `/scans/${scanId}`)).status).toBe(404);
+    await withScope(db, { organizationId: a.id }, async (tx) => {
+      expect(await tx.select().from(schema.pullRequest)).toEqual([]);
+      expect(await tx.select().from(schema.scanFinding)).toEqual([]);
+    });
+    // The other tests count what's here.
+    await ownerDb.delete(schema.scan).where(eq(schema.scan.id, scanId));
+  },
   "POST /apps/:id/scans": async () => {
     expect((await a.call("POST", `/apps/${ids.app}/scans`)).status).toBe(404);
     expect((await b.call("GET", `/apps/${ids.app}/scans`)).body).toHaveLength(1);

@@ -130,6 +130,58 @@ export async function releasesByApp(
   };
 }
 
+/**
+ * What the rules say about a pull request, judged by the problems it adds. The ones that the app already had don't
+ * count, or a pull request that fixes one of ten could never pass.
+ */
+export async function recordPullRelease(
+  tx: Tx,
+  row: typeof scan.$inferSelect,
+  result: "done" | "failed",
+  adds: Omit<PolicyFinding, "state" | "count">[],
+) {
+  const { organizationId, appId } = row;
+  const [found] = await tx
+    .select({ riskTier: app.riskTier })
+    .from(app)
+    .where(and(eq(app.organizationId, organizationId), eq(app.id, appId)));
+  if (!found) return;
+  const published = await currentRules(tx, organizationId);
+  const now = new Date();
+  const groups = Map.groupBy(adds, (f) => `${f.category} ${f.severity} ${f.confidence}`);
+  const facts: PolicyFacts = {
+    at: now.toISOString(),
+    scan: { result, finishedAt: now.toISOString() },
+    findings: [...groups.values()].flatMap(([one, ...more]): PolicyFinding[] =>
+      one
+        ? [
+            {
+              category: one.category,
+              severity: one.severity,
+              confidence: one.confidence,
+              state: "open",
+              count: 1 + more.length,
+            },
+          ]
+        : [],
+    ),
+  };
+  const rules = snapshotOf(published?.rules ?? DEFAULT_POLICY, found.riskTier);
+  const { outcome, checks } = evaluate(rules, facts);
+  await tx.insert(policyEvaluation).values({
+    organizationId,
+    appId,
+    scanId: row.id,
+    reason: "pull_request",
+    policyVersion: published?.version ?? null,
+    rules,
+    facts,
+    outcome,
+    checks,
+    at: now,
+  });
+}
+
 /** Keeps what the rules say about an app right now. Call after the change, in the same transaction. */
 export async function recordRelease(
   tx: Tx,

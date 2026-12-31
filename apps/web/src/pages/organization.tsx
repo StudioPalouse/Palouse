@@ -382,7 +382,7 @@ function AiReviewSetting({ on, pushes }: { on: boolean; pushes: boolean }) {
           Anthropic keeps them for up to 30 days, or longer if its safety checks flag them. It doesn't train on them.
         </li>
         <li>Those scans take a few minutes longer.</li>
-        <li>It reads the scans that people start. Nightly scans never use it.</li>
+        <li>It reads the scans that people start. Scans of pull requests and nightly scans never use it.</li>
         <li>It can miss things and get things wrong. A person still decides what's safe.</li>
       </ul>
       {on && (

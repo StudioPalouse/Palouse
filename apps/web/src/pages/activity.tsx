@@ -33,6 +33,7 @@ const ACTIONS: Record<string, string> = {
   "request.added": "added an app for the request",
   "scan.requested": "started a scan of",
   "scan.finished": "finished scanning",
+  "pull_scan.finished": "finished scanning a pull request for",
   "url_check.requested": "started a check of the live address of",
   "url_check.finished": "finished checking the live address of",
   "scan.uploaded": "uploaded code to scan for",
@@ -149,6 +150,7 @@ const FIELDS: Record<string, string> = {
   requireTwoStep: "Required for everyone",
   domain: "Email domain",
   aiReview: "Send code to Anthropic",
+  pull: "Pull request",
   aiReviewPushes: "Also for new code",
   baseImages: "Base images",
   title: "Job title",
@@ -317,14 +319,17 @@ function Entry({ event }: { event: AuditEvent }) {
       {typed.length > 0 && <p className="small">Changed: {typed.join(", ")}</p>}
       {event.action === "app.findings_cleared" && <p className="small">Findings: {show(event.after?.cleared)}</p>}
       {event.after?.ownRequest === true && <p className="small">Decided on their own request</p>}
-      {(event.action === "scan.finished" || event.action === "url_check.finished") && event.after && (
-        <p className="small [overflow-wrap:anywhere]">
-          {event.after.result === "failed"
-            ? `It failed. ${show(event.after.error ?? "Some checks didn't finish.")} `
-            : ""}
-          {"opened" in event.after && `${show(event.after.opened)} new, ${show(event.after.resolved)} fixed`}
-        </p>
-      )}
+      {(event.action === "scan.finished" ||
+        event.action === "pull_scan.finished" ||
+        event.action === "url_check.finished") &&
+        event.after && (
+          <p className="small [overflow-wrap:anywhere]">
+            {event.after.result === "failed"
+              ? `It failed. ${show(event.after.error ?? "Some checks didn't finish.")} `
+              : ""}
+            {"opened" in event.after && `${show(event.after.opened)} new, ${show(event.after.resolved)} fixed`}
+          </p>
+        )}
       <time className="small muted" dateTime={event.at}>
         {formatMoment(event.at)}
       </time>

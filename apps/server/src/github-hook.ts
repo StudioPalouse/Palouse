@@ -25,6 +25,16 @@ const push = z.object({
   installation: z.object({ id }),
   repository: z.object({ id }),
 });
+const pull = z.object({
+  action: z.string(),
+  number: z.number().int().positive().max(2_147_483_647),
+  pull_request: z.object({ base: z.object({ ref: z.string() }) }),
+  /** Only there when someone edited it. A new base can be a branch that an app is linked to. */
+  changes: z.object({ base: z.object({}).optional() }).optional(),
+  installation: z.object({ id }),
+  repository: z.object({ id }),
+});
+const NEW_CODE = ["opened", "synchronize", "reopened"];
 const DELIVERY = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const ACCOUNT = ["deleted", "suspend", "unsuspend"];
 const REPO = ["renamed", "transferred", "privatized", "publicized", "deleted"];
@@ -47,6 +57,19 @@ export function newsIn(event: string | undefined, delivery: string | undefined, 
       installationId: installation.id,
       repoIds: [repository.id],
       branch: ref.slice("refs/heads/".length),
+    };
+  }
+  if (event === "pull_request") {
+    const read = pull.safeParse(json);
+    if (!read.success) return null;
+    const { action, number, pull_request, changes, installation, repository } = read.data;
+    if (!NEW_CODE.includes(action) && !(action === "edited" && changes?.base)) return null;
+    return {
+      delivery: delivery.toLowerCase(),
+      installationId: installation.id,
+      repoIds: [repository.id],
+      branch: pull_request.base.ref,
+      pull: number,
     };
   }
   const read = message.safeParse(json);

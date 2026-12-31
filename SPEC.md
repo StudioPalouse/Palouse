@@ -267,8 +267,10 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `source_connection` | provider (github, gitlab), installation id, account. GitHub tokens are made when needed and never stored |
 | `repo_inspection` | What reading a repository found, kept for a day until someone confirms it. Only the person who asked can use it |
 | `app_source` | app, provider's repository id, name, branch, folder, commit, what was detected, when it last got new code. Several apps can share a repository, and one place can't be registered twice |
-| `scan` | app, kind (code or url), trigger (a person, new code or the schedule), commit, upload digest or address, status, scanner versions, database versions, timings, error |
+| `scan` | app, kind (code, url or pull), trigger (a person, new code, a pull request or the schedule), commit, upload digest or address, status, scanner versions, database versions, timings, error |
 | `scan_run` | scan, tool, version, status, duration, error. The SARIF itself is read once and not kept: it is large, and could hold more of the customer's code than we need |
+| `pull_request` | app, number, when it last got new code |
+| `scan_finding` | what a pull request adds, apart from the app's findings. Insert-only |
 | `finding` | app, fingerprint, rule, tool, severity, category, location, redacted snippet, first seen, last seen, state, and what a reviewer said about the AI review ruling it out |
 | `finding_event` | finding, scan, whether it opened, resolved or came back. Changes made by people add an actor and reason |
 | `waiver` | finding, reason, approved by, expires_at (required) |
@@ -341,7 +343,7 @@ They all exist now. The number is the phase that added each one, from [docs/mile
 
 Pointing at the repository is the main way to add an app. Palouse reads a few files and fills in the details, and a person confirms them.
 
-1. **GitHub** (GitLab later in v1). Paste a link to a public repository, or connect the GitHub App for private ones. The app asks only to read contents, metadata and organization membership. Permission to write checks is asked for when status checks arrive. An admin or reviewer picks which private repositories become apps, and nothing is read or scanned until then.
+1. **GitHub** (GitLab later in v1). Paste a link to a public repository, or connect the GitHub App for private ones. The app asks only to read contents, metadata, pull requests and organization membership. Permission to write checks is asked for when status checks arrive. An admin or reviewer picks which private repositories become apps, and nothing is read or scanned until then.
 2. **CLI or zip.** For code that isn't on GitHub. `palouse push` packs the working tree, respects `.gitignore` and prints what it will send. An app's page takes a zip too. `.env` files are excluded, but their presence is reported. The zip waits on disk until its scan has read it, then goes. Its SHA-256 stays on the scan. An app with a repo is scanned from there and takes no uploads.
 3. **Manual registration.** For apps with no exportable source, such as Power Apps, Retool or ServiceNow. Takes a URL, a builder, an owner and the systems it uses. These apps get the external check and a policy questionnaire, and the UI always labels them "URL only", so nobody mistakes that for a source scan.
 
@@ -475,6 +477,8 @@ settings:
 - Approval applies to one commit. A new commit needs a new evaluation, and a new approval if the policy requires one.
 - Nobody approves their own request. Lowering an app's risk tier needs a reviewer.
 - Publishing shows which apps would change outcome first.
+
+**Pull requests** are judged by the problems they add, compared with the last scan of the branch they go into. What the app already had doesn't count, or a pull request that fixes one of ten problems could never pass.
 
 **Enforcement.** Palouse posts a "Palouse release rules" check on each commit. It only stops a merge if the repository requires that check, so Palouse shows whether it is required and links to the setting. For apps with no repository, enforcement is the approval queue and events.
 

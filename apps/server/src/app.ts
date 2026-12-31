@@ -513,6 +513,7 @@ export function createServer(deps: {
     });
   };
   api.get("/apps/:id/scans", async (c) => c.json(await core.listScans(c.get("ctx"), idParam(c))));
+  api.get("/apps/:id/pull-requests", async (c) => c.json(await core.listPullScans(c.get("ctx"), idParam(c))));
   api.post("/apps/:id/scans", async (c) => {
     const ctx = c.get("ctx");
     const id = idParam(c);

@@ -300,6 +300,47 @@ test("new code on GitHub starts a scan by itself", async ({ page, playwright, ba
   await page.screenshot({ path: `test-results/shots/${info.project.name}-push-scan.png`, fullPage: true });
 });
 
+test("a pull request is scanned, and the app stays as it is", async ({ page, playwright, baseURL }, info) => {
+  const { name } = REPO[info.project.name as keyof typeof REPO];
+  await page.goto("/");
+  await page
+    .getByRole("link", { name: new RegExp(`^${name}`) })
+    .filter({ visible: true })
+    .click();
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  const message = JSON.stringify({
+    action: "opened",
+    number: 7,
+    pull_request: { base: { ref: "main" } },
+    installation: { id: 7001 },
+    repository: { id: info.project.name === "desktop" ? 101 : 102 },
+  });
+  const github = await playwright.request.newContext({ baseURL: baseURL ?? "" });
+  const sent = await github.post("/api/v1/hooks/github", {
+    headers: {
+      "content-type": "application/json",
+      "x-github-event": "pull_request",
+      "x-github-delivery": randomUUID(),
+      "x-hub-signature-256": `sha256=${createHmac("sha256", "only-for-the-browser-tests").update(message).digest("hex")}`,
+    },
+    data: message,
+  });
+  expect(sent.status()).toBe(202);
+  await github.dispose();
+
+  const pulls = page.getByRole("region", { name: "Pull requests" });
+  await expect(async () => {
+    await page.reload();
+    await expect(pulls.getByRole("link", { name: /Pull request #7.*Finished/ })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await check(page);
+  await pulls.getByRole("link", { name: /Pull request #7/ }).click();
+  await expect(page.getByRole("heading", { name: "Pull request #7", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Release rules" })).toBeVisible();
+  await check(page);
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-pull-request.png`, fullPage: true });
+});
+
 test("combine a system that was entered twice", async ({ page }, info) => {
   const [right, wrong] = [`Workday ${info.project.name}`, `Workday HR ${info.project.name}`];
   await page.goto("/apps/new/by-hand");
