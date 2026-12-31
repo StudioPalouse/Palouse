@@ -77,7 +77,10 @@ export const repos: Record<string, Repo> = {
       "supabase/config.toml": 'project_id = "x"',
     },
     symlinks: ["CNAME"],
-    pulls: { 7: { head: "feed07", files: { "src/new.ts": "export const x = 1;\n" } } },
+    pulls: {
+      7: { head: "feed07", files: { "src/new.ts": "export const x = 1;\n" } },
+      8: { head: "feed08", files: { "src/more.ts": "export const y = 2;\n" } },
+    },
     commits: [lovable, tomas, tomas, { name: "Ana Diaz", email: "ana@ridgeline.example" }],
   },
   "ridgeline/tools": {
@@ -90,7 +93,10 @@ export const repos: Record<string, Repo> = {
         "# Rate lookup\n\nLooks up **contract rates** for a lane before dispatch books a carrier.\n",
       "apps/other/package.json": '{"dependencies":{"twilio":"5"}}',
     },
-    pulls: { 7: { head: "feed07", files: { "apps/rate-lookup/new.py": "x = 1\n" } } },
+    pulls: {
+      7: { head: "feed07", files: { "apps/rate-lookup/new.py": "x = 1\n" } },
+      8: { head: "feed08", files: { "apps/rate-lookup/more.py": "y = 2\n" } },
+    },
     commits: [{ ...tomas, message: "Add lookup\n\nCo-Authored-By: Claude <noreply@anthropic.com>" }],
   },
   "acme/public-app": { id: 201, files: { "requirements.txt": "openai==1\n# stripe\n" }, commits: [tomas] },

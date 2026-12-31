@@ -21,7 +21,7 @@ export const POLICY_CHECK_LABEL: Record<PolicyCheck, string> = {
 };
 
 /** Unknown is for a scan that failed, was partial or never ran. It never counts as a pass. */
-export const RELEASE_OUTCOMES = ["blocked", "needs_approval", "passed", "unknown"] as const;
+export const RELEASE_OUTCOMES = ["blocked", "needs_approval", "approved", "passed", "unknown"] as const;
 export type ReleaseOutcome = (typeof RELEASE_OUTCOMES)[number];
 
 export type CheckResult = {
@@ -55,3 +55,22 @@ export type PolicyView = {
 export const ruledOutDecisionInput = z.strictObject({ decision: z.enum(["agreed", "rejected"]) });
 export type RuledOutDecisionInput = z.infer<typeof ruledOutDecisionInput>;
 export type RuledOutDecision = RuledOutDecisionInput["decision"];
+
+/** Asks for approval of the code that one scan read. */
+export const askApprovalInput = z.strictObject({
+  scanId: z.uuid(),
+  note: z.string().trim().max(1_000, "Use 1,000 characters or fewer").default(""),
+});
+export type AskApprovalInput = z.input<typeof askApprovalInput>;
+export const decideApprovalInput = z
+  .strictObject({
+    decision: z.enum(["approve", "decline"]),
+    note: z.string().trim().max(1_000, "Use 1,000 characters or fewer").default(""),
+  })
+  .refine((v) => v.decision === "approve" || v.note, { path: ["note"], error: "Say why, so they know what to change" });
+export type DecideApprovalInput = z.input<typeof decideApprovalInput>;
+
+/** `outdated` is for code that isn't the newest anymore, and `expired` for an approval that lasted long enough. */
+export type ApprovalState = "waiting" | "approved" | "declined" | "withdrawn" | "outdated" | "expired";
+/** What an app or a pull request shows about the approval of its newest code. */
+export type ApprovalRef = { id: string; state: "waiting" | "approved"; expiresAt: string | null };

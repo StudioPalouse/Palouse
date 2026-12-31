@@ -9,7 +9,7 @@ import { visibleTo } from "./visible.ts";
 const { aiRequest, app, appRequest, artifact, member, notification, person, scan, useCase } = schema;
 type News = Pick<
   typeof notification.$inferInsert,
-  "type" | "appId" | "scanId" | "requestId" | "useCaseId" | "artifactId" | "aiRequestId" | "detail"
+  "type" | "appId" | "scanId" | "requestId" | "useCaseId" | "artifactId" | "aiRequestId" | "approvalId" | "detail"
 >;
 const LIST = 50;
 
@@ -48,6 +48,8 @@ function mine(tx: Tx, ctx: Context) {
     eq(notification.organizationId, ctx.organizationId),
     eq(notification.userId, ctx.user.id),
     visible ? or(isNull(notification.scanId), visible) : undefined,
+    // A reviewer who became a member stops seeing which releases others asked for.
+    visible ? or(isNull(notification.approvalId), visible) : undefined,
     ctx.role === "member" ? or(isNull(notification.requestId), eq(appRequest.requestedBy, ctx.user.id)) : undefined,
     or(
       isNull(notification.useCaseId),
@@ -136,6 +138,7 @@ export function listNotifications(ctx: Context): Promise<Notifications> {
           useCase: used,
           artifact: made,
           aiRequest: asked,
+          approvalId: n.approvalId,
           scanId: n.scanId,
           scanKind,
           counts,

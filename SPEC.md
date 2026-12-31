@@ -276,8 +276,8 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `waiver` | finding, reason, approved by, expires_at (required) |
 | `policy`, `policy_version` | which version counts now, and each one's YAML, parsed rules, note, author and published_at. Versions are immutable. No row means the default rules |
 | `policy_evaluation` | app, scan, what made us look, policy version, the tier's rules, the facts as counts, outcome, results per check. Insert-only |
-| `approval_request` | app, scan, commit, policy version, requested by, state |
-| `approval_decision` | request, reviewer, decision, note |
+| `approval_request` | app, scan, commit or upload digest, risk tier, policy version, requested by, note, state, when it was decided and runs out |
+| `approval_decision` | request, reviewer, decision, note, and whether they had asked for it themselves. Insert-only, one per reviewer |
 | `design_system`, `design_system_version` | name, tokens JSON, npm package and version, component list |
 | `conformance_result` | app, scan, design system version, counts, violations |
 | `standard`, `standard_version` | topic, title, guidance, approved and avoided choices, applies-to, checks, owner. Published versions are immutable |
@@ -470,11 +470,12 @@ settings:
 - The JSON Schema is at `/api/v1/policy/schema.json`, without sign-in, so editors can check a file.
 - A finding with low confidence only warns. A scan that failed, was partial or never ran is never a pass.
 - **Passed** means that the rules passed and the tier needs no approval. **Approved** always means that a person approved it.
-- Status is worked out when it's read, so a scan that gets too old shows by itself. Each finished scan, change of tier and decision on a finding also stores the rules, the facts as counts, and the result.
+- Status is worked out when it's read, so a scan that gets too old shows by itself. Each finished scan, change of tier, decision on a finding and decision on a release also stores the rules, the facts as counts, and the result.
 - Any reviewer or admin can approve. Naming a team waits until teams have members.
 - Nobody can approve their own release, accept a known problem for themselves, or override a block on their own deployment, unless an admin allows it for the organization. It's off to start with, and each time it happens the activity log says so. Reviewers and admins can decide on their own request for a new app either way.
 - A finding that the AI review ruled out still blocks a release until a reviewer agrees that it's not a problem. That answer lasts while the finding stays the same, also when a scan skips the AI review. It ends when a later AI review no longer rules the finding out. If the reviewer disagrees, the finding stays open whatever later reviews say.
-- Approval applies to one commit. A new commit needs a new evaluation, and a new approval if the policy requires one.
+- Approval applies to one commit, or one upload, and to the risk tier the app had. A new commit needs a new evaluation, and a new approval if the policy requires one. That it's out of date or ran out is worked out when it's read. The rules are always applied as they are now, so an approval never gets past a block, and stricter rules can ask for another.
+- Whoever can edit an app can ask. A pull request is approved apart from its branch, because merging makes a new commit.
 - Nobody approves their own request. Lowering an app's risk tier needs a reviewer.
 - Publishing shows which apps would change outcome first.
 
@@ -579,7 +580,7 @@ Reviewers and builders work together in Palouse, often from a phone.
 - Policy, standards and design system editing is built for larger screens. Phones can read them and approve changes.
 - Comments on findings, apps and approvals, with mentions. Builders can ask a question or say a fix is ready without leaving the page.
 - Notifications inside Palouse first, then by email, then web push. They're kept for 90 days. Palouse is an installable web app, and there is no native app in v1. Messages say what needs attention and link in, but leave out secrets and code.
-- Approving a business-critical release needs a recent sign-in, on any device.
+- Approving a business-critical release needs a recent sign-in, on any device. Declining one doesn't.
 - Every milestone demo includes the phone layout, and CI runs the main flows at phone size.
 
 ## 12. IT tool integrations
@@ -623,7 +624,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Fix prompt | `GET /apps/:id/fix-prompt`: open findings, or one of them, as text for a coding agent. Holds no secret values and no code |
 | Findings | `GET /findings`, `GET /findings/:id`, `POST /findings/:id/waivers`, `POST /findings/:id/state` |
 | Policies | `GET, POST /policies`, `POST /policies/:id/preview`, `POST /policies/:id/publish` |
-| Approvals | `GET, POST /approvals`, `POST /approvals/:id/decisions` |
+| Approvals | `GET /approvals`, `GET /approvals/:id`, `POST /apps/:id/approvals` (asks), `POST /approvals/:id/decisions`, `POST /approvals/:id/withdraw`. Closed to tokens |
 | Design systems | `GET, POST /design-systems`, `GET /design-systems/:id/export/:format` |
 | Standards | `GET, POST /standards`, `POST /standards/:id/publish`, `GET /build-context` |
 | Comments | `GET, POST /comments`, `PATCH /comments/:id` |

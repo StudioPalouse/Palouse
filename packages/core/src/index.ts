@@ -34,6 +34,14 @@ export {
   updateCapability,
 } from "./ai-tools.ts";
 export { createToken, deleteToken, listTokens, openToken } from "./api-tokens.ts";
+export {
+  askApproval,
+  decideApproval,
+  getApproval,
+  listApprovals,
+  tierOfApproval,
+  withdrawApproval,
+} from "./approvals.ts";
 export * from "./apps.ts";
 export {
   createArtifact,

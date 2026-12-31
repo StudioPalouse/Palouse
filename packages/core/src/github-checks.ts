@@ -29,7 +29,11 @@ const code = (s: string) => `\`${s.replace(/[\s`]+/g, " ").trim()}\``;
 /** Never neutral or skipped: GitHub counts both as passing a check that's required. */
 export function conclusionOf(status: "done" | "failed", outcome: ReleaseOutcome | null) {
   if (status === "failed" || outcome === null || outcome === "unknown") return "failure";
-  return outcome === "passed" ? "success" : outcome === "needs_approval" ? "action_required" : "failure";
+  return outcome === "passed" || outcome === "approved"
+    ? "success"
+    : outcome === "needs_approval"
+      ? "action_required"
+      : "failure";
 }
 
 /** Anyone can read the checks of a public repo, so what was found and where is only for private ones. */
@@ -57,9 +61,7 @@ export function checkText(about: {
       ? `Blocked: ${blocks.map(say).join(", ")}`
       : outcome === "needs_approval"
         ? "Nothing blocks this, but a reviewer or an admin has to approve it"
-        : warns.length
-          ? "Passed, with warnings"
-          : "Passed";
+        : `${outcome === "approved" ? "Approved" : "Passed"}${warns.length ? ", with warnings" : ""}`;
   const parts = [
     unsure && isPrivate && about.error ? plain(about.error) : "",
     [...blocks.map((c) => `- **Blocks:** ${say(c)}`), ...warns.map((c) => `- **Warning:** ${say(c)}`)].join("\n"),

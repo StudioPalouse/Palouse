@@ -67,6 +67,10 @@ const ACTIONS: Record<string, string> = {
   "incident.deleted": "deleted an incident:",
   "incident.impact_set": "recorded the impact of the incident",
   "incident.impact_removed": "took a system off the incident",
+  "release.requested": "asked to release",
+  "release.approved": "approved a release of",
+  "release.declined": "declined a release of",
+  "release.withdrawn": "withdrew the request to release",
   "ai_request.submitted": "asked for the AI tool",
   "ai_request.updated": "changed the request for the AI tool",
   "ai_request.resubmitted": "sent in a new version of the request for the AI tool",
@@ -122,6 +126,7 @@ const ACTIONS: Record<string, string> = {
   "organization.two_step_changed": "changed two-step sign-in for",
   "organization.modules_changed": "changed the modules for",
   "organization.base_images_changed": "changed the approved base images of",
+  "organization.self_approval_changed": "changed who can approve their own releases in",
   "organization.ai_review_changed": "changed the AI review for",
   "member.asked": "asked to join",
   "finding.ruling_agreed": "agreed that a finding isn't a problem in",
@@ -153,6 +158,7 @@ const FIELDS: Record<string, string> = {
   pull: "Pull request",
   aiReviewPushes: "Also for new code",
   baseImages: "Base images",
+  selfApproval: "Approving your own releases",
   title: "Job title",
   businessValue: "Why it matters",
   externalId: "ID in the system",
@@ -318,6 +324,16 @@ function Entry({ event }: { event: AuditEvent }) {
       {aboutEntry(event) && <p className="small [overflow-wrap:anywhere]">{aboutEntry(event)}</p>}
       {typed.length > 0 && <p className="small">Changed: {typed.join(", ")}</p>}
       {event.action === "app.findings_cleared" && <p className="small">Findings: {show(event.after?.cleared)}</p>}
+      {event.action.startsWith("release.") && event.after && (
+        <p className="small [overflow-wrap:anywhere]">
+          {event.after.pull ? `Pull request #${show(event.after.pull)}, ` : ""}
+          {show(event.after.code).slice(0, 7)}
+          {event.after.needed && Number(event.after.needed) > 1
+            ? `, approval ${show(event.after.approvals)} of ${show(event.after.needed)}`
+            : ""}
+          {event.after.recentSignIn === true && ", with a recent sign-in"}
+        </p>
+      )}
       {event.after?.ownRequest === true && <p className="small">Decided on their own request</p>}
       {(event.action === "scan.finished" ||
         event.action === "pull_scan.finished" ||

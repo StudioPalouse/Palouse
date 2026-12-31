@@ -8,12 +8,13 @@ import {
   type PolicyFinding,
   snapshotOf,
 } from "@palouse/policy";
-import type { PolicyView, Release, RiskTier } from "@palouse/schemas";
+import type { ApprovalRef, PolicyView, Release, RiskTier } from "@palouse/schemas";
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { type Context, inTenant } from "./context.ts";
 import { addJob } from "./jobs.ts";
 
-const { app, appSource, finding, policy, policyEvaluation, policyVersion, scan } = schema;
+const { app, appSource, approvalDecision, approvalRequest, finding, policy, policyEvaluation, policyVersion, scan } =
+  schema;
 
 type Source = { repoId: string; folder: string; branch: string } | null;
 /** Whether a scan was of what the app is linked to now. Without a repo, that's whatever was uploaded last. */
@@ -58,6 +59,58 @@ export const getPolicy = (ctx: Context): Promise<PolicyView> =>
     };
   });
 
+type Code = Pick<typeof scan.$inferSelect, "appId" | "repoId" | "folder" | "commit" | "uploadHash">;
+/**
+ * The approval that counts for some code: the newest request about exactly that commit or upload, in the same folder and
+ * for the tier that the app has now. A no replaces an earlier yes. One that expired or was withdrawn doesn't count.
+ */
+export async function approvalsOf(tx: Tx, organizationId: string, appIds: string[], now = new Date()) {
+  const rows = appIds.length
+    ? await tx
+        .select({
+          request: approvalRequest,
+          repoId: scan.repoId,
+          folder: scan.folder,
+          given: sql<number>`(select count(*)::int from ${approvalDecision} d where d.organization_id = ${approvalRequest.organizationId} and d.request_id = ${approvalRequest.id} and d.decision = 'approve')`,
+        })
+        .from(approvalRequest)
+        .innerJoin(
+          scan,
+          and(eq(scan.organizationId, approvalRequest.organizationId), eq(scan.id, approvalRequest.scanId)),
+        )
+        .innerJoin(app, and(eq(app.organizationId, approvalRequest.organizationId), eq(app.id, approvalRequest.appId)))
+        .where(
+          and(
+            eq(approvalRequest.organizationId, organizationId),
+            inArray(approvalRequest.appId, appIds),
+            eq(approvalRequest.riskTier, app.riskTier),
+            inArray(approvalRequest.state, ["waiting", "approved", "declined"]),
+          ),
+        )
+        .orderBy(desc(approvalRequest.createdAt))
+    : [];
+  return (code: Code): { ref: ApprovalRef; given: number } | null => {
+    const found = rows.find(
+      ({ request: r, ...from }) =>
+        r.appId === code.appId &&
+        r.code === (code.commit ?? code.uploadHash) &&
+        from.repoId === code.repoId &&
+        from.folder === code.folder &&
+        !(r.expiresAt && r.expiresAt <= now),
+    );
+    if (!found || found.request.state === "declined") return null;
+    const { id, state, expiresAt } = found.request;
+    return {
+      ref: {
+        id,
+        state: state === "approved" ? "approved" : "waiting",
+        expiresAt: expiresAt?.toISOString() ?? null,
+      },
+      given: found.given,
+    };
+  };
+}
+
 /** What the release rules say about each app now. Worked out every time, so a scan that got too old shows by itself. */
 export async function releasesByApp(
   tx: Tx,
@@ -78,6 +131,8 @@ export async function releasesByApp(
           repoId: scan.repoId,
           folder: scan.folder,
           branch: scan.branch,
+          commit: scan.commit,
+          uploadHash: scan.uploadHash,
         })
         .from(scan)
         .where(and(eq(scan.organizationId, organizationId), inArray(scan.appId, ids), eq(scan.kind, "code"), begun))
@@ -104,12 +159,15 @@ export async function releasesByApp(
         )
         .groupBy(finding.appId, finding.category, finding.severity, finding.confidence, finding.state, finding.decision)
     : [];
+  const approvalFor = await approvalsOf(tx, organizationId, ids, now);
   const all = new Map(
     apps.map(({ id, riskTier, source }) => {
       const last = scans.find((s) => s.appId === id && sameCode(s, source));
       const over = last && (last.status === "done" || last.status === "failed") ? last : null;
+      const approval = over && approvalFor(over);
       const facts: PolicyFacts = {
         at: now.toISOString(),
+        approvals: approval?.given ?? 0,
         scan: over?.finishedAt
           ? { result: over.status === "done" ? "done" : "failed", finishedAt: over.finishedAt.toISOString() }
           : null,
@@ -127,7 +185,7 @@ export async function releasesByApp(
       };
       const snapshot = snapshotOf(rules, riskTier);
       const release: Release = { ...evaluate(snapshot, facts), rulesVersion: published?.version ?? null };
-      return [id, { release, snapshot, facts, scanId: over?.id ?? null }];
+      return [id, { release, snapshot, facts, scanId: over?.id ?? null, approval: approval?.ref ?? null }];
     }),
   );
   return (id: string) => {
@@ -156,8 +214,10 @@ export async function recordPullRelease(
   const published = await currentRules(tx, organizationId);
   const now = new Date();
   const groups = Map.groupBy(adds, (f) => `${f.category} ${f.severity} ${f.confidence}`);
+  const approval = (await approvalsOf(tx, organizationId, [appId], now))(row);
   const facts: PolicyFacts = {
     at: now.toISOString(),
+    approvals: approval?.given ?? 0,
     scan: { result, finishedAt: now.toISOString() },
     findings: [...groups.values()].flatMap(([one, ...more]): PolicyFinding[] =>
       one
@@ -188,6 +248,29 @@ export async function recordPullRelease(
     at: now,
   });
   await addReport(tx, organizationId, row.id);
+}
+
+/** Judges a pull request again after someone decided about its code. The rules and what it adds are as they were. */
+export async function recordPullApproval(tx: Tx, row: typeof scan.$inferSelect) {
+  const { organizationId, appId } = row;
+  const last = await lastEvaluation(tx, organizationId, row.id);
+  if (!last) return;
+  const now = new Date();
+  const given = (await approvalsOf(tx, organizationId, [appId], now))(row)?.given ?? 0;
+  const facts = { ...last.facts, at: now.toISOString(), approvals: given };
+  const { outcome, checks } = evaluate(last.rules, facts);
+  const { id: _, ...same } = last;
+  await tx.insert(policyEvaluation).values({ ...same, reason: "approval", facts, outcome, checks, at: now });
+  await addReport(tx, organizationId, row.id);
+}
+export async function lastEvaluation(tx: Tx, organizationId: string, scanId: string) {
+  const [last] = await tx
+    .select()
+    .from(policyEvaluation)
+    .where(and(eq(policyEvaluation.organizationId, organizationId), eq(policyEvaluation.scanId, scanId)))
+    .orderBy(desc(policyEvaluation.at))
+    .limit(1);
+  return last;
 }
 
 /** Keeps what the rules say about an app right now. Call after the change, in the same transaction. */

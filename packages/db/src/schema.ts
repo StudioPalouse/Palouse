@@ -387,6 +387,8 @@ export const organizationSettings = pgTable("organization_settings", {
   baseImages: jsonb("base_images").$type<string[]>().notNull().default([]),
   /** Whether the AI review also reads each push, and not only the scans that a person starts. */
   aiReviewPushes: boolean("ai_review_pushes").notNull().default(false),
+  /** Whether people may approve a release they asked for themselves. */
+  selfApproval: boolean("self_approval").notNull().default(false),
 });
 
 export const member = pgTable(
@@ -1552,7 +1554,7 @@ export const policyEvaluation = pgTable(
     /** The last scan of the code. Null when there was none of what the app is linked to. */
     scanId: uuid("scan_id"),
     /** What made us look. */
-    reason: text("reason", { enum: ["scan", "tier", "finding", "pull_request"] }).notNull(),
+    reason: text("reason", { enum: ["scan", "tier", "finding", "pull_request", "approval"] }).notNull(),
     /** Null for the rules that Palouse comes with. */
     policyVersion: integer("policy_version"),
     rules: jsonb("rules").$type<Snapshot>().notNull(),
@@ -1573,6 +1575,67 @@ export const policyEvaluation = pgTable(
       columns: [t.organizationId, t.policyVersion],
       foreignColumns: [policyVersion.organizationId, policyVersion.version],
     }),
+  ],
+);
+
+/** Someone asks to release the code that one scan read. */
+export const approvalRequest = pgTable(
+  "approval_request",
+  {
+    id: id(),
+    organizationId: org(),
+    appId: uuid("app_id").notNull(),
+    scanId: uuid("scan_id").notNull(),
+    /** The commit, or the SHA-256 of an upload. An approval is only ever about this. */
+    code: text("code").notNull(),
+    /** An approval for a lower tier must not carry over, because a higher one asks for more. */
+    riskTier: text("risk_tier", { enum: ["personal", "team", "business-critical"] }).notNull(),
+    /** The rules when it was asked. Null for the default ones. */
+    policyVersion: integer("policy_version"),
+    requestedBy: text("requested_by").notNull(),
+    note: text("note").notNull(),
+    /** That it's out of date is worked out when it's read, so a new commit can't be missed. */
+    state: text("state", { enum: ["waiting", "approved", "declined", "withdrawn"] })
+      .notNull()
+      .default("waiting"),
+    decidedAt: at("decided_at"),
+    /** When an approval stops counting. */
+    expiresAt: at("expires_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    index().on(t.organizationId, t.appId, t.createdAt),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
+      "cascade",
+    ),
+    foreignKey({ columns: [t.organizationId, t.scanId], foreignColumns: [scan.organizationId, scan.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/** What each reviewer said. Insert-only. */
+export const approvalDecision = pgTable(
+  "approval_decision",
+  {
+    id: id(),
+    organizationId: org(),
+    requestId: uuid("request_id").notNull(),
+    reviewer: text("reviewer").notNull(),
+    decision: text("decision", { enum: ["approve", "decline"] }).notNull(),
+    note: text("note").notNull(),
+    /** They asked for it themselves, which an admin allowed. */
+    self: boolean("self").notNull(),
+    at: at("at").notNull(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.requestId, t.reviewer),
+    foreignKey({
+      name: "approval_decision_request_fk",
+      columns: [t.organizationId, t.requestId],
+      foreignColumns: [approvalRequest.organizationId, approvalRequest.id],
+    }).onDelete("cascade"),
   ],
 );
 
@@ -1607,6 +1670,9 @@ export const notification = pgTable(
         "ai_request_approved",
         "ai_request_rejected",
         "connection_removed",
+        "release_requested",
+        "release_approved",
+        "release_declined",
       ],
     }).notNull(),
     appId: uuid("app_id"),
@@ -1615,6 +1681,7 @@ export const notification = pgTable(
     useCaseId: uuid("use_case_id"),
     artifactId: uuid("artifact_id"),
     aiRequestId: uuid("ai_request_id"),
+    approvalId: uuid("approval_id"),
     /** Who joined or asked to, the new role, or the GitHub account. */
     detail: text("detail"),
     readAt: at("read_at"),
@@ -1622,6 +1689,10 @@ export const notification = pgTable(
   },
   (t) => [
     index().on(t.organizationId, t.userId, t.createdAt),
+    foreignKey({
+      columns: [t.organizationId, t.approvalId],
+      foreignColumns: [approvalRequest.organizationId, approvalRequest.id],
+    }).onDelete("cascade"),
     foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
       "cascade",
     ),

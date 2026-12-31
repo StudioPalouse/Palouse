@@ -20,7 +20,20 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
   const [what, name, sent]: [string, string, LinkProps] = n.useCase
     ? ["use case", n.useCase.name, { to: "/use-cases/$id", params: { id: n.useCase.id } }]
     : ["artifact", n.artifact?.name ?? "It", n.artifact ? { to: "/artifacts/$id", params: { id: n.artifact.id } } : {}];
+  const approval: LinkProps = n.approvalId
+    ? { to: "/approvals/$id", params: { id: n.approvalId } }
+    : { to: "/approvals" };
   switch (n.type) {
+    case "release_requested":
+      return {
+        title: `A release of ${app} needs approval`,
+        about: "Look at it, then approve or decline.",
+        to: approval,
+      };
+    case "release_approved":
+      return { title: `A release of ${app} was approved`, about: "It counts for that code only.", to: approval };
+    case "release_declined":
+      return { title: `A release of ${app} was declined`, about: "Read why, then fix it and ask again.", to: approval };
     case "submission_received":
       return { title: `${name} is waiting for your review`, about: `Approve this ${what} or decline it.`, to: sent };
     case "submission_approved":

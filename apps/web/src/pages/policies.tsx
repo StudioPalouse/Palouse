@@ -128,6 +128,12 @@ export function SecurityPolicy() {
           decided and when, and leaves out what people wrote.
         </li>
         <li>
+          Admins and reviewers see every request to approve a release, and decide on it. Members see those for apps they
+          added or own. Nobody can approve a release they asked for, unless an admin allows it, and the activity log
+          marks each time someone does. A business-critical release needs a sign-in from the last 15 minutes. Those log
+          entries leave out what people wrote.
+        </li>
+        <li>
           If an admin turns on the Systems module, everyone in the organization can see its systems, people and teams:
           descriptions, support contacts, status updates, logos, job titles and email addresses. That includes each
           vendor's contact person and notes, if the Vendors module is on. Admins can change them, and so can the people

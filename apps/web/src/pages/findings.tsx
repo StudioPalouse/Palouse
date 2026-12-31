@@ -26,6 +26,7 @@ import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
 import { formatMoment, plural } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
+import { AskApproval } from "./approvals.tsx";
 
 const CATEGORY: Record<FindingCategory, string> = {
   secrets: "Secret in the code",
@@ -742,19 +743,25 @@ const Notes = ({ notes }: { notes: string[] }) =>
     </p>
   ));
 
-/** Which release rules something doesn't meet. */
-function RuleResults({ checks }: { checks: CheckResult[] }) {
-  const failing = checks.filter((c) => c.result !== "pass");
-  if (!failing.length) return null;
+/** The names of the checks say what they look for, so a pass is that there was none. */
+const noneOf = (label: string) => `No ${label.replace(/^A /, "").replace(/^./, (c) => c.toLowerCase())}`;
+
+/** Which release rules something doesn't meet, or how it does on each of them. */
+export function RuleResults({ checks, all = false }: { checks: CheckResult[]; all?: boolean }) {
+  const failing = checks.filter((c) => all || c.result !== "pass");
+  if (!failing.length) return all ? <p>The release rules don't check anything for this risk tier.</p> : null;
   return (
     <ul className="flex flex-col gap-2" aria-label="Release rules">
       {failing.map((c) => (
         <li key={c.check} className="flex gap-2">
-          <span className={`pt-0.5 ${c.result === "block" ? "text-(--critical)" : "text-(--medium)"}`}>
-            <Icon name={c.result === "block" ? "block" : "warn"} />
+          <span
+            className={`pt-0.5 ${{ block: "text-(--critical)", warn: "text-(--medium)", pass: "text-(--ok)" }[c.result]}`}
+          >
+            <Icon name={({ block: "block", warn: "warn", pass: "ok" } as const)[c.result]} />
           </span>
           <span className="min-w-0">
-            <strong>{c.result === "block" ? "Blocks" : "Warning"}:</strong> {POLICY_CHECK_LABEL[c.check]}
+            <strong>{{ block: "Blocks", warn: "Warning", pass: "Pass" }[c.result]}:</strong>{" "}
+            {c.result === "pass" ? noneOf(POLICY_CHECK_LABEL[c.check]) : POLICY_CHECK_LABEL[c.check]}
             {c.findings > 0 && ` (${c.findings})`}
             {c.waiting > 0 &&
               `. The AI review ruled out ${c.waiting === c.findings ? (c.waiting === 1 ? "it" : "all of them") : c.waiting}, and a reviewer has to agree`}
@@ -766,11 +773,13 @@ function RuleResults({ checks }: { checks: CheckResult[] }) {
 }
 
 /** What the release rules say about the problems that a pull request adds. Its findings aren't the app's. */
-function PullResult({ adds, branch }: { adds: NonNullable<Scan["adds"]>; branch: string | null }) {
+function PullResult({ scan, adds }: { scan: Scan; adds: NonNullable<Scan["adds"]> }) {
+  const { branch } = scan;
   const outcome = adds.release?.outcome;
   const text = {
     blocked: "The release rules block what this pull request adds.",
-    needs_approval: "Nothing that this pull request adds is blocked. A person still approves the app's release.",
+    needs_approval: "Nothing that this pull request adds is blocked. A reviewer or an admin still has to approve it.",
+    approved: "A person approved this version of the pull request.",
     passed: "The release rules pass what this pull request adds.",
     unknown: "This scan doesn't count as a pass, so nobody knows if the pull request is safe.",
   };
@@ -786,6 +795,7 @@ function PullResult({ adds, branch }: { adds: NonNullable<Scan["adds"]>; branch:
                   {
                     blocked: "blocked",
                     needs_approval: "needs_review",
+                    approved: "approved",
                     passed: "passed",
                     unknown: "scan_failed",
                   } as const
@@ -795,6 +805,12 @@ function PullResult({ adds, branch }: { adds: NonNullable<Scan["adds"]>; branch:
           </div>
           <p className="max-w-[70ch]">{text[outcome]}</p>
           <RuleResults checks={adds.release.checks} />
+          <AskApproval
+            appId={scan.app.id}
+            scanId={scan.id}
+            approval={adds.approval}
+            needed={outcome === "needs_approval"}
+          />
           <p className="small muted">
             Only what's new compared with the last scan of {branch} counts. Nothing here changes the app until it's
             merged.
@@ -858,9 +874,9 @@ export function ReleaseStatus({ app }: { app: App }) {
     blocked: app.canEdit
       ? "The release rules block this app. Fix what's listed here, then scan it again."
       : "The release rules block this app. Its owner, reviewers and admins can see why.",
-    approved: "",
+    approved: "The release rules found nothing that blocks this app, and a person approved this version of the code.",
   }[app.status];
-  const judged = app.status === "blocked" || app.status === "needs_review" || app.status === "passed";
+  const judged = ["blocked", "needs_review", "approved", "passed"].includes(app.status);
   return (
     <section className="card flex flex-col gap-3 p-5" aria-live="polite">
       <div className="flex flex-wrap items-center gap-3">
@@ -869,6 +885,15 @@ export function ReleaseStatus({ app }: { app: App }) {
       </div>
       <p className="max-w-[70ch]">{text}</p>
       {judged && app.release && <RuleResults checks={app.release.checks} />}
+      {judged && last && app.canEdit && (
+        <AskApproval
+          key={last.id}
+          appId={app.id}
+          scanId={last.id}
+          approval={app.approval}
+          needed={app.status === "needs_review"}
+        />
+      )}
       {judged && counts && (
         <p className="max-w-[70ch]">
           Open findings: {counts}.{" "}
@@ -1152,7 +1177,7 @@ export function ScanDetail() {
               </ul>
             )}
           </section>
-          {s.finishedAt && s.adds && <PullResult adds={s.adds} branch={s.branch} />}
+          {s.finishedAt && s.adds && <PullResult scan={s} adds={s.adds} />}
           {s.review && <Review review={s.review} />}
         </div>
         <aside className="card flex flex-col gap-3.5 p-5">

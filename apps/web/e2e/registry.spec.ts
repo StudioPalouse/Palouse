@@ -344,6 +344,97 @@ test("a pull request is scanned, and the app stays as it is", async ({ page, pla
   await page.screenshot({ path: `test-results/shots/${info.project.name}-pull-request.png`, fullPage: true });
 });
 
+test("a release is asked for, and approved on this screen size", async ({ page, playwright, baseURL }, info) => {
+  test.setTimeout(120_000);
+  const size = info.project.name;
+  const { name } = REPO[size as keyof typeof REPO];
+  const shot = (what: string) => page.screenshot({ path: `test-results/shots/${size}-${what}.png`, fullPage: true });
+  const openApp = async () => {
+    await page.goto("/");
+    await page
+      .getByRole("link", { name: new RegExp(`^${name}`) })
+      .filter({ visible: true })
+      .click();
+    await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  };
+  const setTier = async (tier: string) => {
+    await openApp();
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    await page.getByLabel("Risk tier").selectOption(tier);
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("heading", { name: "Release status" })).toBeVisible();
+  };
+  await setTier("Business-critical");
+  const message = JSON.stringify({
+    action: "opened",
+    number: 8,
+    pull_request: { base: { ref: "main" } },
+    installation: { id: 7001 },
+    repository: { id: size === "desktop" ? 101 : 102 },
+  });
+  const github = await playwright.request.newContext({ baseURL: baseURL ?? "" });
+  await github.post("/api/v1/hooks/github", {
+    headers: {
+      "content-type": "application/json",
+      "x-github-event": "pull_request",
+      "x-github-delivery": randomUUID(),
+      "x-hub-signature-256": `sha256=${createHmac("sha256", "only-for-the-browser-tests").update(message).digest("hex")}`,
+    },
+    data: message,
+  });
+  await github.dispose();
+  const pulls = page.getByRole("region", { name: "Pull requests" });
+  await expect(async () => {
+    await page.reload();
+    await expect(pulls.getByRole("link", { name: /Pull request #8.*Finished/ })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await pulls.getByRole("link", { name: /Pull request #8/ }).click();
+  await page.getByRole("button", { name: "Ask for approval" }).click();
+  await page.getByLabel("Note for the reviewer").fill("Adds partial payments");
+  await check(page);
+  await shot("ask-approval");
+  await page.getByRole("button", { name: "Send request" }).click();
+  await page.getByRole("link", { name: "See the approval request" }).click();
+  await expect(page.getByText("“Adds partial payments”")).toBeVisible();
+  // This admin asked, so they can't approve it until they let people approve their own. Both screen sizes share the
+  // organization, so the other one may have allowed it already.
+  const refused = page.getByText("You asked for this, so someone else has to decide.");
+  const approve = page.getByRole("button", { name: /^Approve/ });
+  await expect(refused.or(approve)).toHaveCount(1);
+  await check(page);
+  await shot("approval-yours");
+  const request = page.url();
+
+  await page.goto("/organization");
+  const own = page.locator("#approvals");
+  await expect(own.getByRole("button")).toBeVisible();
+  if (await own.getByRole("button", { name: "Allow it" }).isVisible()) {
+    await own.getByRole("button", { name: "Allow it" }).click();
+  }
+  await expect(own.getByText("It's allowed.")).toBeVisible();
+  await check(page);
+
+  await page.goto("/approvals");
+  await expect(page.getByRole("list", { name: "Waiting for you" }).getByRole("link", { name })).toBeVisible();
+  await check(page);
+  await shot("approvals");
+  await page.goto(request);
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(page.getByText("Say why, so they know what to change")).toBeVisible();
+  await page.getByLabel("Note").fill("Totals add up");
+  await check(page);
+  await shot("approval-decide");
+  await page.getByRole("button", { name: /^Approve commit/ }).click();
+  await expect(page.getByText(/This code can be released until/)).toBeVisible();
+  await expect(page.getByText("approved it, and had asked for it too")).toBeVisible();
+  await check(page);
+  await shot("approved");
+  await page.getByRole("link", { name: "See the scan" }).click();
+  await expect(page.getByText("A person approved this version of the pull request.")).toBeVisible();
+  await check(page);
+  await setTier("Team");
+});
+
 test("combine a system that was entered twice", async ({ page }, info) => {
   const [right, wrong] = [`Workday ${info.project.name}`, `Workday HR ${info.project.name}`];
   await page.goto("/apps/new/by-hand");
@@ -606,6 +697,7 @@ test("move between organizations", async ({ page }, info) => {
     route.fulfill({ json: { notifications: [], unread: 0, waiting: false } }),
   );
   await page.route("**/api/v1/requests", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/v1/approvals", (route) => route.fulfill({ json: [] }));
   const asked: (string | null)[] = [];
   await page.route("**/api/v1/apps", async (route) => {
     asked.push(await route.request().headerValue("palouse-organization"));

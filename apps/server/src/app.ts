@@ -12,6 +12,7 @@ import {
   aiUsageInput,
   answerAgentInput,
   answerRequestInput,
+  askApprovalInput,
   auditQuery,
   type Connections,
   commentInput,
@@ -32,6 +33,7 @@ import {
   createVendorInput,
   DATASETS,
   decideAiRequestInput,
+  decideApprovalInput,
   decideRequestInput,
   deleteOrganizationInput,
   dismissSeenSystemInput,
@@ -605,6 +607,30 @@ export function createServer(deps: {
   /** Closed to tokens, because a person has to decide. */
   api.post("/findings/:id/decision", async (c) => {
     const saved = await core.decideRuledOut(c.get("ctx"), idParam(c), await body(c, ruledOutDecisionInput));
+    deps.onJob?.();
+    return c.json(saved);
+  });
+  /** Closed to tokens, because a person has to ask and a person has to decide. */
+  api.get("/approvals", async (c) => c.json(await core.listApprovals(c.get("ctx"))));
+  api.get("/approvals/:id", async (c) => c.json(await core.getApproval(c.get("ctx"), idParam(c))));
+  api.post("/apps/:id/approvals", async (c) =>
+    c.json(await core.askApproval(c.get("ctx"), idParam(c), await body(c, askApprovalInput)), 201),
+  );
+  api.post("/approvals/:id/decisions", async (c) => {
+    const ctx = c.get("ctx");
+    const input = await body(c, decideApprovalInput);
+    // Whoever may not decide hears that first, and not that they have to sign in again.
+    const confirm =
+      input.decision === "approve" &&
+      ctx.role !== "member" &&
+      (await core.tierOfApproval(ctx, idParam(c))) === "business-critical";
+    if (confirm) await checkConfirmed(c.get("signedIn"));
+    const saved = await core.decideApproval(ctx, idParam(c), input, { confirmed: confirm });
+    deps.onJob?.();
+    return c.json(saved);
+  });
+  api.post("/approvals/:id/withdraw", async (c) => {
+    const saved = await core.withdrawApproval(c.get("ctx"), idParam(c));
     deps.onJob?.();
     return c.json(saved);
   });

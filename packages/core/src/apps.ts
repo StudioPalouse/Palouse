@@ -34,6 +34,7 @@ type Row = typeof app.$inferSelect;
 const BY_OUTCOME = {
   blocked: "blocked",
   needs_approval: "needs_review",
+  approved: "approved",
   passed: "passed",
   unknown: "scan_failed",
 } as const;
@@ -95,7 +96,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
   return rows.map(({ app: row, owner, team: t, source, request }) => {
     const scanned = scans(row.id, { source, deployedUrl: row.deployedUrl });
     const editable = canEdit(ctx, row, owner?.userId ?? null);
-    const release = releases(row.id).release;
+    const { release, approval } = releases(row.id);
     const links = systems.filter(({ link }) => link.appId === row.id);
     return {
       row,
@@ -133,6 +134,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         openFindings: editable ? (scanned?.open ?? null) : null,
         openReach: editable ? (scanned?.reach ?? null) : null,
         release: editable ? release : null,
+        approval: editable ? approval : null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
       } satisfies App,

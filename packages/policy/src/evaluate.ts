@@ -28,6 +28,8 @@ export type PolicyFacts = {
   /** The last scan of the code that the app is linked to now. Partial counts as failed. */
   scan: { result: "done" | "failed"; finishedAt: string } | null;
   findings: PolicyFinding[];
+  /** How many people approved exactly this code, and still count. Older facts don't have it. */
+  approvals?: number;
 };
 /** The rules for one tier, on their own, so that an old result can be worked out again after the rules change. */
 export type Snapshot = { tier: TierRules; settings: Policy["settings"] };
@@ -81,8 +83,10 @@ export function evaluate({ tier, settings }: Snapshot, facts: PolicyFacts): Omit
       ? "unknown"
       : checks.some((c) => c.result === "block")
         ? "blocked"
-        : approvals
-          ? "needs_approval"
-          : "passed";
+        : !approvals
+          ? "passed"
+          : (facts.approvals ?? 0) >= approvals
+            ? "approved"
+            : "needs_approval";
   return { outcome, checks, approvals };
 }
