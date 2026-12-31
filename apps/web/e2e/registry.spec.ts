@@ -453,7 +453,9 @@ test("a release is asked for, and approved on this screen size", async ({ page, 
   await shot("waiver-decide");
   const finding = page.url();
   await page.goto("/approvals");
-  await expect(page.getByRole("list", { name: "Findings waiting for you" }).getByRole("link")).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Findings waiting for you" }).getByRole("link").filter({ hasText: name }),
+  ).toBeVisible();
   await check(page);
   await shot("approvals-findings");
   await page.goto(finding);
@@ -515,7 +517,9 @@ test("a system needs approval before an app may use it", async ({ page }, info) 
 
   // Approving your own requests was allowed in the test before this one.
   await page.goto("/approvals");
-  await expect(page.getByRole("list", { name: "Systems waiting for you" }).getByRole("link")).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Systems waiting for you" }).getByRole("link").filter({ hasText: name }),
+  ).toBeVisible();
   await check(page);
   await shot("approvals-systems");
   await page.goto(request);
