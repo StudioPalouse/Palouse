@@ -2,11 +2,11 @@ import { type Db, schema, type Tx, withScope } from "@palouse/db";
 import type { GitHub, RepoSummary } from "@palouse/ingest";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
-import { SCAN_PUSH } from "./auto-scans.ts";
+import { SCAN_PULL, SCAN_PUSH } from "./auto-scans.ts";
 import { addJob, type Job } from "./jobs.ts";
 import { notify } from "./notifications.ts";
 
-const { app, appSource, member, sourceConnection } = schema;
+const { app, appSource, member, pullRequest, sourceConnection } = schema;
 
 /**
  * What a message from GitHub is about. It only says where to look: a job asks GitHub how things are by then, so a
@@ -20,6 +20,8 @@ export type GitHubNews = {
   repoIds: string[] | null;
   /** For new code: the branch it's on. Only compared with the ones that apps are linked to, never kept. */
   branch?: string;
+  /** The number of the pull request that has the new code. The branch is the one it wants to change. */
+  pull?: number;
 };
 export const CHECK_CONNECTION = "check_github_connection";
 export const CHECK_REPO = "check_github_repo";
@@ -30,7 +32,7 @@ export const CHECK_REPO = "check_github_repo";
  */
 export async function takeGitHubNews(
   db: Db,
-  { delivery, installationId, repoIds, branch }: GitHubNews,
+  { delivery, installationId, repoIds, branch, pull }: GitHubNews,
 ): Promise<number> {
   const connections = await withScope(db, { installationId }, (tx) =>
     tx
@@ -53,7 +55,20 @@ export async function takeGitHubNews(
       for (const { appId, ...source } of linked) {
         if (!wanted.has(source.repoId)) continue;
         if (branch === undefined) await add(CHECK_REPO, { connectionId: id, appId }, appId);
-        else if (branch === source.branch) await add(SCAN_PUSH, { appId }, appId);
+        else if (branch !== source.branch) continue;
+        else if (pull === undefined) await add(SCAN_PUSH, { appId }, appId);
+        else {
+          const [row] = await tx
+            .insert(pullRequest)
+            .values({ organizationId, appId, number: pull, pushedAt: new Date() })
+            .onConflictDoUpdate({
+              target: [pullRequest.organizationId, pullRequest.appId, pullRequest.number],
+              // Changes nothing. It's here so that the row comes back.
+              set: { number: pull },
+            })
+            .returning({ id: pullRequest.id });
+          if (row) await add(SCAN_PULL, { pullId: row.id }, row.id);
+        }
       }
     });
   }

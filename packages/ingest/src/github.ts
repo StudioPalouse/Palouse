@@ -154,12 +154,13 @@ export function createGitHub(config: GitHubConfig = {}) {
     }
   }
 
-  type Target = { repoId: string; branch: string; private: boolean };
+  /** With `pull`, the code of that pull request. GitHub keeps it in the repo it was sent to, also when it comes from a fork. */
+  type Target = { repoId: string; branch: string; private: boolean; pull?: number | null };
   const gone = (message: string) => (error: unknown) => {
     if (error instanceof GitHubError && error.reason === "not_found") throw new GitHubError("not_found", message);
     throw error;
   };
-  /** The newest commit on a branch. The repo is found by id, so a renamed one still works. */
+  /** The newest commit on a branch or a pull request. The repo is found by id, so a renamed one still works. */
   async function newest(target: Target, installationId: string | null) {
     const token = installationId ? await installationToken(installationId) : undefined;
     const repo = await json<ApiRepo>(`/repositories/${encodeURIComponent(target.repoId)}`, { token }).catch(
@@ -172,9 +173,15 @@ export function createGitHub(config: GitHubConfig = {}) {
     if (!OWNER.test(owner) || !REPO.test(name)) throw new GitHubError("not_found", "GitHub can't find that");
     const base = `/repos/${owner}/${name}`;
     const head = await json<{ sha: string; commit: { tree: { sha: string } } }>(
-      `${base}/commits/${encodeURIComponent(target.branch)}`,
+      `${base}/commits/${encodeURIComponent(target.pull ? `refs/pull/${target.pull}/head` : target.branch)}`,
       { token },
-    ).catch(gone(`There's no branch called "${target.branch.slice(0, 100)}" anymore. Link the repo again.`));
+    ).catch(
+      gone(
+        target.pull
+          ? `GitHub can't find the code of pull request #${target.pull}.`
+          : `There's no branch called "${target.branch.slice(0, 100)}" anymore. Link the repo again.`,
+      ),
+    );
     if (!/^[0-9a-f]{6,64}$/.test(head.sha)) throw new GitHubError("unavailable", "GitHub sent something unexpected.");
     return { token, base, head };
   }

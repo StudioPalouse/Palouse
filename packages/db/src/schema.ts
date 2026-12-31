@@ -1316,7 +1316,7 @@ export const scan = pgTable(
     organizationId: org(),
     appId: uuid("app_id").notNull(),
     /** A check of the address never counts as a scan of the code. */
-    kind: text("kind", { enum: ["code", "url"] })
+    kind: text("kind", { enum: ["code", "url", "pull"] })
       .notNull()
       .default("code"),
     status: text("status", { enum: ["queued", "running", "done", "failed"] })
@@ -1332,6 +1332,8 @@ export const scan = pgTable(
     branch: text("branch"),
     folder: text("folder").notNull(),
     commit: text("commit"),
+    /** The number of the pull request. Its branch is the one that it wants to change. */
+    pull: integer("pull"),
     /** SHA-256 of the zip that was uploaded, so that a decision can be tied to exactly that code. */
     uploadHash: text("upload_hash"),
     /** The address that was checked. An app can move to another one later. */
@@ -1355,14 +1357,61 @@ export const scan = pgTable(
   (t) => [
     unique().on(t.organizationId, t.id),
     index().on(t.organizationId, t.appId, t.createdAt),
-    // One of each kind at a time for each app, however many people press Scan.
-    uniqueIndex("scan_one_active").on(t.organizationId, t.appId, t.kind).where(sql`status in ('queued', 'running')`),
+    // One of each kind at a time for each app, however many people press Scan. Pull requests don't wait for each other.
+    uniqueIndex("scan_one_active")
+      .on(t.organizationId, t.appId, t.kind, sql`coalesce(${t.pull}, 0)`)
+      .where(sql`status in ('queued', 'running')`),
     index("scan_queue").on(t.createdAt).where(sql`status in ('queued', 'running')`),
     check(
       "scan_code",
-      sql`case when kind = 'url' then url is not null and upload_hash is null and repo_id is null and full_name is null and branch is null else url is null and (upload_hash is null) = (repo_id is not null and full_name is not null and branch is not null) end`,
+      sql`(kind = 'pull') = (pull is not null) and (kind <> 'pull' or upload_hash is null) and case when kind = 'url' then url is not null and upload_hash is null and repo_id is null and full_name is null and branch is null else url is null and (upload_hash is null) = (repo_id is not null and full_name is not null and branch is not null) end`,
     ),
     foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/** A pull request into the branch that an app is linked to. Only what's needed to scan it. */
+export const pullRequest = pgTable(
+  "pull_request",
+  {
+    id: id(),
+    organizationId: org(),
+    appId: uuid("app_id").notNull(),
+    number: integer("number").notNull(),
+    /** When GitHub last said that it has new code. */
+    pushedAt: at("pushed_at").notNull(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.appId, t.number),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/** What a pull request adds, as its scan found it. Insert-only, and apart from the app's own findings. */
+export const scanFinding = pgTable(
+  "scan_finding",
+  {
+    organizationId: org(),
+    scanId: uuid("scan_id").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    category: text("category", { enum: ["secrets", "dependencies", "code", "config"] }).notNull(),
+    severity: text("severity", { enum: ["critical", "high", "medium", "low"] }).notNull(),
+    confidence: text("confidence", { enum: ["high", "medium", "low"] }).notNull(),
+    reach: text("reach", { enum: ["live", "dev"] }),
+    title: text("title").notNull(),
+    message: text("message").notNull(),
+    path: text("path").notNull(),
+    line: integer("line"),
+    snippet: jsonb("snippet").$type<{ startLine: number; text: string }>(),
+    link: text("link"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.scanId, t.fingerprint] }),
+    foreignKey({ columns: [t.organizationId, t.scanId], foreignColumns: [scan.organizationId, scan.id] }).onDelete(
       "cascade",
     ),
   ],
@@ -1495,7 +1544,7 @@ export const policyEvaluation = pgTable(
     /** The last scan of the code. Null when there was none of what the app is linked to. */
     scanId: uuid("scan_id"),
     /** What made us look. */
-    reason: text("reason", { enum: ["scan", "tier", "finding"] }).notNull(),
+    reason: text("reason", { enum: ["scan", "tier", "finding", "pull_request"] }).notNull(),
     /** Null for the rules that Palouse comes with. */
     policyVersion: integer("policy_version"),
     rules: jsonb("rules").$type<Snapshot>().notNull(),

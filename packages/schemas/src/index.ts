@@ -899,12 +899,13 @@ export const TOOL_LABEL: Record<string, string> = {
 export type ScanStatus = "queued" | "running" | "done" | "failed";
 /** In the order they happen. "updating" downloads the lists of known flaws, about once a day. "reviewing" is optional. */
 /** What started a scan. `schedule` is each night for code, and each week for a live address. */
-export const SCAN_TRIGGERS = ["manual", "push", "schedule"] as const;
+export const SCAN_TRIGGERS = ["manual", "pull_request", "push", "schedule"] as const;
 export type ScanTrigger = (typeof SCAN_TRIGGERS)[number];
 export const SCAN_STEPS = ["preparing", "updating", "reading", "checking", "reviewing", "saving"] as const;
 export type ScanStep = (typeof SCAN_STEPS)[number];
 /** A scan reads the code. A check of the address only sees what any visitor gets. */
-export type ScanKind = "code" | "url";
+/** `pull` is the code of a pull request. What it finds stays with that scan and never changes the app. */
+export type ScanKind = "code" | "url" | "pull";
 export type ScanSummary = {
   id: string;
   kind: ScanKind;
@@ -913,6 +914,8 @@ export type ScanSummary = {
   /** Whether Palouse started it by itself on a schedule: each night for code, each week for an address. */
   scheduled: boolean;
   trigger: ScanTrigger;
+  /** The number of the pull request that was scanned. */
+  pull: number | null;
   status: ScanStatus;
   /** What a running scan is doing. */
   step: ScanStep | null;
@@ -931,10 +934,21 @@ export type ScanSummary = {
   startedAt: string | null;
   finishedAt: string | null;
 };
+/** A problem that a pull request adds. It isn't one of the app's findings, because it isn't merged. */
+export type AddedFinding = Pick<
+  Finding,
+  "category" | "severity" | "confidence" | "reach" | "title" | "path" | "line"
+> & {
+  message: string;
+  snippet: { startLine: number; text: string } | null;
+  link: string | null;
+};
 export type Scan = ScanSummary & {
   app: PersonRef;
   /** Null when the code was uploaded, and for a check of an address. */
   repo: { fullName: string; url: string; folder: string } | null;
+  /** What a pull request adds to the app, and what the release rules say about that. Null for any other scan. */
+  adds: { findings: AddedFinding[]; more: boolean; release: Release | null } | null;
   files: number | null;
   /** Null when the AI review is off or didn't finish. */
   review: ScanReview | null;

@@ -38,6 +38,8 @@ type Repo = {
   symlinks?: string[];
   /** The newest commit on main. */
   head?: string;
+  /** Pull requests into main, by number. GitHub serves their code from here, also when it comes from a fork. */
+  pulls?: Record<number, { head: string; files: Record<string, string> }>;
   /** What protects its branch. */
   rules?: { type: string }[];
   commits?: { name: string; email: string; login?: string; message?: string }[];
@@ -63,6 +65,7 @@ export const repos: Record<string, Repo> = {
       "supabase/config.toml": 'project_id = "x"',
     },
     symlinks: ["CNAME"],
+    pulls: { 7: { head: "feed07", files: { "src/new.ts": "export const x = 1;\n" } } },
     commits: [lovable, tomas, tomas, { name: "Ana Diaz", email: "ana@ridgeline.example" }],
   },
   "ridgeline/tools": {
@@ -75,6 +78,7 @@ export const repos: Record<string, Repo> = {
         "# Rate lookup\n\nLooks up **contract rates** for a lane before dispatch books a carrier.\n",
       "apps/other/package.json": '{"dependencies":{"twilio":"5"}}',
     },
+    pulls: { 7: { head: "feed07", files: { "apps/rate-lookup/new.py": "x = 1\n" } } },
     commits: [{ ...tomas, message: "Add lookup\n\nCo-Authored-By: Claude <noreply@anthropic.com>" }],
   },
   "acme/public-app": { id: 201, files: { "requirements.txt": "openai==1\n# stripe\n" }, commits: [tomas] },
@@ -192,6 +196,14 @@ export async function startFakeGitHub(options: { port?: number; privateKey?: str
     if (rest === `tarball/${head}`) {
       res.writeHead(200, { "content-type": "application/x-gzip" });
       return res.end(tarball(repo.files));
+    }
+    const pull = Object.entries(repo.pulls ?? {}).find(
+      ([n, p]) => rest === `commits/refs/pull/${n}/head` || rest === `tarball/${p.head}`,
+    )?.[1];
+    if (pull && rest.startsWith("commits/")) return send(200, { sha: pull.head, commit: { tree: { sha: "7ree" } } });
+    if (pull) {
+      res.writeHead(200, { "content-type": "application/x-gzip" });
+      return res.end(tarball(pull.files));
     }
     if (rest === "branches/main") return send(200, { protected: false });
     if (rest === "rules/branches/main") return send(200, repo.rules ?? []);

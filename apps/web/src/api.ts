@@ -260,6 +260,8 @@ export const queries = {
       ["scans", appId, at, ...last.map((s) => `${s?.id} ${s?.status}`)],
       `/v1/apps/${encodeURIComponent(appId)}/scans`,
     ),
+  pullScans: (appId: string) =>
+    get<ScanSummary[]>(["scans", appId, "pull-requests"], `/v1/apps/${encodeURIComponent(appId)}/pull-requests`),
   scan: (id: string) => get<Scan>(["scan", id], `/v1/scans/${encodeURIComponent(id)}`),
   members: get<Member[]>(["members"], "/v1/members"),
   invitations: get<Invitation[]>(["invitations"], "/v1/invitations"),

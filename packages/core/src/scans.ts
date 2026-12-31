@@ -24,7 +24,7 @@ import { AppError, notFound } from "./errors.ts";
 import { addJob } from "./jobs.ts";
 import { notify } from "./notifications.ts";
 import { recordPackages } from "./packages.ts";
-import { begun, recordRelease, sameCode } from "./release.ts";
+import { begun, recordPullRelease, recordRelease, sameCode } from "./release.ts";
 import { recordSeen } from "./seen-systems.ts";
 import { ownerJoin, visibleTo } from "./visible.ts";
 
@@ -36,7 +36,9 @@ const {
   organization,
   organizationSettings,
   person,
+  policyEvaluation,
   scan,
+  scanFinding,
   scanRun,
   sourceConnection,
   user,
@@ -56,6 +58,7 @@ const summaryOf = (row: ScanRow, requestedBy: string | null): ScanSummary => ({
   url: row.url,
   scheduled: row.trigger === "schedule",
   trigger: row.trigger,
+  pull: row.pull,
   status: row.status,
   step: row.status === "running" ? row.step : null,
   requestedBy,
@@ -324,6 +327,8 @@ export type ScanJob = {
     repoId: string;
     branch: string;
     folder: string;
+    /** The pull request to read, instead of the branch. */
+    pull: number | null;
     /** Whether the repo was private when someone allowed to do that linked it. */
     private: boolean;
     /** The customer's connection to the account that owns the repo, if they have one. */
@@ -335,12 +340,12 @@ export type ScanJob = {
   baseImages: string[];
 };
 
-/** What someone asked for goes first, then new code, then the nightly scans. */
-const turn = sql`array_position(array['manual', 'push', 'schedule'], ${scan.trigger})`;
+/** What someone asked for goes first, then new code, which someone may be waiting for, then the nightly scans. */
+const turn = sql`array_position(array['manual', 'pull_request', 'push', 'schedule'], ${scan.trigger})`;
 /** Takes the scan of this kind whose turn it is, or one whose worker disappeared. */
-export async function claimScan(db: Db, kind: ScanKind = "code"): Promise<ScanJob | null> {
+export async function claimScan(db: Db, kind: "code" | "url" = "code"): Promise<ScanJob | null> {
   const free = and(
-    eq(scan.kind, kind),
+    kind === "url" ? eq(scan.kind, "url") : ne(scan.kind, "url"),
     or(eq(scan.status, "queued"), and(eq(scan.status, "running"), lt(scan.leaseUntil, new Date()))),
   );
   const waiting = await withScope(db, { worker: true }, (tx) =>
@@ -414,6 +419,7 @@ export async function claimScan(db: Db, kind: ScanKind = "code"): Promise<ScanJo
             : {
                 repoId: row.repoId,
                 branch: row.branch,
+                pull: row.pull,
                 folder: row.folder,
                 private: source?.private ?? false,
                 installationId: connection?.id ?? null,
@@ -548,6 +554,25 @@ async function isNews(tx: Tx, row: ScanRow, after: Record<string, unknown>) {
   return before?.status !== "failed" || Number(after.opened ?? 0) > 0;
 }
 
+/** A pull request isn't the app, so nothing here touches the app's findings, status or notifications. */
+async function recordPull(tx: Tx, row: ScanRow, after: Record<string, unknown>, adds: ScanFinding[]) {
+  const [found] = await tx
+    .select({ name: app.name })
+    .from(app)
+    .where(and(eq(app.organizationId, row.organizationId), eq(app.id, row.appId)));
+  await recordPullRelease(tx, row, after.result === "done" ? "done" : "failed", adds);
+  await audit(
+    tx,
+    { organizationId: row.organizationId, user: PALOUSE },
+    {
+      action: "pull_scan.finished",
+      entity: { type: "app", id: row.appId, name: found?.name ?? "" },
+      after: { pull: row.pull, ...after },
+    },
+  );
+  await afterScan(tx, row);
+}
+
 async function record(tx: Tx, row: ScanRow, after: Record<string, unknown>) {
   const [found] = await tx
     .select({ name: app.name, owner: person.userId })
@@ -590,7 +615,8 @@ async function fail(tx: Tx, row: ScanRow, error: string) {
     .update(scan)
     .set({ status: "failed", error, finishedAt: new Date(), leaseUntil: null })
     .where(and(eq(scan.organizationId, row.organizationId), eq(scan.id, row.id)));
-  await record(tx, row, { result: "failed", error });
+  const after = { result: "failed", error };
+  await (row.kind === "pull" ? recordPull(tx, row, after, []) : record(tx, row, after));
 }
 
 /** Puts a scan back in the queue, for a server that has to stop before it's done. It doesn't count as a try. */
@@ -680,6 +706,103 @@ function judged(
   return { state: "open", review, decision: null, decidedBy: null, decidedAt: null };
 }
 
+/** Why a scan doesn't count as a pass, and what to know about one that does. */
+function coverage(row: ScanRow, report: ScanReport, hidden: number, now: Date) {
+  const broken = report.runs.filter((r) => !r.ok).map((r) => TOOL_LABEL[r.tool] ?? r.tool);
+  const readsList = (tool: string) => tool === "trivy" || tool === "osv-scanner";
+  const noList = !report.vulnerabilityDataAt && report.runs.every((r) => r.ok || readsList(r.tool));
+  const error = broken.length
+    ? noList
+      ? `${broken.join(" and ")} couldn't check for known vulnerabilities, because the list of them isn't downloaded yet. A new Palouse needs a few minutes for that. Wait, then scan again. Until then this doesn't count as a pass.`
+      : row.kind === "url"
+        ? `${report.runs.find((r) => !r.ok)?.error ?? "Part of the app couldn't be read"}, so this check isn't complete. You can still see what the rest of it found.`
+        : `${broken.join(" and ")} didn't finish, so this scan doesn't count as a pass. You can still see what the others found.`
+    : hidden
+      ? `The repo keeps ${hidden === 1 ? "1 file" : `${hidden} files`} out of downloads, so nobody checked ${hidden === 1 ? "it" : "them"}. Remove "export-ignore" from its .gitattributes files, then scan again.`
+      : null;
+  const days = report.vulnerabilityDataAt
+    ? Math.floor((now.getTime() - report.vulnerabilityDataAt.getTime()) / 86_400_000)
+    : 0;
+  const old = `The list of known vulnerabilities is ${days} days old, so newer ones may be missing.`;
+  return { error, notes: days > 7 ? [...report.notes, old] : report.notes };
+}
+
+/** Stores what a pull request adds, compared with the last scan of the branch it wants to change. */
+async function finishPull(
+  tx: Tx,
+  row: ScanRow,
+  { commit, hidden }: { commit: string | null; hidden: number },
+  report: ScanReport,
+) {
+  const { organizationId, appId } = row;
+  const now = new Date();
+  const mine = and(eq(finding.organizationId, organizationId), eq(finding.appId, appId), ne(finding.state, "resolved"));
+  const known = await tx
+    .select({ fingerprint: finding.fingerprint, state: finding.state, tools: finding.tools, path: finding.path })
+    .from(finding)
+    .where(mine);
+  const [compared] = await tx
+    .select({ status: scan.status, repoId: scan.repoId, branch: scan.branch, folder: scan.folder })
+    .from(scan)
+    .where(
+      and(
+        eq(scan.organizationId, organizationId),
+        eq(scan.appId, appId),
+        eq(scan.kind, "code"),
+        inArray(scan.status, ["done", "failed"]),
+      ),
+    )
+    .orderBy(desc(scan.createdAt))
+    .limit(1);
+  const before = new Set(known.map((f) => f.fingerprint));
+  // What the live address really sends counts, as it does for the app.
+  const live = report.findings.some(isHeaderGuess) && (await headersKnown(tx, organizationId, appId));
+  const adds = report.findings.filter((f) => !before.has(f.fingerprint) && !(live && isHeaderGuess(f)));
+  const finished = new Set(hidden ? [] : report.runs.filter((r) => r.ok && r.complete).map((r) => r.tool));
+  const still = new Set(report.findings.map((f) => f.fingerprint));
+  const skipped = new Set(report.skipped);
+  const fixes = known.filter(
+    (f) =>
+      f.state === "open" && !still.has(f.fingerprint) && !skipped.has(f.path) && f.tools.every((t) => finished.has(t)),
+  ).length;
+  for (const some of chunks(adds)) {
+    await tx.insert(scanFinding).values(
+      some.map(({ fingerprint, category, severity, confidence, reach, title, message, path, line, snippet, link }) => ({
+        organizationId,
+        scanId: row.id,
+        ...{ fingerprint, category, severity, confidence, reach, title, message, path, line, snippet, link },
+      })),
+    );
+  }
+  await tx.insert(scanRun).values(report.runs.map(({ complete, ...r }) => ({ ...r, organizationId, scanId: row.id })));
+  const { error, notes } = coverage(row, report, hidden, now);
+  const nothing =
+    !compared || !sameCode(row, compared as { repoId: string; branch: string; folder: string })
+      ? [`Nobody has scanned ${row.branch} yet, so everything here counts as new. Scan the app to compare them.`]
+      : [];
+  await tx
+    .update(scan)
+    .set({
+      status: error ? "failed" : "done",
+      error,
+      commit,
+      files: report.files,
+      notes: [...nothing, ...notes],
+      vulnerabilityDataAt: report.vulnerabilityDataAt,
+      counts: {
+        ...(Object.fromEntries(
+          SEVERITIES.map((s) => [s, adds.filter((f) => f.severity === s).length]),
+        ) as SeverityCounts),
+        opened: adds.length,
+        resolved: fixes,
+      },
+      finishedAt: now,
+      leaseUntil: null,
+    })
+    .where(and(eq(scan.organizationId, organizationId), eq(scan.id, row.id)));
+  await recordPull(tx, row, { result: error ? "failed" : "done", commit, opened: adds.length, resolved: fixes }, adds);
+}
+
 /**
  * Stores what a scan found. A finding is resolved only when every tool that reported it ran and no longer
  * does, so a tool that failed can't make a problem disappear. The exception is a guess about security headers: once
@@ -705,6 +828,7 @@ export function finishScan(
     } else if (!sameCode(row, source)) {
       return fail(tx, row, "The app was linked to another repo or branch during the scan. Scan it again.");
     }
+    if (row.kind === "pull") return finishPull(tx, row, { commit, hidden }, given);
     // It was read just now, so whatever GitHub said about it before is over.
     if (row.kind === "code" && source?.problem) {
       await tx
@@ -833,21 +957,7 @@ export function finishScan(
     // Files left out of the download could be lockfiles, so the last good list stays.
     if (row.kind === "code" && report.packages && !hidden) await recordPackages(tx, row, report.packages, now);
 
-    const broken = report.runs.filter((r) => !r.ok).map((r) => TOOL_LABEL[r.tool] ?? r.tool);
-    const readsList = (tool: string) => tool === "trivy" || tool === "osv-scanner";
-    const noList = !report.vulnerabilityDataAt && report.runs.every((r) => r.ok || readsList(r.tool));
-    const error = broken.length
-      ? noList
-        ? `${broken.join(" and ")} couldn't check for known vulnerabilities, because the list of them isn't downloaded yet. A new Palouse needs a few minutes for that. Wait, then scan again. Until then this doesn't count as a pass.`
-        : row.kind === "url"
-          ? `${report.runs.find((r) => !r.ok)?.error ?? "Part of the app couldn't be read"}, so this check isn't complete. You can still see what the rest of it found.`
-          : `${broken.join(" and ")} didn't finish, so this scan doesn't count as a pass. You can still see what the others found.`
-      : hidden
-        ? `The repo keeps ${hidden === 1 ? "1 file" : `${hidden} files`} out of downloads, so nobody checked ${hidden === 1 ? "it" : "them"}. Remove "export-ignore" from its .gitattributes files, then scan again.`
-        : null;
-    const days = report.vulnerabilityDataAt
-      ? Math.floor((now.getTime() - report.vulnerabilityDataAt.getTime()) / 86_400_000)
-      : 0;
+    const { error, notes } = coverage(row, report, hidden, now);
     const counts = {
       ...(await openCounts(tx, organizationId, [appId])).bySeverity(appId),
       opened: events.filter((e) => e.type === "opened" || e.type === "reopened").length,
@@ -860,10 +970,7 @@ export function finishScan(
         error,
         commit,
         files: report.files,
-        notes:
-          days > 7
-            ? [...report.notes, `The list of known vulnerabilities is ${days} days old, so newer ones may be missing.`]
-            : report.notes,
+        notes,
         vulnerabilityDataAt: report.vulnerabilityDataAt,
         counts,
         review: report.review,
@@ -942,11 +1049,71 @@ export function listScans(ctx: Context, appId: string): Promise<ScanSummary[]> {
       .select({ scan, name: user.name })
       .from(scan)
       .leftJoin(user, eq(user.id, scan.requestedBy))
-      .where(and(eq(scan.organizationId, ctx.organizationId), eq(scan.appId, appId)))
+      .where(and(eq(scan.organizationId, ctx.organizationId), eq(scan.appId, appId), ne(scan.kind, "pull")))
       .orderBy(desc(scan.createdAt))
       .limit(50);
     return rows.map((r) => summaryOf(r.scan, r.name));
   });
+}
+
+/** The last scan of each pull request, newest first. */
+export function listPullScans(ctx: Context, appId: string): Promise<ScanSummary[]> {
+  return inTenant(ctx, async (tx) => {
+    const [found] = await tx
+      .select({ id: app.id })
+      .from(app)
+      .leftJoin(person, ownerJoin)
+      .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, appId), visibleTo(ctx)));
+    if (!found) throw notFound("App");
+    const rows = await tx
+      .selectDistinctOn([scan.pull], { scan })
+      .from(scan)
+      // Numbers belong to a repo, so the ones of a repo that was linked before don't count.
+      .innerJoin(
+        appSource,
+        and(
+          eq(appSource.organizationId, scan.organizationId),
+          eq(appSource.appId, scan.appId),
+          eq(appSource.repoId, scan.repoId),
+        ),
+      )
+      .where(and(eq(scan.organizationId, ctx.organizationId), eq(scan.appId, appId), eq(scan.kind, "pull")))
+      .orderBy(desc(scan.pull), desc(scan.createdAt))
+      .limit(20);
+    return rows.map((r) => summaryOf(r.scan, null));
+  });
+}
+
+/** What a pull request adds, and what the release rules said about it then. */
+async function addedBy(tx: Tx, row: ScanRow): Promise<Scan["adds"]> {
+  if (row.kind !== "pull") return null;
+  const rows = await tx
+    .select()
+    .from(scanFinding)
+    .where(and(eq(scanFinding.organizationId, row.organizationId), eq(scanFinding.scanId, row.id)))
+    .orderBy(
+      sql`array_position(array['critical', 'high', 'medium', 'low'], ${scanFinding.severity})`,
+      asc(scanFinding.path),
+      asc(scanFinding.line),
+      asc(scanFinding.fingerprint),
+    )
+    .limit(LIST + 1);
+  const [said] = await tx
+    .select()
+    .from(policyEvaluation)
+    .where(and(eq(policyEvaluation.organizationId, row.organizationId), eq(policyEvaluation.scanId, row.id)));
+  return {
+    findings: rows.slice(0, LIST).map(({ organizationId, scanId, fingerprint, ...f }) => f),
+    more: rows.length > LIST,
+    release: said
+      ? {
+          outcome: said.outcome,
+          checks: said.checks,
+          approvals: said.rules.tier.approval?.required ? said.rules.tier.approval.count : 0,
+          rulesVersion: said.policyVersion,
+        }
+      : null,
+  };
 }
 
 export function getScan(ctx: Context, id: string): Promise<Scan> {
@@ -969,6 +1136,7 @@ export function getScan(ctx: Context, id: string): Promise<Scan> {
       ...summaryOf(found.scan, found.name),
       app: { id: found.app.id, name: found.app.name },
       repo: fullName === null ? null : { fullName, url: `https://github.com/${fullName}`, folder },
+      adds: await addedBy(tx, found.scan),
       files,
       review: found.scan.review,
       vulnerabilityDataAt: vulnerabilityDataAt?.toISOString() ?? null,

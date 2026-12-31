@@ -4,12 +4,14 @@ import { and, count, desc, eq, gte } from "drizzle-orm";
 import { addJob } from "./jobs.ts";
 import { sameCode } from "./release.ts";
 
-const { app, appSource, scan, sourceConnection } = schema;
+const { app, appSource, pullRequest, scan, sourceConnection } = schema;
 type Source = typeof appSource.$inferSelect;
 type Job = { organizationId: string | null; payload: Record<string, string> };
 
 /** New code on a branch that an app is linked to. */
 export const SCAN_PUSH = "scan_push";
+/** New code in a pull request into a branch that an app is linked to. */
+export const SCAN_PULL = "scan_pull";
 /** Looks again each night, because a flaw can become known without anyone changing the app. */
 export const SCAN_NIGHTLY = "scan_nightly";
 
@@ -17,7 +19,7 @@ const DAY = 86_400_000;
 /** Night in the US, in hours after midnight UTC. */
 const NIGHT = 9;
 /** Apart from the limits on people, so that automatic scans can't use those up. Nightly ones are one per app anyway. */
-const PUSHES = { app: 10, organization: 200 };
+const LIMITS = { push: { app: 10, organization: 200 }, pull_request: { app: 20, organization: 200 } };
 
 export const nextNight = (now: Date): Date => {
   const night = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), NIGHT);
@@ -36,7 +38,7 @@ export function planNightly(tx: Tx, at: { organizationId: string; appId: string;
   });
 }
 
-async function tooManyPushes(tx: Tx, organizationId: string, appId: string) {
+async function tooMany(tx: Tx, organizationId: string, appId: string, trigger: keyof typeof LIMITS) {
   const since = async (ms: number, id?: string) => {
     const [row] = await tx
       .select({ n: count() })
@@ -44,14 +46,15 @@ async function tooManyPushes(tx: Tx, organizationId: string, appId: string) {
       .where(
         and(
           eq(scan.organizationId, organizationId),
-          eq(scan.trigger, "push"),
+          eq(scan.trigger, trigger),
           gte(scan.createdAt, new Date(Date.now() - ms)),
           id ? eq(scan.appId, id) : undefined,
         ),
       );
     return row?.n ?? 0;
   };
-  return (await since(3_600_000, appId)) >= PUSHES.app || (await since(DAY)) >= PUSHES.organization;
+  const most = LIMITS[trigger];
+  return (await since(3_600_000, appId)) >= most.app || (await since(DAY)) >= most.organization;
 }
 
 /**
@@ -76,7 +79,7 @@ export async function queueScan(tx: Tx, source: Source, trigger: "push" | "sched
       )
       .returning({ id: scan.id });
     if (sooner.length) return true;
-    if (await tooManyPushes(tx, organizationId, appId)) return false;
+    if (await tooMany(tx, organizationId, appId, "push")) return false;
   }
   const added = await tx
     .insert(scan)
@@ -100,6 +103,31 @@ export function scanPushed(db: Db, { organizationId, payload }: Job): Promise<bo
       .where(and(eq(appSource.organizationId, organizationId), eq(appSource.appId, appId)))
       .returning();
     return !!source && !(await retired(tx, organizationId, appId)) && queueScan(tx, source, "push");
+  });
+}
+
+async function queuePull(tx: Tx, source: Source, pull: number): Promise<boolean> {
+  const { organizationId, appId, repoId, fullName, branch, folder } = source;
+  if (await tooMany(tx, organizationId, appId, "pull_request")) return false;
+  const added = await tx
+    .insert(scan)
+    .values({ organizationId, appId, kind: "pull", trigger: "pull_request", pull, repoId, fullName, branch, folder })
+    .onConflictDoNothing()
+    .returning({ id: scan.id });
+  return added.length > 0;
+}
+
+/** After GitHub said that a pull request has new code. Works like a push, for that pull request alone. */
+export function scanPull(db: Db, { organizationId, payload }: Job): Promise<boolean> {
+  if (!organizationId) return Promise.resolve(false);
+  const mine = and(eq(pullRequest.organizationId, organizationId), eq(pullRequest.id, payload.pullId ?? ""));
+  return withScope(db, { organizationId }, async (tx) => {
+    const [about] = await tx.select().from(pullRequest).where(mine);
+    // Held first, as the end of a scan does.
+    const source = about && (await lockSource(tx, organizationId, about.appId));
+    if (!source) return false;
+    await tx.update(pullRequest).set({ pushedAt: new Date() }).where(mine);
+    return !(await retired(tx, organizationId, about.appId)) && queuePull(tx, source, about.number);
   });
 }
 
@@ -127,6 +155,21 @@ export async function afterScan(tx: Tx, row: typeof scan.$inferSelect) {
   const source = await lockSource(tx, organizationId, appId);
   // Someone linked something else, and scanning that is up to them.
   if (!source || !sameCode(row, source)) return;
+  if (row.pull !== null) {
+    const [about] = await tx
+      .select({ pushedAt: pullRequest.pushedAt })
+      .from(pullRequest)
+      .where(
+        and(
+          eq(pullRequest.organizationId, organizationId),
+          eq(pullRequest.appId, appId),
+          eq(pullRequest.number, row.pull),
+        ),
+      );
+    const newer = about && row.startedAt && about.pushedAt >= row.startedAt;
+    if (newer && !(await retired(tx, organizationId, appId))) await queuePull(tx, source, row.pull);
+    return;
+  }
   await planNightly(tx, { organizationId, appId, scanId: row.id });
   if (
     source.pushedAt &&

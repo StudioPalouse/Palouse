@@ -7,6 +7,7 @@ const READ = [
   "GET /apps",
   "GET /apps/:id",
   "GET /apps/:id/scans",
+  "GET /apps/:id/pull-requests",
   "GET /apps/:id/fix-prompt",
   "GET /apps/:id/packages",
   "GET /apps/:id/packages/download",

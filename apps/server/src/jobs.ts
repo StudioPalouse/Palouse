@@ -16,9 +16,11 @@ import {
   releaseJob,
   repeatCheck,
   SCAN_NIGHTLY,
+  SCAN_PULL,
   SCAN_PUSH,
   SUBMISSION_EMAIL,
   scanNightly,
+  scanPull,
   scanPushed,
   submissionEmail,
 } from "@palouse/core";
@@ -69,6 +71,10 @@ export const handlers = (
   ...(onScan && {
     [SCAN_PUSH]: async (job: Job) => {
       if (await scanPushed(db, job)) onScan();
+      return undefined;
+    },
+    [SCAN_PULL]: async (job: Job) => {
+      if (await scanPull(db, job)) onScan();
       return undefined;
     },
     [SCAN_NIGHTLY]: async (job: Job) => {

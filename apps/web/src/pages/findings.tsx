@@ -1,5 +1,6 @@
 import {
   type App,
+  type CheckResult,
   type FindingDetail as Detail,
   type Finding,
   type FindingCategory,
@@ -8,6 +9,7 @@ import {
   type Priority,
   packageAdvice,
   type RuledOutDecision,
+  type Scan,
   type ScanKind,
   type ScanReview,
   type ScanStatus,
@@ -740,6 +742,103 @@ const Notes = ({ notes }: { notes: string[] }) =>
     </p>
   ));
 
+/** Which release rules something doesn't meet. */
+function RuleResults({ checks }: { checks: CheckResult[] }) {
+  const failing = checks.filter((c) => c.result !== "pass");
+  if (!failing.length) return null;
+  return (
+    <ul className="flex flex-col gap-2" aria-label="Release rules">
+      {failing.map((c) => (
+        <li key={c.check} className="flex gap-2">
+          <span className={`pt-0.5 ${c.result === "block" ? "text-(--critical)" : "text-(--medium)"}`}>
+            <Icon name={c.result === "block" ? "block" : "warn"} />
+          </span>
+          <span className="min-w-0">
+            <strong>{c.result === "block" ? "Blocks" : "Warning"}:</strong> {POLICY_CHECK_LABEL[c.check]}
+            {c.findings > 0 && ` (${c.findings})`}
+            {c.waiting > 0 &&
+              `. The AI review ruled out ${c.waiting === c.findings ? (c.waiting === 1 ? "it" : "all of them") : c.waiting}, and a reviewer has to agree`}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What the release rules say about the problems that a pull request adds. Its findings aren't the app's. */
+function PullResult({ adds, branch }: { adds: NonNullable<Scan["adds"]>; branch: string | null }) {
+  const outcome = adds.release?.outcome;
+  const text = {
+    blocked: "The release rules block what this pull request adds.",
+    needs_approval: "Nothing that this pull request adds is blocked. A person still approves the app's release.",
+    passed: "The release rules pass what this pull request adds.",
+    unknown: "This scan doesn't count as a pass, so nobody knows if the pull request is safe.",
+  };
+  return (
+    <>
+      {adds.release && outcome && (
+        <section className="card flex flex-col gap-3 p-5">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2>Release rules</h2>
+            <Status
+              status={
+                (
+                  {
+                    blocked: "blocked",
+                    needs_approval: "needs_review",
+                    passed: "passed",
+                    unknown: "scan_failed",
+                  } as const
+                )[outcome]
+              }
+            />
+          </div>
+          <p className="max-w-[70ch]">{text[outcome]}</p>
+          <RuleResults checks={adds.release.checks} />
+          <p className="small muted">
+            Only what's new compared with the last scan of {branch} counts. Nothing here changes the app until it's
+            merged.
+          </p>
+        </section>
+      )}
+      {adds.findings.length > 0 && (
+        <section className="card overflow-hidden" aria-labelledby="adds">
+          <div className="border-b border-(--line) px-4 py-3">
+            <h2 id="adds">New in this pull request</h2>
+            <p className="small muted">
+              If {branch} fixed one of these since this work started, bring the pull request up to date with it.
+            </p>
+          </div>
+          {adds.more && <p className="px-4 pt-3">Showing the 1,000 most serious.</p>}
+          <ul>
+            {adds.findings.map((f, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the list never changes, and two can look the same
+              <li key={i} className="border-b border-(--line) last:border-0">
+                <details>
+                  <summary className="finding-row">
+                    <Severity level={f.severity} />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="font-semibold [overflow-wrap:anywhere]">{f.title}</span>
+                      <span className="small muted [overflow-wrap:anywhere]">
+                        {f.path}
+                        {f.line && `:${f.line}`}
+                      </span>
+                    </span>
+                  </summary>
+                  <div className="flex flex-col gap-3 border-t border-(--line) p-4">
+                    <p className="max-w-[70ch] whitespace-pre-line [overflow-wrap:anywhere]">{f.message}</p>
+                    {f.snippet && <Code snippet={f.snippet} line={f.line} />}
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
 /** Where an app stands, in words, and what its last scan found. */
 export function ReleaseStatus({ app }: { app: App }) {
   const last = app.lastScan;
@@ -762,7 +861,6 @@ export function ReleaseStatus({ app }: { app: App }) {
     approved: "",
   }[app.status];
   const judged = app.status === "blocked" || app.status === "needs_review" || app.status === "passed";
-  const failing = judged ? (app.release?.checks.filter((c) => c.result !== "pass") ?? []) : [];
   return (
     <section className="card flex flex-col gap-3 p-5" aria-live="polite">
       <div className="flex flex-wrap items-center gap-3">
@@ -770,23 +868,7 @@ export function ReleaseStatus({ app }: { app: App }) {
         <Status status={app.status} />
       </div>
       <p className="max-w-[70ch]">{text}</p>
-      {failing.length > 0 && (
-        <ul className="flex flex-col gap-2" aria-label="Release rules">
-          {failing.map((c) => (
-            <li key={c.check} className="flex gap-2">
-              <span className={`pt-0.5 ${c.result === "block" ? "text-(--critical)" : "text-(--medium)"}`}>
-                <Icon name={c.result === "block" ? "block" : "warn"} />
-              </span>
-              <span className="min-w-0">
-                <strong>{c.result === "block" ? "Blocks" : "Warning"}:</strong> {POLICY_CHECK_LABEL[c.check]}
-                {c.findings > 0 && ` (${c.findings})`}
-                {c.waiting > 0 &&
-                  `. The AI review ruled out ${c.waiting === c.findings ? (c.waiting === 1 ? "it" : "all of them") : c.waiting}, and a reviewer has to agree`}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {judged && app.release && <RuleResults checks={app.release.checks} />}
       {judged && counts && (
         <p className="max-w-[70ch]">
           Open findings: {counts}.{" "}
@@ -913,9 +995,10 @@ export function AppFindings({ app }: { app: App }) {
     ...queries.scans(app.id, [app.lastScan, app.lastCheck], app.updatedAt),
     placeholderData: keepPreviousData,
   });
-  const error = findings.error ?? history.error;
+  const pulls = useQuery({ ...queries.pullScans(app.id), enabled: !!app.source });
+  const error = findings.error ?? history.error ?? pulls.error;
   if (error) return <Alert>{error.message}</Alert>;
-  if (!history.data?.length) return null;
+  if (!history.data?.length && !pulls.data?.length) return null;
   return (
     <>
       {!!findings.data?.findings.length && (
@@ -928,24 +1011,55 @@ export function AppFindings({ app }: { app: App }) {
           <ByReach findings={findings.data.findings} />
         </section>
       )}
-      <section className="card overflow-hidden" aria-labelledby="scans">
-        <h2 id="scans" className="border-b border-(--line) px-4 py-3">
-          Scans
-        </h2>
-        <ul>
-          {history.data.map((s) => (
-            <li key={s.id} className="border-b border-(--line) last:border-0">
-              <Link to="/scans/$id" params={{ id: s.id }} className="finding-row">
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="font-semibold">{formatMoment(s.createdAt)}</span>
-                  <span className="small muted">{scanLine(s)}</span>
-                </span>
-                <ScanState status={s.status} kind={s.kind} />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {!!pulls.data?.length && (
+        <section className="card overflow-hidden" aria-labelledby="pull-requests">
+          <div className="border-b border-(--line) px-4 py-3">
+            <h2 id="pull-requests">Pull requests</h2>
+            <p className="small muted">They don't change this app's findings or status until they're merged.</p>
+          </div>
+          <ul>
+            {pulls.data.map((s) => (
+              <li key={s.id} className="border-b border-(--line) last:border-0">
+                <Link to="/scans/$id" params={{ id: s.id }} className="finding-row">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="font-semibold">Pull request #{s.pull}</span>
+                    <span className="small muted">
+                      {[
+                        s.counts && `adds ${plural(s.counts.opened, "problem")}, fixes ${s.counts.resolved}`,
+                        s.commit && `commit ${s.commit.slice(0, 7)}`,
+                        formatMoment(s.createdAt),
+                      ]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </span>
+                  </span>
+                  <ScanState status={s.status} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!!history.data?.length && (
+        <section className="card overflow-hidden" aria-labelledby="scans">
+          <h2 id="scans" className="border-b border-(--line) px-4 py-3">
+            Scans
+          </h2>
+          <ul>
+            {history.data.map((s) => (
+              <li key={s.id} className="border-b border-(--line) last:border-0">
+                <Link to="/scans/$id" params={{ id: s.id }} className="finding-row">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="font-semibold">{formatMoment(s.createdAt)}</span>
+                    <span className="small muted">{scanLine(s)}</span>
+                  </span>
+                  <ScanState status={s.status} kind={s.kind} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   );
 }
@@ -980,15 +1094,21 @@ export function ScanDetail() {
             {s.app.name}
           </Back>
         }
-        title={`${s.url === null ? "Scan" : "Address check"} from ${formatMoment(s.createdAt)}`}
+        title={
+          s.pull !== null
+            ? `Pull request #${s.pull}`
+            : `${s.url === null ? "Scan" : "Address check"} from ${formatMoment(s.createdAt)}`
+        }
         sub={
-          s.trigger === "push"
-            ? `Started by new code on ${s.branch}`
-            : s.trigger === "schedule"
-              ? `Palouse does this every ${s.kind === "url" ? "week" : "night"}`
-              : s.requestedBy
-                ? `Started by ${s.requestedBy}`
-                : "Started by someone who has left"
+          s.pull !== null
+            ? `Its code from ${formatMoment(s.createdAt)}, compared with ${s.branch}`
+            : s.trigger === "push"
+              ? `Started by new code on ${s.branch}`
+              : s.trigger === "schedule"
+                ? `Palouse does this every ${s.kind === "url" ? "week" : "night"}`
+                : s.requestedBy
+                  ? `Started by ${s.requestedBy}`
+                  : "Started by someone who has left"
         }
       />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -1000,15 +1120,17 @@ export function ScanDetail() {
             </div>
             <p className="max-w-[70ch]">
               {s.error ??
-                (s.counts
-                  ? `${s.counts.opened} new and ${s.counts.resolved} fixed. After this ${s.url === null ? "scan" : "check"}, the app had ${countsText(s.counts) || "no"} open findings.`
-                  : s.url === null
-                    ? "This usually takes a minute or two."
-                    : "This usually takes less than a minute.")}
+                (s.counts && s.pull !== null
+                  ? `It adds ${plural(s.counts.opened, "problem")} and fixes ${s.counts.resolved}.`
+                  : s.counts
+                    ? `${s.counts.opened} new and ${s.counts.resolved} fixed. After this ${s.url === null ? "scan" : "check"}, the app had ${countsText(s.counts) || "no"} open findings.`
+                    : s.url === null
+                      ? "This usually takes a minute or two."
+                      : "This usually takes less than a minute.")}
             </p>
             {!s.finishedAt && s.url === null && <Progress scan={s} />}
             <Notes notes={s.notes} />
-            {s.counts && SEVERITIES.some((level) => s.counts?.[level]) && (
+            {s.pull === null && s.counts && SEVERITIES.some((level) => s.counts?.[level]) && (
               <CopyPrompt appId={s.app.id} what="Covers everything open in the app now, for a coding agent.">
                 <Link to="/apps/$id" params={{ id: s.app.id }} hash="open-findings" className="btn">
                   See open findings
@@ -1030,6 +1152,7 @@ export function ScanDetail() {
               </ul>
             )}
           </section>
+          {s.finishedAt && s.adds && <PullResult adds={s.adds} branch={s.branch} />}
           {s.review && <Review review={s.review} />}
         </div>
         <aside className="card flex flex-col gap-3.5 p-5">
@@ -1058,7 +1181,17 @@ export function ScanDetail() {
                     <dd>{s.repo.folder}</dd>
                   </>
                 )}
-                <dt>Branch</dt>
+                {s.pull !== null && (
+                  <>
+                    <dt>Pull request</dt>
+                    <dd>
+                      <a href={`${s.repo.url}/pull/${s.pull}`} target="_blank" rel="noreferrer">
+                        #{s.pull}
+                      </a>
+                    </dd>
+                  </>
+                )}
+                <dt>{s.pull === null ? "Branch" : "Into"}</dt>
                 <dd>{s.branch}</dd>
                 <dt>Commit</dt>
                 <dd className="font-mono text-[13px]">{s.commit?.slice(0, 12) ?? "Not read"}</dd>
