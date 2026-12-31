@@ -70,6 +70,24 @@ npx palouse push --app "Invoice matcher" ~/Downloads/invoice-matcher
 
 It follows `.gitignore`, never sends `.env` files, and shows what it will send before it does. Then it waits for the scan and lists what's open. In a script, set `PALOUSE_TOKEN` and `PALOUSE_URL`, and add `--yes`. The token has to be one that can read and write.
 
+### Your own scanners
+
+Palouse can take in what CodeQL, Snyk or another scanner found, as SARIF 2.1.0. Link the app to its GitHub repo, then make a token on your account page with **Send scan results** and choose the app. Send the file with the commit and branch that the scanner looked at:
+
+```bash
+codeql database analyze ./codeql-db --format=sarif-latest --output=results.sarif
+# or
+snyk code test --sarif-file-output=results.sarif
+
+gzip -c results.sarif | curl --fail-with-body -X POST --data-binary @- \
+  -H "Authorization: Bearer $PALOUSE_RESULTS_TOKEN" \
+  "$PALOUSE_URL/api/v1/apps/$APP_ID/results?tool=codeql&commit=$(git rev-parse HEAD)&branch=main"
+```
+
+`APP_ID` is at the end of the app's address in Palouse. In GitHub Actions, keep the token as a secret, and use `$GITHUB_SHA` and `$GITHUB_REF`. For a pull request, `$GITHUB_REF` is enough for Palouse to keep the results with it.
+
+Give each scan its own name in `tool`, because a new result replaces the last one with that name. If CodeQL runs once for each language, use names such as `codeql-python` and `codeql-javascript`. A release rule can then ask for one: `scanner:codeql-python`.
+
 ### Assistants and coding agents
 
 Add `http://localhost:3100/mcp` to your agent as an MCP server, with the address of your own Palouse. It asks you to sign in, and you choose what it can do. It can look up systems, owners, vendors, incidents and AI tools, once an admin has turned on the Systems module. Disconnect it on your account page.

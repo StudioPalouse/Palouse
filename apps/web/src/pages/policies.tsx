@@ -179,8 +179,15 @@ export function SecurityPolicy() {
           vendors and their contacts, people and teams, and read use cases, artifacts, security incidents, AI tools and
           requests for them. One that can make changes can add a system or post a status update, if its person can, and
           send in a use case or an artifact, which always waits for review. It can ask for an AI tool, and record how
-          much one is used if its person can. It can't approve anything, manage people or make more tokens. We keep only
-          a scrambled copy, so we can't show it again. Admins can see and remove everyone's.
+          much one is used if its person can. One made for sending scan results can do that for one app, and read
+          nothing. No token can approve anything, manage people or make more tokens. We keep only a scrambled copy, so
+          we can't show it again. Admins can see and remove everyone's.
+        </li>
+        <li>
+          Your own scanners, such as CodeQL or Snyk, can send Palouse what they found. We read the file once and don't
+          keep it. We keep the rule, the message, the file name, the line and a link, and leave out any code in it.
+          Known kinds of secrets are taken out first. We can't check that a scanner really looked at the code, so keep
+          the token for it where only your pipeline can use it.
         </li>
         <li>
           When the Systems module is on, people can connect AI assistants and coding agents to Palouse. An agent works
@@ -275,6 +282,7 @@ export function AiPolicy() {
       <ul>
         <li>
           Findings come from scanners with fixed rules and from public lists of known flaws. These don't use AI models.
+          Results that your own scanners send are marked with the name of the scanner.
         </li>
         <li>
           AI review is an extra step that does. It's off until an admin in your organization turns it on, and an admin

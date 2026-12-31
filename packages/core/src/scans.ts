@@ -5,6 +5,7 @@ import {
   type FindingDetail,
   type FindingEventType,
   type FindingState,
+  outsideName,
   type ReachCounts,
   type RuledOutDecisionInput,
   type Scan,
@@ -13,7 +14,7 @@ import {
   type ScanSummary,
   SEVERITIES,
   type SeverityCounts,
-  TOOL_LABEL,
+  toolLabel,
   type WaiverKind,
 } from "@palouse/schemas";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
@@ -64,12 +65,13 @@ const MAX_ATTEMPTS = 2;
 const LIST = 1_000;
 const PALOUSE = { id: null, name: "Palouse" };
 
-const summaryOf = (row: ScanRow, requestedBy: string | null): ScanSummary => ({
+export const summaryOf = (row: ScanRow, requestedBy: string | null): ScanSummary => ({
   id: row.id,
   kind: row.kind,
   url: row.url,
   scheduled: row.trigger === "schedule",
   trigger: row.trigger,
+  outside: row.outsideTool,
   pull: row.pull,
   status: row.status,
   step: row.status === "running" ? row.step : null,
@@ -145,7 +147,7 @@ export function requestUploadScan(
 }
 
 /** The app and its repo, if this person may scan it. */
-async function scannable(tx: Tx, ctx: Context, appId: string) {
+export async function scannable(tx: Tx, ctx: Context, appId: string) {
   const [found] = await tx
     .select({ app, source: appSource })
     .from(app)
@@ -662,7 +664,7 @@ export function failScan(db: Db, job: ScanJob, error: string): Promise<void> {
   });
 }
 
-async function openCounts(tx: Tx, organizationId: string, appIds: string[]) {
+export async function openCounts(tx: Tx, organizationId: string, appIds: string[]) {
   const rows = appIds.length
     ? await tx
         .select({ appId: finding.appId, severity: finding.severity, reach: finding.reach, n: count() })
@@ -731,7 +733,7 @@ function judged(
 
 /** Why a scan doesn't count as a pass, and what to know about one that does. */
 function coverage(row: ScanRow, report: ScanReport, hidden: number, now: Date) {
-  const broken = report.runs.filter((r) => !r.ok).map((r) => TOOL_LABEL[r.tool] ?? r.tool);
+  const broken = report.runs.filter((r) => !r.ok).map((r) => toolLabel(r.tool));
   const readsList = (tool: string) => tool === "trivy" || tool === "osv-scanner";
   const noList = !report.vulnerabilityDataAt && report.runs.every((r) => r.ok || readsList(r.tool));
   const error = broken.length
@@ -827,6 +829,123 @@ async function finishPull(
 }
 
 /**
+ * Opens, follows and resolves an app's findings after a scan. Only a tool in `finished` can say that something is gone,
+ * and only for what it reported itself.
+ */
+export async function storeFindings(
+  tx: Tx,
+  row: ScanRow,
+  report: Pick<ScanReport, "findings" | "runs" | "skipped">,
+  { finished, fromLive = false, now }: { finished: Set<string>; fromLive?: boolean; now: Date },
+) {
+  const { organizationId, appId } = row;
+  const skipped = new Set(report.skipped);
+  const before = new Map(
+    (
+      await tx
+        .select({
+          id: finding.id,
+          fingerprint: finding.fingerprint,
+          state: finding.state,
+          tools: finding.tools,
+          ruleId: finding.ruleId,
+          path: finding.path,
+          review: finding.review,
+          decision: finding.decision,
+          decidedBy: finding.decidedBy,
+          decidedAt: finding.decidedAt,
+        })
+        .from(finding)
+        .where(and(eq(finding.organizationId, organizationId), eq(finding.appId, appId)))
+        // Held, so that a reviewer's answer can't get lost in between.
+        .for("update")
+    ).map((f) => [f.fingerprint, f]),
+  );
+  // One that was asked for and failed is there too.
+  const asked = report.runs.some((r) => r.tool === "review");
+  const values = (f: ScanFinding) => ({
+    ...f,
+    ...judged(f, before.get(f.fingerprint), asked),
+    organizationId,
+    appId,
+    // A tool that failed this time still counts as one that reported it.
+    tools: [...new Set([...f.tools, ...(before.get(f.fingerprint)?.tools ?? []).filter((t) => !finished.has(t))])],
+    firstSeenAt: now,
+    lastSeenAt: now,
+    lastScanId: row.id,
+  });
+  const events: (typeof findingEvent.$inferInsert)[] = [];
+  const event = (findingId: string, type: FindingEventType) =>
+    events.push({ organizationId, findingId, scanId: row.id, type, at: now });
+  const latest = (column: string) => sql.raw(`excluded."${column}"`);
+  for (const some of chunks(report.findings)) {
+    const saved = await tx
+      .insert(finding)
+      .values(some.map(values))
+      .onConflictDoUpdate({
+        target: [finding.organizationId, finding.appId, finding.fingerprint],
+        set: {
+          severity: latest("severity"),
+          confidence: latest("confidence"),
+          reach: latest("reach"),
+          title: latest("title"),
+          message: latest("message"),
+          path: latest("path"),
+          line: latest("line"),
+          snippet: latest("snippet"),
+          package: latest("package"),
+          link: latest("link"),
+          tools: latest("tools"),
+          review: latest("review"),
+          state: latest("state"),
+          decision: latest("decision"),
+          decidedBy: latest("decided_by"),
+          decidedAt: latest("decided_at"),
+          lastSeenAt: latest("last_seen_at"),
+          lastScanId: latest("last_scan_id"),
+        },
+      })
+      .returning({ id: finding.id, fingerprint: finding.fingerprint, state: finding.state });
+    for (const { id, fingerprint, state } of saved) {
+      const old = before.get(fingerprint)?.state;
+      if (state === "ruled_out") {
+        if (old !== "ruled_out") event(id, "ruled_out");
+      } else if (!old) event(id, "opened");
+      // Also when a review ruled it out earlier and the one in this scan failed, so it needs a person again.
+      else if (old !== "open") event(id, "reopened");
+    }
+  }
+  const still = new Set(report.findings.map((f) => f.fingerprint));
+  const gone = [...before.values()].filter(
+    (f) =>
+      f.state !== "resolved" &&
+      !still.has(f.fingerprint) &&
+      !skipped.has(f.path) &&
+      !(fromLive && isHeaderGuess(f)) &&
+      f.tools.every((t) => finished.has(t)),
+  );
+  for (const some of chunks(gone)) {
+    const ids = some.map((f) => f.id);
+    await tx
+      .update(finding)
+      .set({ state: "resolved" })
+      .where(and(eq(finding.organizationId, organizationId), inArray(finding.id, ids)));
+    for (const id of ids) event(id, "resolved");
+  }
+  // Not fixed: the live address has the answer now. What a person decided about one stays as it is.
+  const replaced = fromLive ? [...before.values()].filter((f) => f.state === "open" && isHeaderGuess(f)) : [];
+  for (const some of chunks(replaced.map((f) => f.id))) {
+    await tx
+      .update(finding)
+      .set({ state: "cleared" })
+      .where(and(eq(finding.organizationId, organizationId), inArray(finding.id, some)));
+    for (const id of some) event(id, "cleared");
+  }
+  for (const some of chunks(events)) await tx.insert(findingEvent).values(some);
+  return { events, gone, replaced };
+}
+
+/**
  * Stores what a scan found. A finding is resolved only when every tool that reported it ran and no longer
  * does, so a tool that failed can't make a problem disappear. The exception is a guess about security headers: once
  * the live address was read, what it really sends counts, whether that's better or worse.
@@ -865,110 +984,11 @@ export function finishScan(
         : given.findings.some(isHeaderGuess) && (await headersKnown(tx, organizationId, appId));
     const report = fromLive ? { ...given, findings: given.findings.filter((f) => !isHeaderGuess(f)) } : given;
     const now = new Date();
-    const before = new Map(
-      (
-        await tx
-          .select({
-            id: finding.id,
-            fingerprint: finding.fingerprint,
-            state: finding.state,
-            tools: finding.tools,
-            ruleId: finding.ruleId,
-            path: finding.path,
-            review: finding.review,
-            decision: finding.decision,
-            decidedBy: finding.decidedBy,
-            decidedAt: finding.decidedAt,
-          })
-          .from(finding)
-          .where(and(eq(finding.organizationId, organizationId), eq(finding.appId, appId)))
-          // Held, so that a reviewer's answer can't get lost in between.
-          .for("update")
-      ).map((f) => [f.fingerprint, f]),
-    );
-    const finished = new Set(hidden ? [] : report.runs.filter((r) => r.ok && r.complete).map((r) => r.tool));
-    const skipped = new Set(report.skipped);
-    // One that was asked for and failed is there too.
-    const asked = report.runs.some((r) => r.tool === "review");
-    const values = (f: ScanFinding) => ({
-      ...f,
-      ...judged(f, before.get(f.fingerprint), asked),
-      organizationId,
-      appId,
-      // A tool that failed this time still counts as one that reported it.
-      tools: [...new Set([...f.tools, ...(before.get(f.fingerprint)?.tools ?? []).filter((t) => !finished.has(t))])],
-      firstSeenAt: now,
-      lastSeenAt: now,
-      lastScanId: row.id,
+    const { events, gone, replaced } = await storeFindings(tx, row, report, {
+      finished: new Set(hidden ? [] : report.runs.filter((r) => r.ok && r.complete).map((r) => r.tool)),
+      fromLive,
+      now,
     });
-    const events: (typeof findingEvent.$inferInsert)[] = [];
-    const event = (findingId: string, type: FindingEventType) =>
-      events.push({ organizationId, findingId, scanId: row.id, type, at: now });
-    const latest = (column: string) => sql.raw(`excluded."${column}"`);
-    for (const some of chunks(report.findings)) {
-      const saved = await tx
-        .insert(finding)
-        .values(some.map(values))
-        .onConflictDoUpdate({
-          target: [finding.organizationId, finding.appId, finding.fingerprint],
-          set: {
-            severity: latest("severity"),
-            confidence: latest("confidence"),
-            reach: latest("reach"),
-            title: latest("title"),
-            message: latest("message"),
-            path: latest("path"),
-            line: latest("line"),
-            snippet: latest("snippet"),
-            package: latest("package"),
-            link: latest("link"),
-            tools: latest("tools"),
-            review: latest("review"),
-            state: latest("state"),
-            decision: latest("decision"),
-            decidedBy: latest("decided_by"),
-            decidedAt: latest("decided_at"),
-            lastSeenAt: latest("last_seen_at"),
-            lastScanId: latest("last_scan_id"),
-          },
-        })
-        .returning({ id: finding.id, fingerprint: finding.fingerprint, state: finding.state });
-      for (const { id, fingerprint, state } of saved) {
-        const old = before.get(fingerprint)?.state;
-        if (state === "ruled_out") {
-          if (old !== "ruled_out") event(id, "ruled_out");
-        } else if (!old) event(id, "opened");
-        // Also when a review ruled it out earlier and the one in this scan failed, so it needs a person again.
-        else if (old !== "open") event(id, "reopened");
-      }
-    }
-    const still = new Set(report.findings.map((f) => f.fingerprint));
-    const gone = [...before.values()].filter(
-      (f) =>
-        f.state !== "resolved" &&
-        !still.has(f.fingerprint) &&
-        !skipped.has(f.path) &&
-        !(fromLive && isHeaderGuess(f)) &&
-        f.tools.every((t) => finished.has(t)),
-    );
-    for (const some of chunks(gone)) {
-      const ids = some.map((f) => f.id);
-      await tx
-        .update(finding)
-        .set({ state: "resolved" })
-        .where(and(eq(finding.organizationId, organizationId), inArray(finding.id, ids)));
-      for (const id of ids) event(id, "resolved");
-    }
-    // Not fixed: the live address has the answer now. What a person decided about one stays as it is.
-    const replaced = fromLive ? [...before.values()].filter((f) => f.state === "open" && isHeaderGuess(f)) : [];
-    for (const some of chunks(replaced.map((f) => f.id))) {
-      await tx
-        .update(finding)
-        .set({ state: "cleared" })
-        .where(and(eq(finding.organizationId, organizationId), inArray(finding.id, some)));
-      for (const id of some) event(id, "cleared");
-    }
-    for (const some of chunks(events)) await tx.insert(findingEvent).values(some);
     await tx
       .insert(scanRun)
       .values(report.runs.map(({ complete, ...r }) => ({ ...r, organizationId, scanId: row.id })));
@@ -1074,7 +1094,7 @@ export function listScans(ctx: Context, appId: string): Promise<ScanSummary[]> {
       .select({ scan, name: user.name })
       .from(scan)
       .leftJoin(user, eq(user.id, scan.requestedBy))
-      .where(and(eq(scan.organizationId, ctx.organizationId), eq(scan.appId, appId), ne(scan.kind, "pull")))
+      .where(and(eq(scan.organizationId, ctx.organizationId), eq(scan.appId, appId), isNull(scan.pull)))
       .orderBy(desc(scan.createdAt))
       .limit(50);
     return rows.map((r) => summaryOf(r.scan, r.name));
@@ -1111,7 +1131,7 @@ export function listPullScans(ctx: Context, appId: string): Promise<ScanSummary[
 
 /** What a pull request adds, and what the release rules said about it then. */
 async function addedBy(tx: Tx, row: ScanRow): Promise<Scan["adds"]> {
-  if (row.kind !== "pull") return null;
+  if (row.pull === null) return null;
   const rows = await tx
     .select()
     .from(scanFinding)
@@ -1124,7 +1144,7 @@ async function addedBy(tx: Tx, row: ScanRow): Promise<Scan["adds"]> {
     )
     .limit(LIST + 1);
   const said = await lastEvaluation(tx, row.organizationId, row.id);
-  const approval = (await approvalsOf(tx, row.organizationId, [row.appId]))(row);
+  const approval = row.kind === "pull" ? (await approvalsOf(tx, row.organizationId, [row.appId]))(row) : null;
   return {
     findings: rows.slice(0, LIST).map(({ organizationId, scanId, fingerprint, ...f }) => f),
     more: rows.length > LIST,
@@ -1138,6 +1158,25 @@ async function addedBy(tx: Tx, row: ScanRow): Promise<Scan["adds"]> {
       : null,
     approval: approval?.ref ?? null,
   };
+}
+
+/** What the customer's own scanners last sent about the same pull request. */
+async function outsideOf(tx: Tx, row: ScanRow): Promise<ScanSummary[]> {
+  const rows = await tx
+    .selectDistinctOn([scan.outsideTool])
+    .from(scan)
+    .where(
+      and(
+        eq(scan.organizationId, row.organizationId),
+        eq(scan.appId, row.appId),
+        eq(scan.kind, "outside"),
+        eq(scan.pull, row.pull ?? 0),
+        eq(scan.repoId, row.repoId ?? ""),
+        isNull(scan.droppedAt),
+      ),
+    )
+    .orderBy(scan.outsideTool, desc(scan.createdAt));
+  return rows.map((r) => summaryOf(r, null));
 }
 
 export function getScan(ctx: Context, id: string): Promise<Scan> {
@@ -1161,6 +1200,7 @@ export function getScan(ctx: Context, id: string): Promise<Scan> {
       app: { id: found.app.id, name: found.app.name },
       repo: fullName === null ? null : { fullName, url: `https://github.com/${fullName}`, folder },
       adds: await addedBy(tx, found.scan),
+      outsideResults: found.scan.kind === "pull" ? await outsideOf(tx, found.scan) : [],
       files,
       review: found.scan.review,
       vulnerabilityDataAt: vulnerabilityDataAt?.toISOString() ?? null,
@@ -1179,6 +1219,7 @@ export const mostUrgent = [
 const findingOf = (row: FindingRow, name: string, waived: WaiverKind | null): Finding => ({
   id: row.id,
   app: { id: row.appId, name },
+  outside: row.tools.map(outsideName).find((name) => name !== null) ?? null,
   category: row.category,
   severity: row.severity,
   confidence: row.confidence,

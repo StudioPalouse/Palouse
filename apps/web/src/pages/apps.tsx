@@ -17,6 +17,7 @@ import {
   ReleaseStatus,
   useScan,
 } from "./findings.tsx";
+import { OutsideScanners } from "./outside-scanners.tsx";
 import { AppPackages } from "./packages.tsx";
 import { UploadCode } from "./upload.tsx";
 
@@ -320,6 +321,7 @@ export function AppDetail() {
           {app.canEdit && <AppFindings app={app} />}
         </div>
         <aside className="flex flex-col gap-4">
+          {!!app.outsideScanners?.length && !retired && <OutsideScanners app={app} scanners={app.outsideScanners} />}
           {app.source?.check && !retired && <GitHubCheck source={app.source} check={app.source.check} />}
           <section className="card flex flex-col gap-3.5 p-5">
             <h2>About</h2>

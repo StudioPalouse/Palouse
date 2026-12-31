@@ -2,6 +2,7 @@ import {
   type CheckResult,
   type Confidence,
   type FindingCategory,
+  isScannerCheck,
   type PolicyCheck,
   type Release,
   type RiskTier,
@@ -37,6 +38,11 @@ export type PolicyFacts = {
    * then the check isn't in the result either, so it never says that everything is fine.
    */
   sensitiveSystems?: number;
+  /**
+   * The last result from each of the customer's own scanners, for the code that the app is linked to now. Left out where
+   * nobody looked, as for a pull request, and then checks for a scanner aren't in the result.
+   */
+  scanners?: Record<string, { result: "done" | "failed"; finishedAt: string }>;
 };
 /** The rules for one tier, on their own, so that an old result can be worked out again after the rules change. */
 export type Snapshot = { tier: TierRules; settings: Policy["settings"] };
@@ -48,7 +54,7 @@ export const snapshotOf = (policy: Policy, tier: RiskTier): Snapshot => ({
 const DAY = 86_400_000;
 const sum = (list: PolicyFinding[]) => list.reduce((n, f) => n + f.count, 0);
 
-function matches(check: Exclude<PolicyCheck, "stale-scan" | "sensitive-systems">, f: PolicyFinding): boolean {
+function matches(check: PolicyCheck, f: PolicyFinding): boolean {
   if (check === "secrets") return f.category === "secrets";
   const least = check.slice("severity>=".length) as Severity;
   // Listed from the most serious down.
@@ -63,9 +69,13 @@ function run(check: PolicyCheck, level: "block" | "warn", facts: PolicyFacts, se
     findings: count,
     waiting,
   });
-  if (check === "stale-scan") {
-    const age = facts.scan ? Date.parse(facts.at) - Date.parse(facts.scan.finishedAt) : 0;
-    return result(age > days(settings.stale_scan_after) * DAY);
+  const old = (at: string) => Date.parse(facts.at) - Date.parse(at) > days(settings.stale_scan_after) * DAY;
+  if (check === "stale-scan") return result(!!facts.scan && old(facts.scan.finishedAt));
+  if (isScannerCheck(check)) {
+    const name = check.slice("scanner:".length);
+    const last = facts.scanners && Object.hasOwn(facts.scanners, name) ? facts.scanners[name] : undefined;
+    // Missing, failed and old are all the same: nobody knows what it would say about the code now.
+    return result(last?.result !== "done" || old(last.finishedAt));
   }
   if (check === "sensitive-systems") return result(!!facts.sensitiveSystems, facts.sensitiveSystems);
   const found = facts.findings.filter((f) => f.count > 0 && matches(check, f));
@@ -81,7 +91,10 @@ function run(check: PolicyCheck, level: "block" | "warn", facts: PolicyFacts, se
 
 /** What the rules say about an app. Depends only on what it's given, so the same facts always give the same answer. */
 export function evaluate({ tier, settings }: Snapshot, facts: PolicyFacts): Omit<Release, "rulesVersion"> {
-  const looked = (c: PolicyCheck) => c !== "sensitive-systems" || facts.sensitiveSystems !== undefined;
+  const looked = (c: PolicyCheck) =>
+    c === "sensitive-systems"
+      ? facts.sensitiveSystems !== undefined
+      : !isScannerCheck(c) || facts.scanners !== undefined;
   const checks = [
     ...tier.block.filter(looked).map((c) => run(c, "block", facts, settings)),
     ...tier.warn.filter(looked).map((c) => run(c, "warn", facts, settings)),

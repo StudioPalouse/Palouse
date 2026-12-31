@@ -23,6 +23,7 @@ import type {
   AskWaiverInput,
   AuditCheck,
   AuditEvent,
+  ClearResultsInput,
   ConnectedAgent,
   Connections,
   CouncilStage,
@@ -369,6 +370,8 @@ export const api = {
   downloadPackages: (id: string) => download(`/v1/apps/${id}/packages/download`),
   decideRuledOut: (id: string, decision: RuledOutDecision) =>
     call<FindingDetail>("POST", `/v1/findings/${id}/decision`, { decision }),
+  clearResults: (id: string, input: ClearResultsInput) =>
+    call<{ cleared: number }>("POST", `/v1/apps/${id}/results/clear`, input),
   clearLeftFindings: (id: string) => call<{ cleared: number }>("POST", `/v1/apps/${id}/findings/clear`),
   uploadCode: (id: string, zip: File) => call<ScanSummary>("POST", `/v1/apps/${id}/source`, zip),
   fixPrompt: (appId: string, findingId?: string) =>

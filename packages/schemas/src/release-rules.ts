@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OUTSIDE_NAME, outsideLabel } from "./outside.ts";
 
 /** Every check that release rules can name. Others arrive with the data they need. An unknown one is an error. */
 export const POLICY_CHECKS = [
@@ -10,9 +11,13 @@ export const POLICY_CHECKS = [
   "stale-scan",
   "sensitive-systems",
 ] as const;
-export type PolicyCheck = (typeof POLICY_CHECKS)[number];
+type KnownCheck = (typeof POLICY_CHECKS)[number];
+/** `scanner:codeql` asks for a complete and recent result from a scanner that the customer runs. */
+export type PolicyCheck = KnownCheck | `scanner:${string}`;
+export const isScannerCheck = (check: string): check is `scanner:${string}` =>
+  check.startsWith("scanner:") && OUTSIDE_NAME.test(check.slice("scanner:".length));
 /** What each check looks for, to follow "Blocked by" or "Warning". */
-export const POLICY_CHECK_LABEL: Record<PolicyCheck, string> = {
+const LABEL: Record<KnownCheck, string> = {
   secrets: "Leaked secrets",
   "severity>=critical": "Critical findings",
   "severity>=high": "Findings that are high or critical",
@@ -21,6 +26,15 @@ export const POLICY_CHECK_LABEL: Record<PolicyCheck, string> = {
   "stale-scan": "A scan that's too old",
   "sensitive-systems": "Systems that still need approval",
 };
+export const checkLabel = (check: PolicyCheck) =>
+  isScannerCheck(check)
+    ? `No complete, recent result from ${outsideLabel(check.slice("scanner:".length))}`
+    : LABEL[check as KnownCheck];
+/** For a check that passed. The labels say what they look for, so a pass is that there was none. */
+export const passLabel = (check: PolicyCheck) =>
+  isScannerCheck(check)
+    ? `Recent result from ${outsideLabel(check.slice("scanner:".length))}`
+    : `No ${LABEL[check as KnownCheck].replace(/^A /, "").replace(/^./, (c) => c.toLowerCase())}`;
 
 /** Unknown is for a scan that failed, was partial or never ran. It never counts as a pass. */
 export const RELEASE_OUTCOMES = ["blocked", "needs_approval", "approved", "passed", "unknown"] as const;

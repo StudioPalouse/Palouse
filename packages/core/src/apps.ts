@@ -20,7 +20,7 @@ import { audit, diff } from "./audit.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { notify } from "./notifications.ts";
-import { recordRelease, releasesByApp } from "./release.ts";
+import { outsideByApp, recordRelease, releasesByApp } from "./release.ts";
 import { linkRequest } from "./requests.ts";
 import { scansByApp } from "./scans.ts";
 import { dismissSeen, seenByApp, systemNames } from "./seen-systems.ts";
@@ -91,6 +91,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
     rows.map((r) => ({ id: r.app.id, riskTier: r.app.riskTier, source: r.source })),
   );
   const needs = await needsByApp(tx, ctx.organizationId, ids);
+  const outside = await outsideByApp(tx, ctx.organizationId, ids);
   const seen = await seenByApp(
     tx,
     ctx.organizationId,
@@ -134,6 +135,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         requestId: request && (ctx.role !== "member" || request.requestedBy === ctx.user.id) ? request.id : null,
         lastScan: editable ? (scanned?.last ?? null) : null,
         lastCheck: editable ? (scanned?.check ?? null) : null,
+        outsideScanners: editable ? outside(row.id, source) : null,
         leftFindings: editable ? (scanned?.left ?? null) : null,
         openFindings: editable ? (scanned?.open ?? null) : null,
         openReach: editable ? (scanned?.reach ?? null) : null,

@@ -83,8 +83,9 @@ export async function answerAgent(request: Request, deps: Deps): Promise<Respons
     const [, sent = ""] = /^bearer +(\S+)\s*$/i.exec(request.headers.get("authorization") ?? "") ?? [];
     if (sent.startsWith("palouse_") || !signedIn) {
       const opened = await deps.openToken(sent);
-      if (opened.ctx.token?.scope === "build-context") {
-        return refuse({ status: 403, message: 'A token with the scope "build-context" can\'t do this yet' });
+      const scope = opened.ctx.token?.scope;
+      if (scope !== "read" && scope !== "write") {
+        return refuse({ status: 403, message: `A token with the scope "${scope}" can't do this` });
       }
       await deps.check(opened, `token:${opened.ctx.token?.id}`);
       return await serve(opened, request);

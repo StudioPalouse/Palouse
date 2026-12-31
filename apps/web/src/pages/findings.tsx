@@ -1,13 +1,15 @@
 import {
   type App,
   type CheckResult,
+  checkLabel,
   type FindingDetail as Detail,
   type Finding,
   type FindingCategory,
   type FindingReview,
-  POLICY_CHECK_LABEL,
+  outsideLabel,
   type Priority,
   packageAdvice,
+  passLabel,
   type RuledOutDecision,
   type Scan,
   type ScanKind,
@@ -17,7 +19,7 @@ import {
   type ScanSummary,
   SEVERITIES,
   type SeverityCounts,
-  TOOL_LABEL,
+  toolLabel,
 } from "@palouse/schemas";
 import { Alert, Icon, type IconName, Severity, Status } from "@palouse/ui";
 import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
@@ -206,7 +208,11 @@ export function FindingList({ findings, showApp }: { findings: Finding[]; showAp
     <ul>
       {grouped(findings).map(([key, all]) => {
         const [first] = all as [Finding];
-        const place = [showApp && first.app.name, `${first.path}${first.line ? `:${first.line}` : ""}`];
+        const place = [
+          showApp && first.app.name,
+          first.path && `${first.path}${first.line ? `:${first.line}` : ""}`,
+          first.outside && `from ${outsideLabel(first.outside)}`,
+        ];
         const where = <span className="small muted [overflow-wrap:anywhere]">{place.filter(Boolean).join(", ")}</span>;
         return (
           <li key={key} className="border-b border-(--line) last:border-0">
@@ -367,7 +373,10 @@ export function FindingDetail() {
                 </>
               )}
               <dt>Found by</dt>
-              <dd>{f.tools.map((t) => TOOL_LABEL[t] ?? t).join(", ")}</dd>
+              <dd>
+                {f.tools.map(toolLabel).join(", ")}
+                {f.outside && ", your own scanner"}
+              </dd>
               <dt>Rule</dt>
               <dd className="font-mono text-[13px]">{f.ruleId}</dd>
               <dt>First seen</dt>
@@ -758,9 +767,6 @@ const Notes = ({ notes }: { notes: string[] }) =>
     </p>
   ));
 
-/** The names of the checks say what they look for, so a pass is that there was none. */
-const noneOf = (label: string) => `No ${label.replace(/^A /, "").replace(/^./, (c) => c.toLowerCase())}`;
-
 /** Which release rules something doesn't meet, or how it does on each of them. */
 export function RuleResults({ checks, all = false }: { checks: CheckResult[]; all?: boolean }) {
   const failing = checks.filter((c) => all || c.result !== "pass");
@@ -776,7 +782,7 @@ export function RuleResults({ checks, all = false }: { checks: CheckResult[]; al
           </span>
           <span className="min-w-0">
             <strong>{{ block: "Blocks", warn: "Warning", pass: "Pass" }[c.result]}:</strong>{" "}
-            {c.result === "pass" ? noneOf(POLICY_CHECK_LABEL[c.check]) : POLICY_CHECK_LABEL[c.check]}
+            {c.result === "pass" ? passLabel(c.check) : checkLabel(c.check)}
             {c.findings > 0 && ` (${c.findings})`}
             {c.waiting > 0 &&
               `. The AI review ruled out ${c.waiting === c.findings ? (c.waiting === 1 ? "it" : "all of them") : c.waiting}, and a reviewer has to agree`}
@@ -1113,16 +1119,19 @@ export function AppFindings({ app }: { app: App }) {
 const scanLine = (s: ScanSummary) =>
   [
     s.kind === "url" && "live address",
+    s.outside && `sent by ${outsideLabel(s.outside)}`,
     s.counts && `${s.counts.opened} new, ${s.counts.resolved} fixed`,
     s.commit && `commit ${s.commit.slice(0, 7)}`,
     s.uploadHash && "uploaded",
-    s.trigger === "manual"
-      ? s.requestedBy && `by ${s.requestedBy}`
-      : s.trigger === "push"
-        ? "new code"
-        : s.kind === "url"
-          ? "weekly"
-          : "nightly",
+    s.trigger === "outside"
+      ? null
+      : s.trigger === "manual"
+        ? s.requestedBy && `by ${s.requestedBy}`
+        : s.trigger === "push"
+          ? "new code"
+          : s.kind === "url"
+            ? "weekly"
+            : "nightly",
   ]
     .filter(Boolean)
     .join(", ");
@@ -1142,20 +1151,24 @@ export function ScanDetail() {
           </Back>
         }
         title={
-          s.pull !== null
-            ? `Pull request #${s.pull}`
-            : `${s.url === null ? "Scan" : "Address check"} from ${formatMoment(s.createdAt)}`
+          s.outside
+            ? `${outsideLabel(s.outside)}${s.pull === null ? "" : ` on pull request #${s.pull}`}`
+            : s.pull !== null
+              ? `Pull request #${s.pull}`
+              : `${s.url === null ? "Scan" : "Address check"} from ${formatMoment(s.createdAt)}`
         }
         sub={
-          s.pull !== null
-            ? `Its code from ${formatMoment(s.createdAt)}, compared with ${s.branch}`
-            : s.trigger === "push"
-              ? `Started by new code on ${s.branch}`
-              : s.trigger === "schedule"
-                ? `Palouse does this every ${s.kind === "url" ? "week" : "night"}`
-                : s.requestedBy
-                  ? `Started by ${s.requestedBy}`
-                  : "Started by someone who has left"
+          s.outside
+            ? `Results that your own scanner sent on ${formatMoment(s.createdAt)}`
+            : s.pull !== null
+              ? `Its code from ${formatMoment(s.createdAt)}, compared with ${s.branch}`
+              : s.trigger === "push"
+                ? `Started by new code on ${s.branch}`
+                : s.trigger === "schedule"
+                  ? `Palouse does this every ${s.kind === "url" ? "week" : "night"}`
+                  : s.requestedBy
+                    ? `Started by ${s.requestedBy}`
+                    : "Started by someone who has left"
         }
       />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -1168,9 +1181,9 @@ export function ScanDetail() {
             <p className="max-w-[70ch]">
               {s.error ??
                 (s.counts && s.pull !== null
-                  ? `It adds ${plural(s.counts.opened, "problem")} and fixes ${s.counts.resolved}.`
+                  ? `It adds ${plural(s.counts.opened, "problem")}${s.outside ? "" : ` and fixes ${s.counts.resolved}`}.`
                   : s.counts
-                    ? `${s.counts.opened} new and ${s.counts.resolved} fixed. After this ${s.url === null ? "scan" : "check"}, the app had ${countsText(s.counts) || "no"} open findings.`
+                    ? `${s.counts.opened} new and ${s.counts.resolved} fixed. After ${s.outside ? "these results" : s.url === null ? "this scan" : "this check"}, the app had ${countsText(s.counts) || "no"} open findings.`
                     : s.url === null
                       ? "This usually takes a minute or two."
                       : "This usually takes less than a minute.")}
@@ -1189,16 +1202,41 @@ export function ScanDetail() {
                 {s.runs.map((r) => (
                   <li key={r.tool} className="flex items-center gap-3 border-t border-(--line) py-2.5 last:pb-0">
                     <span className="min-w-0 flex-1">
-                      {TOOL_LABEL[r.tool] ?? r.tool} <span className="muted">{r.version}</span>
+                      {toolLabel(r.tool)} <span className="muted">{r.version}</span>
                       {r.error && <span className="small danger block">{r.error}</span>}
                     </span>
-                    <span className="muted tabular-nums">{(r.ms / 1000).toFixed(1)}s</span>
+                    {!s.outside && <span className="muted tabular-nums">{(r.ms / 1000).toFixed(1)}s</span>}
                     <ScanState status={r.ok ? "done" : "failed"} />
                   </li>
                 ))}
               </ul>
             )}
           </section>
+          {s.outsideResults.length > 0 && (
+            <section className="card overflow-hidden" aria-labelledby="outside-results">
+              <div className="border-b border-(--line) px-4 py-3">
+                <h2 id="outside-results">From your own scanners</h2>
+                <p className="small muted">The release rules don't count these until the pull request is merged.</p>
+              </div>
+              <ul>
+                {s.outsideResults.map((o) => (
+                  <li key={o.id} className="border-b border-(--line) last:border-0">
+                    <Link to="/scans/$id" params={{ id: o.id }} className="finding-row">
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="font-semibold [overflow-wrap:anywhere]">{outsideLabel(o.outside ?? "")}</span>
+                        <span className="small muted">
+                          {o.counts && `adds ${plural(o.counts.opened, "problem")}, `}
+                          {o.commit && `commit ${o.commit.slice(0, 7)}, `}
+                          {formatMoment(o.createdAt)}
+                        </span>
+                      </span>
+                      <ScanState status={o.status} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {s.finishedAt && s.adds && <PullResult scan={s} adds={s.adds} />}
           {s.review && <Review review={s.review} />}
         </div>
@@ -1251,9 +1289,13 @@ export function ScanDetail() {
                 <dd className="font-mono text-[13px] [overflow-wrap:anywhere]">{s.uploadHash}</dd>
               </>
             )}
-            <dt>{s.url === null ? "Files" : "Pages and scripts"}</dt>
-            <dd>{s.files ?? "Not read"}</dd>
-            {s.url === null && (
+            {!s.outside && (
+              <>
+                <dt>{s.url === null ? "Files" : "Pages and scripts"}</dt>
+                <dd>{s.files ?? "Not read"}</dd>
+              </>
+            )}
+            {s.url === null && !s.outside && (
               <>
                 <dt>Known flaws as of</dt>
                 <dd>{s.vulnerabilityDataAt ? formatMoment(s.vulnerabilityDataAt) : "Not read"}</dd>
@@ -1261,11 +1303,13 @@ export function ScanDetail() {
             )}
           </dl>
           <p className="small muted">
-            {s.url !== null
-              ? "Palouse only sees what any visitor gets. It doesn't sign in, send forms or try other addresses."
-              : s.repo
-                ? "Only the newest code is scanned. Secrets deleted in older commits aren't found."
-                : "The code itself wasn't kept. The SHA-256 of a zip shows if it's the same one."}
+            {s.outside
+              ? "Palouse didn't see the code that this tool read. It keeps the rule, the message, the file and the line, and no code."
+              : s.url !== null
+                ? "Palouse only sees what any visitor gets. It doesn't sign in, send forms or try other addresses."
+                : s.repo
+                  ? "Only the newest code is scanned. Secrets deleted in older commits aren't found."
+                  : "The code itself wasn't kept. The SHA-256 of a zip shows if it's the same one."}
           </p>
         </aside>
       </div>

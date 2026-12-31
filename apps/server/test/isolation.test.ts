@@ -228,6 +228,15 @@ const cases: Record<string, () => Promise<void>> = {
     expect((await a.call("POST", `/requests/${ids.request}/decision`, input)).status).toBe(404);
     expect((await b.call("GET", `/requests/${ids.request}`)).body.status).toBe("waiting");
   },
+  "POST /apps/:id/results": async () => {
+    // Only a token made for one app gets in, and one organization can't make it for another's app.
+    const input = { name: "x", scope: "results:write", appId: ids.app };
+    expect((await a.call("POST", "/tokens", input)).status).toBe(404);
+    const about = `tool=codeql&branch=main&commit=${"a".repeat(40)}`;
+    expect((await a.call("POST", `/apps/${ids.app}/results?${about}`, {})).status).toBe(403);
+  },
+  "POST /apps/:id/results/clear": async () =>
+    expect((await a.call("POST", `/apps/${ids.app}/results/clear`, { tool: "codeql" })).status).toBe(404),
   "GET /apps/:id/scans": async () => {
     expect((await b.call("GET", `/apps/${ids.app}/scans`)).body).toHaveLength(1);
     expect((await a.call("GET", `/apps/${ids.app}/scans`)).status).toBe(404);

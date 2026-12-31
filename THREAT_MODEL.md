@@ -112,6 +112,13 @@ Keep networked vulnerability database refresh separate from customer source. Tre
 3. Give the model no tools or approval authority. [Review validation](packages/review) checks cited locations and evidence. Preserve scanner severity. AI cannot dismiss leaked secrets or vulnerable packages. Keep ruled-out findings traceable.
 4. Bind results to the right app, revision and live job lease. Preserve valid findings on failure. Missing coverage, a failed tool or a failed requested review cannot establish a pass. Never infer a fix from an unread file or a stale worker result.
 
+### A customer's own scanner to findings
+
+- [The route](apps/server/src/results.ts) takes a file from a pipeline. Only a token made for one app opens it, and that token opens nothing else. A token that writes can't, or an agent could vouch for its own code.
+- Treat the file as hostile. [The reader](packages/sarif/src/outside.ts) limits its size before and after unpacking, reads one at a time, never keeps code from it, removes known secrets before cutting text, and keeps paths inside the repo and links to https.
+- A result that is missing, failed or cut short can't resolve a finding or satisfy a release rule. Nor can one about another repo, branch or folder. One tool can't resolve what another found.
+- Whoever holds the token can send a clean file for code that nobody scanned. Palouse can't detect that. It records who sent what for which commit. Our own scan still runs, and its findings aren't touched.
+
 ### Findings to the release rules
 
 The [release rules](packages/policy) decide whether an app is blocked, so changing a finding or a risk tier is a way around them. A failed, partial or missing scan is never a pass. What the AI review rules out keeps blocking until a reviewer or an admin [agrees](packages/core/src/scans.ts), and API tokens can't answer, or an agent could clear the way for its own code. Rules are read as YAML with a size and depth limit, without aliases or tags, and an unknown check is refused. Keep published rules and past results insert-only.

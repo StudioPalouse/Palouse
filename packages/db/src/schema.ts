@@ -415,6 +415,8 @@ export const apiToken = pgTable(
     userId: text("user_id").notNull(),
     name: text("name").notNull(),
     scope: text("scope", { enum: TOKEN_SCOPES }).notNull(),
+    /** The one app that it can send results for. */
+    appId: uuid("app_id"),
     hash: text("hash").notNull().unique(),
     ending: text("ending").notNull(),
     createdAt: createdAt(),
@@ -423,10 +425,14 @@ export const apiToken = pgTable(
   },
   (t) => [
     index().on(t.organizationId, t.userId),
+    check("api_token_app", sql`(scope = 'results:write') = (app_id is not null)`),
     foreignKey({
       columns: [t.organizationId, t.userId],
       foreignColumns: [member.organizationId, member.userId],
     }).onDelete("cascade"),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
+      "cascade",
+    ),
   ],
 );
 
@@ -1379,7 +1385,7 @@ export const scan = pgTable(
     organizationId: org(),
     appId: uuid("app_id").notNull(),
     /** A check of the address never counts as a scan of the code. */
-    kind: text("kind", { enum: ["code", "url", "pull"] })
+    kind: text("kind", { enum: ["code", "url", "pull", "outside"] })
       .notNull()
       .default("code"),
     status: text("status", { enum: ["queued", "running", "done", "failed"] })
@@ -1403,6 +1409,11 @@ export const scan = pgTable(
     uploadHash: text("upload_hash"),
     /** The address that was checked. An app can move to another one later. */
     url: text("url"),
+    /** Which of the customer's own scanners sent this, and the SHA-256 of what it sent, so the same file counts once. */
+    outsideTool: text("outside_tool"),
+    resultsHash: text("results_hash"),
+    /** When someone put away what this scanner sent, because it isn't used anymore. */
+    droppedAt: at("dropped_at"),
     /** Why it failed, in words for the person looking. */
     error: text("error"),
     notes: jsonb("notes").$type<string[]>().notNull().default([]),
@@ -1427,9 +1438,22 @@ export const scan = pgTable(
       .on(t.organizationId, t.appId, t.kind, sql`coalesce(${t.pull}, 0)`)
       .where(sql`status in ('queued', 'running')`),
     index("scan_queue").on(t.createdAt).where(sql`status in ('queued', 'running')`),
+    uniqueIndex("scan_results_once")
+      .on(
+        t.organizationId,
+        t.appId,
+        t.outsideTool,
+        t.commit,
+        sql`coalesce(${t.pull}, 0)`,
+        t.resultsHash,
+        t.repoId,
+        t.branch,
+        t.folder,
+      )
+      .where(sql`kind = 'outside' and dropped_at is null`),
     check(
       "scan_code",
-      sql`(kind = 'pull') = (pull is not null) and (kind <> 'pull' or upload_hash is null) and case when kind = 'url' then url is not null and upload_hash is null and repo_id is null and full_name is null and branch is null else url is null and (upload_hash is null) = (repo_id is not null and full_name is not null and branch is not null) end`,
+      sql`(kind <> 'pull' or pull is not null) and (kind in ('pull', 'outside') or pull is null) and (kind not in ('pull', 'outside') or upload_hash is null) and (kind = 'outside') = (outside_tool is not null and results_hash is not null and commit is not null) and case when kind = 'url' then url is not null and upload_hash is null and repo_id is null and full_name is null and branch is null else url is null and (upload_hash is null) = (repo_id is not null and full_name is not null and branch is not null) end`,
     ),
     foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
       "cascade",

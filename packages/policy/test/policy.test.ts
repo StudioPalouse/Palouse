@@ -105,6 +105,29 @@ describe("evaluating", () => {
     expect(find(facts(), "team")).toBeUndefined();
   });
 
+  it("asks for a complete and recent result from a scanner of your own", () => {
+    const own = snapshotOf(
+      parsePolicy(DEFAULT_POLICY_YAML.replaceAll("stale-scan,", 'stale-scan, "scanner:codeql",')),
+      "business-critical",
+    );
+    const said = (scanners?: PolicyFacts["scanners"]) =>
+      evaluate(own, { ...facts(), ...(scanners ? { scanners } : {}) }).checks.find((c) => c.check === "scanner:codeql")
+        ?.result;
+    const at = (result: "done" | "failed", n: number) => ({ codeql: { result, finishedAt: daysAgo(n) } });
+    expect(said(at("done", 1))).toBe("pass");
+    expect(said({})).toBe("block");
+    expect(said(at("failed", 1))).toBe("block");
+    expect(said(at("done", 31))).toBe("block");
+    expect(said({ semgrep: { result: "done", finishedAt: daysAgo(1) } })).toBe("block");
+    // For a pull request, nobody looked.
+    expect(said()).toBeUndefined();
+    for (const bad of ["scanner:", "scanner:Code QL", "scanner:-x", "Scanner:codeql"]) {
+      expect(() => parsePolicy(DEFAULT_POLICY_YAML.replaceAll("stale-scan,", `stale-scan, "${bad}",`))).toThrow(
+        PolicyError,
+      );
+    }
+  });
+
   it("never passes without a finished scan, whatever was found", () => {
     for (const tier of ["personal", "team", "business-critical"] as const) {
       expect(outcome({ ...facts(), scan: null }, tier)).toBe("unknown");

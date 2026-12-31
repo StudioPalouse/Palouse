@@ -989,6 +989,87 @@ test("a page left open asks for a code before inviting someone", async ({ page }
   forgive("403");
 });
 
+test("send results from your own scanner", async ({ page, playwright, baseURL }, info) => {
+  test.setTimeout(60_000);
+  const size = info.project.name;
+  const { name } = REPO[size as keyof typeof REPO];
+  // The second app is a folder of its repo. What a scanner finds outside it is left out.
+  const folder = size === "phone" ? "apps/rate-lookup/" : "";
+  const shot = (what: string) => page.screenshot({ path: `test-results/shots/${size}-${what}.png`, fullPage: true });
+  await page.goto("/account");
+  const section = page.getByRole("region", { name: "API tokens" });
+  await section.getByLabel("What is it for?").fill(`CodeQL ${size}`);
+  await section.getByLabel("What can it do?").selectOption({ label: "Send scan results" });
+  await section.getByLabel("Which app?").selectOption({ label: name });
+  await check(page);
+  await shot("results-token");
+  await section.getByRole("button", { name: "Make token" }).click();
+  const token = await section.getByLabel(`Token for CodeQL ${size}`).inputValue();
+  await expect(section.getByText(`Send scan results for ${name}.`, { exact: false })).toBeVisible();
+
+  const id = await page.evaluate(async (wanted) => {
+    const apps: { id: string; name: string }[] = await (await fetch("/api/v1/apps")).json();
+    return apps.find((a) => a.name === wanted)?.id;
+  }, name);
+  const script = await playwright.request.newContext({
+    baseURL: baseURL ?? "",
+    extraHTTPHeaders: { authorization: `Bearer ${token}` },
+    storageState: { cookies: [], origins: [] },
+  });
+  const send = (commit: string, branch: string) =>
+    script.post(`/api/v1/apps/${id}/results?tool=codeql&commit=${commit.repeat(40)}&branch=${branch}`, {
+      data: {
+        version: "2.1.0",
+        runs: [
+          {
+            tool: { driver: { name: "CodeQL", semanticVersion: "2.27.7" } },
+            results: [
+              {
+                ruleId: "js/code-injection",
+                level: "warning",
+                message: { text: "This runs text from a request as code" },
+                locations: [
+                  {
+                    physicalLocation: { artifactLocation: { uri: `${folder}src/merge.js` }, region: { startLine: 4 } },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+  const sent = await send("a", "refs/heads/main");
+  expect(sent.status(), await sent.text()).toBe(201);
+  expect((await send("a", "refs/heads/main")).status()).toBe(200);
+  await script.dispose();
+
+  await page.goto(`/apps/${id}`);
+  const card = page.getByRole("region", { name: "Your own scanners" });
+  await expect(card.getByText("1 open finding.", { exact: false })).toBeVisible();
+  await check(page);
+  await shot("own-scanners");
+  await card.getByRole("link", { name: "See the last result from CodeQL" }).click();
+  await expect(
+    page.getByText("It keeps the rule, the message, the file and the line, and no code.", { exact: false }),
+  ).toBeVisible();
+  await check(page);
+  await shot("own-scanner-result");
+
+  // Put away, because the other tests need the app as it was.
+  await page.goto(`/apps/${id}`);
+  await card.getByRole("button", { name: "Stop using CodeQL" }).click();
+  await check(page);
+  await shot("own-scanner-stop");
+  await card.getByRole("button", { name: "Yes, stop using it" }).click();
+  await expect(card).toBeHidden();
+  await check(page);
+  await page.goto("/account");
+  await section.getByRole("button", { name: `Remove the token CodeQL ${size}` }).click();
+  await section.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(section.getByText(`CodeQL ${size}`)).toBeHidden();
+});
+
 test("make an API token and use it", async ({ page, playwright, baseURL }, info) => {
   const name = `Script on ${info.project.name}`;
   await page.goto("/account");

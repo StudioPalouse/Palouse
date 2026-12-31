@@ -11,6 +11,7 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
   const app = n.app?.name ?? "An app";
   const scan: LinkProps = n.scanId ? { to: "/scans/$id", params: { id: n.scanId } } : { to: "/apps" };
   const address = n.scanKind === "url";
+  const outside = n.scanKind === "outside";
   const idea = n.request?.name ?? "an app";
   const request: LinkProps = n.request ? { to: "/apps/requests/$id", params: { id: n.request.id } } : { to: "/apps" };
   const tool = n.aiRequest?.name ?? "an AI tool";
@@ -75,14 +76,24 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
       return { title: `${name} was declined`, about: "Read why. You can change it and send it again.", to: sent };
     case "scan_done":
       return {
-        title: address ? `The live address of ${app} was checked` : `${app} was scanned`,
+        title: address
+          ? `The live address of ${app} was checked`
+          : outside
+            ? `Your own scanner sent results for ${app}`
+            : `${app} was scanned`,
         about: n.counts ? `${n.counts.opened} new and ${n.counts.resolved} fixed.` : "See what it found.",
         to: scan,
       };
     case "scan_failed":
       return address
         ? { title: `${app}'s live address couldn't be checked fully`, about: "See what went wrong.", to: scan }
-        : { title: `The scan of ${app} failed`, about: "See what went wrong, then scan again.", to: scan };
+        : outside
+          ? {
+              title: `Results sent for ${app} aren't complete`,
+              about: "See what's missing, then send them again.",
+              to: scan,
+            }
+          : { title: `The scan of ${app} failed`, about: "See what went wrong, then scan again.", to: scan };
     case "app_assigned":
       return {
         title: `You own ${app} now`,

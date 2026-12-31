@@ -1,4 +1,4 @@
-import { POLICY_CHECKS } from "@palouse/schemas";
+import { OUTSIDE_NAME, POLICY_CHECKS, type PolicyCheck } from "@palouse/schemas";
 import { z } from "zod";
 
 const LONGEST = 3_650;
@@ -9,8 +9,13 @@ const age = z
 /** "30d" is 30. */
 export const days = (value: string) => Number(value.slice(0, -1));
 
+const SCANNER = new RegExp(`^scanner:${OUTSIDE_NAME.source.slice(1)}`);
 const checks = z
-  .array(z.enum(POLICY_CHECKS, { error: `Not a check that Palouse knows. Use one of: ${POLICY_CHECKS.join(", ")}` }))
+  .array(
+    z.union([z.enum(POLICY_CHECKS), z.string().regex(SCANNER, { abort: true })], {
+      error: `Not a check that Palouse knows. Use one of: ${POLICY_CHECKS.join(", ")}, or scanner: and the name of your own scanner, such as scanner:codeql`,
+    }) as z.ZodType<PolicyCheck, PolicyCheck>,
+  )
   .refine((list) => new Set(list).size === list.length, "The same check is listed twice");
 
 const tier = z
