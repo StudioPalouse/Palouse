@@ -430,11 +430,11 @@ importers:
   packages/ui:
     dependencies:
       '@fontsource/ibm-plex-mono':
-        specifier: ^5.3.2
-        version: 5.3.2
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource/ibm-plex-sans':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.1
+        version: 6.0.1
       '@palouse/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -1010,11 +1010,11 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@fontsource/ibm-plex-mono@5.3.2':
-    resolution: {integrity: sha512-FTiS2Eikv25AeMo5qslJhEAV4VWzREQE37VzgXCd3ekccNCGaegEhJdj+rPTvAIxNbshImF1GzOcLFQR9d6T/w==}
+  '@fontsource/ibm-plex-mono@6.0.1':
+    resolution: {integrity: sha512-toZqdB27XPNgxVFgI9Tb+plJW+bYpppIKFObbFZCG31Vf5RC3e5xvRK1n7vxTTVGf3Z7qfHvFmTZ/GaawWpY5w==}
 
-  '@fontsource/ibm-plex-sans@5.3.1':
-    resolution: {integrity: sha512-hoPG0UApEs3Ih291ylTaf0nRsX8XJOC6xixDJrjyycEUtsNaEG7u4d2YSljBtxfeMtyBJYITGZXq2ssa1J4nQA==}
+  '@fontsource/ibm-plex-sans@6.0.1':
+    resolution: {integrity: sha512-wTPzf1m8ZlElMjLSAC3MC7pG/uc08PmPVh7GOzvPD7JnzCbquYXCs+UBBN5eFHd603awNg5doO+W9ketYUh6pQ==}
 
   '@hono/node-server@2.2.0':
     resolution: {integrity: sha512-eRiJ2DMgLE5RPSUmU/MApJpXf5TqK3RnGdqXldPExzX/90FdXN4o92r4TDSXowMSEJ6HSNJB6XfBiuiGsqdP4g==}
@@ -2511,9 +2511,9 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@fontsource/ibm-plex-mono@5.3.2': {}
+  '@fontsource/ibm-plex-mono@6.0.1': {}
 
-  '@fontsource/ibm-plex-sans@5.3.1': {}
+  '@fontsource/ibm-plex-sans@6.0.1': {}
 
   '@hono/node-server@2.2.0(hono@5.0.6)':
     dependencies:
