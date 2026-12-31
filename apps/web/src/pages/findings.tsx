@@ -883,13 +883,16 @@ export function ReleaseStatus({ app }: { app: App }) {
       : "Palouse hasn't scanned this app's code. It's registered by URL only, so nobody has looked at its source.",
     scanning: "Palouse is scanning the code now. It usually takes a minute or two, and you can leave this page.",
     scan_failed: last?.error ?? "The last scan failed, so nobody knows if this app is safe.",
-    needs_review:
-      "The release rules found nothing that blocks this app. A reviewer or an admin still has to approve it.",
+    needs_review: !last
+      ? "Palouse hasn't seen this app's code. Link its repo or upload it to have it scanned. If you can't, a reviewer or an admin has to approve the app for its address and the systems it uses."
+      : "The release rules found nothing that blocks this app. A reviewer or an admin still has to approve it.",
     passed: "The release rules found nothing that blocks this app, and nobody has to approve it.",
     blocked: app.canEdit
-      ? "The release rules block this app. Fix what's listed here, then scan it again."
+      ? `The release rules block this app. Fix what's listed here, then ${last ? "scan it" : "check its address"} again.`
       : "The release rules block this app. Its owner, reviewers and admins can see why.",
-    approved: "The release rules found nothing that blocks this app, and a person approved this version of the code.",
+    approved: !last
+      ? "A person approved this app for its address and the systems it uses. Palouse hasn't seen its code."
+      : "The release rules found nothing that blocks this app, and a person approved this version of the code.",
   }[app.status];
   const judged = ["blocked", "needs_review", "approved", "passed"].includes(app.status);
   return (
@@ -900,11 +903,11 @@ export function ReleaseStatus({ app }: { app: App }) {
       </div>
       <p className="max-w-[70ch]">{text}</p>
       {judged && app.release && <RuleResults checks={app.release.checks} />}
-      {judged && last && app.canEdit && (
+      {judged && app.canEdit && (
         <AskApproval
-          key={last.id}
+          key={last?.id ?? "details"}
           appId={app.id}
-          scanId={last.id}
+          scanId={last?.id ?? null}
           approval={app.approval}
           needed={app.status === "needs_review"}
         />

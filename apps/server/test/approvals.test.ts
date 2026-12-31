@@ -395,3 +395,95 @@ describe("deciding", () => {
     expect(main).toBeTruthy();
   });
 });
+
+describe("approving an app with no source", () => {
+  const systems = [{ name: "NetSuite", classification: "confidential" }];
+  const hosted = async (riskTier = "business-critical"): Promise<string> =>
+    (
+      await builder.call("POST", "/apps", {
+        name: "Expenses",
+        riskTier,
+        deployedUrl: "https://expenses.example.com",
+        urlAuthorized: true,
+        systems,
+      })
+    ).body.id;
+  const askFor = (app: string) => builder.call("POST", `/apps/${app}/approvals`, { note: "A Power App" });
+  const change = (app: string, to: object) => builder.call("PATCH", `/apps/${app}`, to);
+  const approved = async () => {
+    const app = await hosted();
+    const { status, body } = await askFor(app);
+    expect(status).toBe(201);
+    expect((await decide(body.id)).status).toBe(200);
+    expect(await statusOf(app)).toBe("approved");
+    return { app, id: body.id as string };
+  };
+
+  it("is about its address and systems, and says so in the log", async () => {
+    const app = await hosted();
+    expect(await statusOf(app)).toBe("needs_review");
+    const { body } = await askFor(app);
+    const details = { deployedUrl: "https://expenses.example.com", systems };
+    expect(body).toMatchObject({ state: "waiting", scanId: null, uploaded: false, pull: null, details });
+    expect((await askFor(app)).status).toBe(409);
+    expect((await reviewer.call("GET", "/approvals")).body).toMatchObject([
+      { id: body.id, waitsForYou: true, details },
+    ]);
+    expect((await decide(body.id)).body).toMatchObject({ state: "approved", release: { outcome: "approved" } });
+    expect(await statusOf(app)).toBe("approved");
+    expect((await log())[0]).toMatchObject({ action: "release.approved", after: { noSource: true } });
+  });
+
+  it.each([
+    ["another address", { deployedUrl: "https://other.example.com", urlAuthorized: true }],
+    ["more sensitive data", { systems: [{ name: "NetSuite", classification: "regulated" }] }],
+    ["another system", { systems: [...systems, { name: "Slack", classification: "internal" }] }],
+  ])("ends with %s", async (_, to) => {
+    const { app, id } = await approved();
+    expect((await change(app, to)).status).toBe(200);
+    expect(await statusOf(app)).toBe("needs_review");
+    expect(await stateOf(id)).toBe("outdated");
+    const [kept] = await ownerDb
+      .select()
+      .from(schema.policyEvaluation)
+      .where(eq(schema.policyEvaluation.appId, app))
+      .orderBy(desc(schema.policyEvaluation.at))
+      .limit(1);
+    expect(kept).toMatchObject({ reason: "details", outcome: "needs_approval" });
+    // The next reviewer sees what was approved before.
+    expect((await askFor(app)).body.previous).toMatchObject({ details: { systems } });
+  });
+
+  it("stays after a change that isn't about either", async () => {
+    const { app } = await approved();
+    await change(app, { description: "Adds up expenses", name: "Expense reports" });
+    expect(await statusOf(app)).toBe("approved");
+  });
+
+  it("stops counting when there's code, also when its scan fails", async () => {
+    const { app, id } = await approved();
+    const waiting = await hosted();
+    const other = (await askFor(waiting)).body.id;
+    for (const each of [app, waiting]) await scanned(each, randomUUID(), { status: "failed" });
+    expect(await statusOf(app)).toBe("scan_failed");
+    expect(await stateOf(id)).toBe("outdated");
+    expect((await decide(other)).status).toBe(409);
+    expect((await askFor(app)).status).toBe(409);
+  });
+
+  it("isn't possible while a scan runs, or for a tier that needs no approval", async () => {
+    const app = await hosted();
+    await scanned(app, randomUUID(), { status: "running", finishedAt: null });
+    expect((await askFor(app)).status).toBe(409);
+    const team = await hosted("team");
+    expect(await statusOf(team)).toBe("not_scanned");
+    expect((await askFor(team)).status).toBe(409);
+  });
+
+  it("doesn't get past a problem that was found at the address", async () => {
+    const { app } = await approved();
+    const check = await scanned(app, "", { kind: "url", uploadHash: null, url: "https://expenses.example.com" });
+    await found(app, check, { severity: "critical", path: "https://expenses.example.com/app.js" });
+    expect(await statusOf(app)).toBe("blocked");
+  });
+});

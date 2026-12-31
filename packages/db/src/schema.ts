@@ -5,6 +5,7 @@ import {
   AI_REQUEST_KINDS,
   AI_REQUEST_STATUSES,
   AI_STEP_STATUSES,
+  type AppDetails,
   type AppSystemInput,
   ARTIFACT_STATUSES,
   ARTIFACT_TYPES,
@@ -1554,7 +1555,7 @@ export const policyEvaluation = pgTable(
     /** The last scan of the code. Null when there was none of what the app is linked to. */
     scanId: uuid("scan_id"),
     /** What made us look. */
-    reason: text("reason", { enum: ["scan", "tier", "finding", "pull_request", "approval"] }).notNull(),
+    reason: text("reason", { enum: ["scan", "tier", "finding", "pull_request", "approval", "details"] }).notNull(),
     /** Null for the rules that Palouse comes with. */
     policyVersion: integer("policy_version"),
     rules: jsonb("rules").$type<Snapshot>().notNull(),
@@ -1585,8 +1586,10 @@ export const approvalRequest = pgTable(
     id: id(),
     organizationId: org(),
     appId: uuid("app_id").notNull(),
-    scanId: uuid("scan_id").notNull(),
-    /** The commit, or the SHA-256 of an upload. An approval is only ever about this. */
+    /** Null for an app with no source, which is approved for its details. */
+    scanId: uuid("scan_id"),
+    details: jsonb("details").$type<AppDetails>(),
+    /** The commit, or the SHA-256 of an upload or of the details. An approval is only ever about this. */
     code: text("code").notNull(),
     /** An approval for a lower tier must not carry over, because a higher one asks for more. */
     riskTier: text("risk_tier", { enum: ["personal", "team", "business-critical"] }).notNull(),
@@ -1606,6 +1609,7 @@ export const approvalRequest = pgTable(
   (t) => [
     unique().on(t.organizationId, t.id),
     index().on(t.organizationId, t.appId, t.createdAt),
+    check("approval_request_about", sql`(scan_id is null) = (details is not null)`),
     foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
       "cascade",
     ),

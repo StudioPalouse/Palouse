@@ -58,7 +58,8 @@ export type RuledOutDecision = RuledOutDecisionInput["decision"];
 
 /** Asks for approval of the code that one scan read. */
 export const askApprovalInput = z.strictObject({
-  scanId: z.uuid(),
+  /** Without it, the app has no source and is approved for its address and details. */
+  scanId: z.uuid().optional(),
   note: z.string().trim().max(1_000, "Use 1,000 characters or fewer").default(""),
 });
 export type AskApprovalInput = z.input<typeof askApprovalInput>;

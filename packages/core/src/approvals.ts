@@ -8,7 +8,8 @@ import type {
   DecideApprovalInput,
   RiskTier,
 } from "@palouse/schemas";
-import { and, asc, desc, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { detailsByApp } from "./app-details.ts";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
@@ -34,6 +35,7 @@ const codeOf = (row: Pick<ScanRow, "commit" | "uploadHash">) => row.commit ?? ro
 /** Says whether code is still the newest of its branch or pull request, in the place that the app is linked to now. */
 async function currentCode(tx: Tx, organizationId: string, appIds: string[]) {
   if (!appIds.length) return () => false;
+  const about = await detailsByApp(tx, organizationId, appIds);
   const sources = await tx
     .select()
     .from(appSource)
@@ -50,8 +52,16 @@ async function currentCode(tx: Tx, organizationId: string, appIds: string[]) {
       ),
     )
     .orderBy(scan.appId, scan.kind, scan.pull, desc(scan.createdAt));
-  return (code: string, row: ScanRow) => {
-    const source = sources.find((s) => s.appId === row.appId);
+  const uploads = await tx
+    .selectDistinctOn([scan.appId], { appId: scan.appId, repoId: scan.repoId })
+    .from(scan)
+    .where(and(eq(scan.organizationId, organizationId), inArray(scan.appId, appIds), eq(scan.kind, "code")))
+    .orderBy(scan.appId, desc(scan.createdAt))
+    .then((rows) => rows.filter((s) => s.repoId === null));
+  return (appId: string, code: string, row: ScanRow | null) => {
+    const source = sources.find((s) => s.appId === appId);
+    // Once there is code, that's what has to be approved.
+    if (!row) return !source && !uploads.some((s) => s.appId === appId) && about(appId)?.code === code;
     const last = newest.find((s) => s.appId === row.appId && s.kind === row.kind && s.pull === row.pull);
     return !!last && codeOf(last) === code && sameCode(row, source) && sameCode(last, source);
   };
@@ -61,14 +71,15 @@ type IsCurrent = Awaited<ReturnType<typeof currentCode>>;
 function stateOf({ request, scan: from, app: about }: Selected, isCurrent: IsCurrent): ApprovalState {
   if (request.state === "declined" || request.state === "withdrawn") return request.state;
   if (request.expiresAt && request.expiresAt <= new Date()) return "expired";
-  const same = !about.retiredAt && about.riskTier === request.riskTier && isCurrent(request.code, from);
+  const same = !about.retiredAt && about.riskTier === request.riskTier && isCurrent(about.id, request.code, from);
   return same ? request.state : "outdated";
 }
 
 /** What the rules say about the code of one scan now. */
-async function releaseOf(tx: Tx, row: ScanRow, riskTier: RiskTier) {
-  if (row.kind === "pull") {
-    const last = await lastEvaluation(tx, row.organizationId, row.id);
+async function releaseOf(tx: Tx, about: Selected["app"], row: ScanRow | null) {
+  const { id, organizationId, riskTier } = about;
+  if (row?.kind === "pull") {
+    const last = await lastEvaluation(tx, organizationId, row.id);
     if (!last) return null;
     const { required = false, count = 0, expires_after = "90d" } = last.rules.tier.approval ?? {};
     return {
@@ -84,12 +95,10 @@ async function releaseOf(tx: Tx, row: ScanRow, riskTier: RiskTier) {
   const [source] = await tx
     .select()
     .from(appSource)
-    .where(and(eq(appSource.organizationId, row.organizationId), eq(appSource.appId, row.appId)));
-  const found = (await releasesByApp(tx, row.organizationId, [{ id: row.appId, riskTier, source: source ?? null }]))(
-    row.appId,
-  );
+    .where(and(eq(appSource.organizationId, organizationId), eq(appSource.appId, id)));
+  const found = (await releasesByApp(tx, organizationId, [{ id, riskTier, source: source ?? null }]))(id);
   // Null while a newer scan runs, because until it ends nobody knows.
-  return found.scanId
+  return (row ? found.scanId : found.about)
     ? { release: found.release, lasts: days(found.snapshot.tier.approval?.expires_after ?? "90d") }
     : null;
 }
@@ -118,7 +127,7 @@ const select = (tx: Tx, ctx: Context, id?: string) =>
     .select({ request: approvalRequest, scan, app, by: user.name })
     .from(approvalRequest)
     .innerJoin(app, and(eq(app.organizationId, approvalRequest.organizationId), eq(app.id, approvalRequest.appId)))
-    .innerJoin(scan, and(eq(scan.organizationId, approvalRequest.organizationId), eq(scan.id, approvalRequest.scanId)))
+    .leftJoin(scan, and(eq(scan.organizationId, approvalRequest.organizationId), eq(scan.id, approvalRequest.scanId)))
     .leftJoin(person, ownerJoin)
     .leftJoin(user, eq(user.id, approvalRequest.requestedBy))
     .where(
@@ -155,8 +164,9 @@ async function views(tx: Tx, ctx: Context, rows: Selected[], self: boolean): Pro
       riskTier: request.riskTier,
       state,
       code: request.code,
-      uploaded: from.commit === null,
-      pull: from.pull,
+      uploaded: !!from && from.commit === null,
+      details: request.details,
+      pull: from?.pull ?? null,
       requestedBy: by ?? GONE,
       isYours,
       waitsForYou:
@@ -183,16 +193,9 @@ async function detail(tx: Tx, ctx: Context, id: string): Promise<ApprovalDetail>
     .where(and(eq(approvalDecision.organizationId, ctx.organizationId), eq(approvalDecision.requestId, id)))
     .orderBy(asc(approvalDecision.at));
   const [previous] = await tx
-    .select({ code: approvalRequest.code, at: approvalRequest.decidedAt })
+    .select({ code: approvalRequest.code, details: approvalRequest.details, at: approvalRequest.decidedAt })
     .from(approvalRequest)
-    .innerJoin(
-      scan,
-      and(
-        eq(scan.organizationId, approvalRequest.organizationId),
-        eq(scan.id, approvalRequest.scanId),
-        eq(scan.kind, "code"),
-      ),
-    )
+    .leftJoin(scan, and(eq(scan.organizationId, approvalRequest.organizationId), eq(scan.id, approvalRequest.scanId)))
     .where(
       and(
         eq(approvalRequest.organizationId, ctx.organizationId),
@@ -200,20 +203,22 @@ async function detail(tx: Tx, ctx: Context, id: string): Promise<ApprovalDetail>
         eq(approvalRequest.state, "approved"),
         ne(approvalRequest.code, request.code),
         lt(approvalRequest.createdAt, request.createdAt),
-        // Comparing only makes sense within one repo.
-        from.repoId === null ? sql`${scan.repoId} is null` : eq(scan.repoId, from.repoId),
+        // Comparing only makes sense within one repo, or between details.
+        from
+          ? and(eq(scan.kind, "code"), from.repoId === null ? isNull(scan.repoId) : eq(scan.repoId, from.repoId))
+          : isNull(approvalRequest.scanId),
       ),
     )
     .orderBy(desc(approvalRequest.createdAt))
     .limit(1);
   const live = seen.state === "waiting" || seen.state === "approved";
-  const release = live ? ((await releaseOf(tx, from, about.riskTier))?.release ?? null) : null;
+  const release = live ? ((await releaseOf(tx, about, from))?.release ?? null) : null;
   const said = decisions.some((d) => d.row.reviewer === ctx.user.id);
   return {
     ...seen,
     note: request.note,
-    scanId: from.id,
-    repoUrl: from.fullName && `https://github.com/${from.fullName}`,
+    scanId: from?.id ?? null,
+    repoUrl: from?.fullName ? `https://github.com/${from.fullName}` : null,
     release,
     decisions: decisions.map(({ row: d, by }) => ({
       id: d.id,
@@ -230,6 +235,7 @@ async function detail(tx: Tx, ctx: Context, id: string): Promise<ApprovalDetail>
     previous: previous?.at
       ? {
           code: previous.code,
+          details: previous.details,
           at: previous.at.toISOString(),
           found: await tx.$count(
             finding,
@@ -247,7 +253,7 @@ async function detail(tx: Tx, ctx: Context, id: string): Promise<ApprovalDetail>
 export const getApproval = (ctx: Context, id: string): Promise<ApprovalDetail> =>
   inTenant(ctx, (tx) => detail(tx, ctx, id));
 
-/** Asks the reviewers to approve the newest code. Whoever can edit the app can ask. */
+/** Asks the reviewers to approve the newest code, or the details of an app without any. Whoever can edit it can ask. */
 export function askApproval(ctx: Context, appId: string, input: AskApprovalInput): Promise<ApprovalDetail> {
   personOnly(ctx);
   refuseSecrets(input.note);
@@ -255,37 +261,50 @@ export function askApproval(ctx: Context, appId: string, input: AskApprovalInput
     const [found] = await tx
       .select({ app, scan })
       .from(app)
-      .innerJoin(scan, and(eq(scan.organizationId, app.organizationId), eq(scan.appId, app.id)))
+      .leftJoin(
+        scan,
+        and(
+          eq(scan.organizationId, app.organizationId),
+          eq(scan.appId, app.id),
+          input.scanId ? eq(scan.id, input.scanId) : sql`false`,
+        ),
+      )
       .leftJoin(person, ownerJoin)
       .where(
         and(
           eq(app.organizationId, ctx.organizationId),
           eq(app.id, appId),
-          eq(scan.id, input.scanId),
           // Whoever sees an app's findings can edit it.
           visibleTo(ctx),
         ),
       )
       // Held, so that two people can't ask for the same thing at once.
       .for("update", { of: app });
-    if (!found) throw notFound("App");
+    if (!found || (input.scanId && !found.scan)) throw notFound("App");
     const { app: about, scan: from } = found;
     if (about.retiredAt) throw new AppError(409, "This app is retired. Bring it back first.");
-    const code = codeOf(from);
-    if (from.kind === "url" || !code) throw new AppError(409, "Only code that was scanned can be approved");
-    if (!(await currentCode(tx, ctx.organizationId, [appId]))(code, from)) {
-      throw new AppError(409, "There's newer code now. Reload the page and ask for that.");
+    const details = from ? null : (await detailsByApp(tx, ctx.organizationId, [appId]))(appId);
+    const code = from ? codeOf(from) : details?.code;
+    if (from?.kind === "url" || !code) throw new AppError(409, "Only code that was scanned can be approved");
+    if (!(await currentCode(tx, ctx.organizationId, [appId]))(appId, code, from)) {
+      throw new AppError(
+        409,
+        from
+          ? "There's newer code now. Reload the page and ask for that."
+          : "This app has code now, so that has to be scanned and approved. Reload the page.",
+      );
     }
-    const now = await releaseOf(tx, from, about.riskTier);
+    const now = await releaseOf(tx, about, from);
     if (now?.release.outcome !== "needs_approval") throw new AppError(409, whyNot(now?.release.outcome));
-    const asked = (await approvalsOf(tx, ctx.organizationId, [appId]))(from);
+    const asked = (await approvalsOf(tx, ctx.organizationId, [appId]))(from ?? { appId, details: code });
     if (asked?.ref.state === "waiting") throw new AppError(409, "Someone already asked for this. Reload the page.");
     const [row] = await tx
       .insert(approvalRequest)
       .values({
         organizationId: ctx.organizationId,
         appId,
-        scanId: from.id,
+        scanId: from?.id ?? null,
+        details: details?.details ?? null,
         code,
         riskTier: about.riskTier,
         policyVersion: now.release.rulesVersion,
@@ -303,7 +322,12 @@ export function askApproval(ctx: Context, appId: string, input: AskApprovalInput
     await audit(tx, ctx, {
       action: "release.requested",
       entity: { type: "app", id: appId, name: about.name },
-      after: { approvalId: row.id, code, ...(from.pull ? { pull: from.pull } : {}) },
+      after: {
+        approvalId: row.id,
+        code,
+        ...(from?.pull ? { pull: from.pull } : {}),
+        ...(from ? {} : { noSource: true }),
+      },
     });
     return detail(tx, ctx, row.id);
   });
@@ -355,7 +379,7 @@ export function decideApproval(
     if (approve && about.riskTier === "business-critical" && !confirmed) {
       throw new AppError(409, "This app became business-critical just now. Try again.");
     }
-    const now = await releaseOf(tx, from, about.riskTier);
+    const now = await releaseOf(tx, about, from);
     if (approve && now?.release.outcome !== "needs_approval") throw new AppError(409, whyNot(now?.release.outcome));
     const at = new Date();
     const [said] = await tx
@@ -402,7 +426,7 @@ export function decideApproval(
         { type: approve ? "release_approved" : "release_declined", appId: about.id, approvalId: id },
       );
     }
-    await (from.kind === "pull"
+    await (from?.kind === "pull"
       ? recordPullApproval(tx, from)
       : recordRelease(tx, ctx.organizationId, about.id, "approval"));
     await audit(tx, ctx, {
@@ -411,7 +435,8 @@ export function decideApproval(
       after: {
         approvalId: id,
         code: request.code,
-        ...(from.pull ? { pull: from.pull } : {}),
+        ...(from?.pull ? { pull: from.pull } : {}),
+        ...(from ? {} : { noSource: true }),
         ...(own ? { ownRequest: true } : {}),
         ...(approve ? { approvals: given, needed: now?.release.approvals ?? 1, recentSignIn: confirmed } : {}),
       },
@@ -438,7 +463,7 @@ export function withdrawApproval(ctx: Context, id: string): Promise<ApprovalDeta
       .returning({ id: approvalRequest.id });
     if (!gone) throw new AppError(409, "Someone already decided this. Reload the page.");
     // With two approvals needed, one may have been given already.
-    await (row.scan.kind === "pull"
+    await (row.scan?.kind === "pull"
       ? recordPullApproval(tx, row.scan)
       : recordRelease(tx, ctx.organizationId, row.app.id, "approval"));
     await audit(tx, ctx, {

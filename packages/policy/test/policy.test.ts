@@ -36,6 +36,18 @@ describe("evaluating", () => {
     expect(evaluate(rules("business-critical"), facts())).toMatchObject({ outcome: "needs_approval", approvals: 1 });
   });
 
+  it("lets only a person say yes to an app without source, and never because a scan failed", () => {
+    const none: PolicyFacts = { ...facts(), scan: null, noSource: true };
+    expect(outcome(none, "business-critical")).toBe("needs_approval");
+    expect(outcome({ ...none, approvals: 1 }, "business-critical")).toBe("approved");
+    // Nobody has to approve these, and nothing looked at them either.
+    expect(outcome(none, "team")).toBe("unknown");
+    expect(outcome({ ...none, approvals: 1 }, "personal")).toBe("unknown");
+    expect(outcome({ ...none, findings: facts({}).findings, approvals: 1 }, "business-critical")).toBe("blocked");
+    const failed: PolicyFacts = { ...none, scan: { result: "failed", finishedAt: none.at }, approvals: 1 };
+    expect(outcome(failed, "business-critical")).toBe("unknown");
+  });
+
   it("follows the default rules for each tier", () => {
     const secret = facts({ category: "secrets", severity: "medium" });
     expect(outcome(secret, "personal")).toBe("passed");

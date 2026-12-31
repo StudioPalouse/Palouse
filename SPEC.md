@@ -276,7 +276,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `waiver` | finding, kind (accepted for now, or not a problem), how serious it was then, reason, days, requested by, state, who decided, when and why, and expires_at, which the database requires for a problem that was accepted |
 | `policy`, `policy_version` | which version counts now, and each one's YAML, parsed rules, note, author and published_at. Versions are immutable. No row means the default rules |
 | `policy_evaluation` | app, scan, what made us look, policy version, the tier's rules, the facts as counts, outcome, results per check. Insert-only |
-| `approval_request` | app, scan, commit or upload digest, risk tier, policy version, requested by, note, state, when it was decided and runs out |
+| `approval_request` | app, scan, commit or upload digest (or, with no source, the address and systems and their digest), risk tier, policy version, requested by, note, state, when it was decided and runs out |
 | `approval_decision` | request, reviewer, decision, note, and whether they had asked for it themselves. Insert-only, one per reviewer |
 | `design_system`, `design_system_version` | name, tokens JSON, npm package and version, component list |
 | `conformance_result` | app, scan, design system version, counts, violations |
@@ -345,7 +345,7 @@ Pointing at the repository is the main way to add an app. Palouse reads a few fi
 
 1. **GitHub** (GitLab later in v1). Paste a link to a public repository, or connect the GitHub App for private ones. The app asks only to read contents, metadata, pull requests and organization membership. It also asks to write checks, which only the job that shows results on a commit uses. An account that hasn't approved that yet is still scanned. An admin or reviewer picks which private repositories become apps, and nothing is read or scanned until then.
 2. **CLI or zip.** For code that isn't on GitHub. `palouse push` packs the working tree, respects `.gitignore` and prints what it will send. An app's page takes a zip too. `.env` files are excluded, but their presence is reported. The zip waits on disk until its scan has read it, then goes. Its SHA-256 stays on the scan. An app with a repo is scanned from there and takes no uploads.
-3. **Manual registration.** For apps with no exportable source, such as Power Apps, Retool or ServiceNow. Takes a URL, a builder, an owner and the systems it uses. These apps get the external check and a policy questionnaire, and the UI always labels them "URL only", so nobody mistakes that for a source scan.
+3. **Manual registration.** For apps with no exportable source, such as Power Apps, Retool or ServiceNow. Takes a URL, a builder, an owner and the systems it uses. These apps get the external check and a policy questionnaire, and the UI always labels them "URL only", so nobody mistakes that for a source scan. In a risk tier that needs approval, a person can approve one for its address and systems. In other tiers it stays not scanned, and never counts as passed.
 
 **What the repository fills in:**
 
@@ -476,6 +476,7 @@ settings:
 - A finding that the AI review ruled out still blocks a release until a reviewer agrees that it's not a problem. That answer lasts while the finding stays the same, also when a scan skips the AI review. It ends when a later AI review no longer rules the finding out. If the reviewer disagrees, the finding stays open whatever later reviews say.
 - Anyone who can see a finding can ask to accept it for a while, or say that it's not a problem. A reviewer or an admin decides, with a recent sign-in for a business-critical app. Accepting it ends by itself, no later than `waiver_max_age`. Saying that it's not a problem lasts while the finding stays the same. Neither covers a finding that got more serious since, and both can be ended early. The finding itself stays as the scans left it, and whether an answer still stands is worked out when it's read.
 - Approval applies to one commit, or one upload, and to the risk tier the app had. A new commit needs a new evaluation, and a new approval if the policy requires one. That it's out of date or ran out is worked out when it's read. The rules are always applied as they are now, so an approval never gets past a block, and stricter rules can ask for another.
+- An app with no linked repo and no uploaded code is approved for its address, its systems and how sensitive their data is. A change to any of those ends the approval, and so does adding code, even if its scan fails. Findings at the address still block it.
 - Whoever can edit an app can ask. A pull request is approved apart from its branch, because merging makes a new commit.
 - Nobody approves their own request. Lowering an app's risk tier needs a reviewer.
 - Publishing shows which apps would change outcome first.

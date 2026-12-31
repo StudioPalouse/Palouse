@@ -1793,6 +1793,8 @@ export type StaffAction = {
 };
 export type StaffMember = { id: string; name: string; email: string; twoStep: boolean; isYou: boolean };
 
+/** What gets approved when there's no code: a change to any of it needs a new approval. */
+export type AppDetails = { deployedUrl: string | null; systems: { name: string; classification: Classification }[] };
 export type Approval = {
   id: string;
   app: PersonRef;
@@ -1801,6 +1803,8 @@ export type Approval = {
   /** The commit, or the SHA-256 of an upload. */
   code: string;
   uploaded: boolean;
+  /** Set when the app has no source, as they were when it was asked. Then `code` only says if they're still the same. */
+  details: AppDetails | null;
   /** The number of the pull request, when it's not about the linked branch. */
   pull: number | null;
   requestedBy: string;
@@ -1811,7 +1815,8 @@ export type Approval = {
 };
 export type ApprovalDetail = Approval & {
   note: string;
-  scanId: string;
+  /** Null when the app has no source. */
+  scanId: string | null;
   repoUrl: string | null;
   release: Release | null;
   decisions: { id: string; by: string; decision: "approve" | "decline"; note: string; self: boolean; at: string }[];
@@ -1822,7 +1827,13 @@ export type ApprovalDetail = Approval & {
   /** Nobody else here could approve it. */
   alone: boolean;
   /** What was approved before this, to compare with. */
-  previous: { code: string; at: string /** Open findings that are newer than it. */; found: number } | null;
+  previous: {
+    code: string;
+    details: AppDetails | null;
+    at: string;
+    /** Open findings that are newer than it. */
+    found: number;
+  } | null;
 };
 
 export type Waiver = {

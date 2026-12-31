@@ -120,6 +120,7 @@ The [release rules](packages/policy) decide whether an app is blocked, so changi
 
 - A person asks and [another person decides](packages/core/src/approvals.ts). Every route is closed to API tokens and there's no MCP tool, or an agent could approve its own code. Whoever asked can't decide unless an admin allowed it, and the activity log marks each time.
 - An approval names exactly one commit or upload, and the app's risk tier. Anything newer isn't covered, and the release rules still run each time, so it can't get past a block. Don't store "out of date" as a state that something has to remember to set.
+- An app with no code can be approved for [its address and systems](packages/core/src/app-details.ts). That must not become a way around a scan: it only applies when there's no linked repo and no scan of uploaded code, whatever that scan's result, and the pages say that nobody looked at the code.
 - Decisions hold a lock on the request, so two reviewers can't leave a mixed result, and each one counts once. What they said is insert-only.
 - Approving a business-critical release needs a sign-in from the last 15 minutes. The API checks it for every role, and again that the tier didn't change on the way.
 - Notes are untrusted text. Show them as text, and keep them out of the activity log.

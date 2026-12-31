@@ -30,6 +30,8 @@ export type PolicyFacts = {
   findings: PolicyFinding[];
   /** How many people approved exactly this code, and still count. Older facts don't have it. */
   approvals?: number;
+  /** There's no code to scan, so a person decides on the address and details. Never set because a scan failed. */
+  noSource?: true;
 };
 /** The rules for one tier, on their own, so that an old result can be worked out again after the rules change. */
 export type Snapshot = { tier: TierRules; settings: Policy["settings"] };
@@ -79,7 +81,8 @@ export function evaluate({ tier, settings }: Snapshot, facts: PolicyFacts): Omit
   ];
   const approvals = tier.approval?.required ? tier.approval.count : 0;
   const outcome =
-    facts.scan?.result !== "done"
+    // Without a scan, only a person's approval can say yes. A tier that needs none stays unknown.
+    facts.scan?.result !== "done" && !(facts.noSource && !facts.scan && approvals)
       ? "unknown"
       : checks.some((c) => c.result === "block")
         ? "blocked"
