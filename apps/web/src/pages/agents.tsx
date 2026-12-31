@@ -1,4 +1,4 @@
-import { type AgentAccess, type AnswerAgentInput, anyModuleOn, type ConnectedAgent } from "@palouse/schemas";
+import type { AgentAccess, AnswerAgentInput, ConnectedAgent } from "@palouse/schemas";
 import { Alert, Loading, SelectField } from "@palouse/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -46,7 +46,6 @@ export function AllowAgent() {
   if (!me.data || !agent.data) return <Loading />;
   const { name, website, returnsTo, asksToWrite } = agent.data;
   const { user, organizations } = me.data;
-  const usable = organizations.filter((o) => anyModuleOn(o.modules));
   return (
     <Door title={`Connect ${name}?`}>
       <ConfirmCode />
@@ -74,22 +73,19 @@ export function AllowAgent() {
           </Link>{" "}
           first. Then start again from the agent.
         </p>
-      ) : !usable.length ? (
-        <p>
-          Agents can look things up in the Systems module, and your organization doesn't use it. Ask an admin to turn it
-          on.
-        </p>
+      ) : !organizations.length ? (
+        <p>You aren't in an organization, so there's nothing for it to look up. Ask an admin to invite you.</p>
       ) : (
         <Choose
           query={query}
-          organizations={usable}
+          organizations={organizations}
           asksToWrite={asksToWrite}
           email={user.email}
           name={name}
-          first={currentOrg.pick(usable)?.id ?? usable[0]?.id ?? ""}
+          first={currentOrg.pick(organizations)?.id ?? organizations[0]?.id ?? ""}
         />
       )}
-      {(!user.twoStep || !usable.length) && <Refuse query={query} />}
+      {(!user.twoStep || !organizations.length) && <Refuse query={query} />}
     </Door>
   );
 }
@@ -163,8 +159,8 @@ function Choose(props: {
       )}
       <ul className="flex list-disc flex-col gap-1 pl-5">
         <li>
-          It can look up what you can see: systems, people, vendors, incidents, use cases, AI tools, and the names of
-          apps and findings.
+          It can read how apps are built here, and look up what you can see: systems, people, vendors, incidents, use
+          cases, AI tools, and the names of apps and findings.
         </li>
         <li>It can't approve anything, or change settings.</li>
         <li>What it reads goes to whoever runs it.</li>
@@ -204,16 +200,16 @@ export function AgentProblem() {
 
 /** On the account page: the person's own. */
 export function YourAgents() {
-  const { org, agentsCanSignIn } = useMe();
+  const { agentsCanSignIn } = useMe();
   const { data = [], error } = useQuery({ ...queries.agents, enabled: agentsCanSignIn });
   const mine = data.filter((a) => a.isYours);
-  if (!agentsCanSignIn || !(mine.length || anyModuleOn(org.modules))) return null;
+  if (!agentsCanSignIn) return null;
   return (
     <section className="card flex max-w-[560px] flex-col gap-4 p-5" aria-labelledby="agents">
       <h2 id="agents">Connected agents</h2>
       <p>
-        AI assistants and coding agents can look things up in Palouse as you. Add this address to yours as an MCP
-        server, and it will ask you to sign in.
+        AI assistants and coding agents can read how apps are built here, and look things up in Palouse as you. Add this
+        address to yours as an MCP server, and it will ask you to sign in.
       </p>
       <Address />
       {error && <Alert>{error.message}</Alert>}

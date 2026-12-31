@@ -6,7 +6,10 @@ import { config } from "../src/config.ts";
 import { rpc, tool, toolNames } from "./agents.ts";
 import { join, newOrganization, ownerDb, server } from "./helpers.ts";
 
+/** There whatever modules are on, and for a token that only learns how to build here. */
+const BUILDS = ["get_build_context", "get_standard"];
 const READS = [
+  ...BUILDS,
   "find_artifacts",
   "find_owner",
   "get_system",
@@ -16,7 +19,7 @@ const READS = [
   "list_systems",
   "list_use_cases",
   "search",
-];
+].sort();
 const ALL_ON = {
   systems: true,
   services: true,
@@ -95,8 +98,7 @@ describe("the list of tools", () => {
     expect(await toolNames(small.write)).toEqual(left);
     const allOff = Object.fromEntries(Object.keys(ALL_ON).map((m) => [m, false]));
     await small.make("/organization", { modules: allOff }, "PATCH");
-    const none = await rpc(small.write);
-    expect(none.body.result?.tools ?? []).toEqual([]);
+    expect(await toolNames(small.write)).toEqual(BUILDS);
   });
 
   it("answers the revision before this one, and says what the connection can do", async () => {

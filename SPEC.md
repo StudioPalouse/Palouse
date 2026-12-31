@@ -38,7 +38,7 @@ Palouse has one sign-in, one database and one list of systems. Apps, findings, p
 
 - Organizations that exist today start with every module off, and Palouse works for them as it does now. New ones choose during setup.
 - With every module off, the Systems page still lists the names of systems and the apps that use them, because apps link to systems either way.
-- When a module is off, its API routes answer 404, and it's gone from navigation, search and MCP. Its data stays, and comes back when the module does. Every module works without the others. What they share comes with any of them: Home, search, People, Teams, import and export, and connected agents.
+- When a module is off, its API routes answer 404, and it's gone from navigation, search and MCP. Its data stays, and comes back when the module does. Every module works without the others. What they share comes with any of them: Home, search, People, Teams, and import and export. Agents can always connect, because how to build here is there without any module.
 - With Systems off and another module on, a system still has a page, because an artifact or an AI tool can be linked to it. An admin can still add one, from the page that needs it. Systems are left out of navigation, counts and search then. Connected agents can still look them up, as the other records refer to them.
 - A module is offered only once it does something, so setup and settings list the ones that are built.
 - Modules are part of core. Only an admin can turn one on or off, with a recent sign-in, and the activity log records it.
@@ -589,7 +589,11 @@ checks:
 
 ### Build context
 
-An agent makes one connection and asks one question: what should I know before building this? `get_build_context` returns the design system, standards and policy that apply to an app, or to a tier and team when the app isn't registered yet. It is short, names the version of each part, and points to the other tools for detail.
+An agent makes one connection and asks one question: what should I know before building this? `get_build_context` returns the design system, standards and policy that apply to an app, or to a tier and team when the app isn't registered yet. It names the version of each part, and points to `get_standard` for detail.
+
+It has the required standards whole, the release rules for the tier in words, systems that need approval, and the standards for the systems the app uses. The rest are a title and a line each. It aims for 24,000 characters at most. When it gets too long it's shortened from the bottom, and says what was left out. Required standards are never shortened, so admins get a warning when those alone are too long. A standard that can't be judged, because something about the app isn't known, is included. One function, `writeBuildContext`, writes the text, for the exported files as well.
+
+Published standards are meant to be followed, so this answer says so, unlike the others over MCP, which are marked as information. It also says that the person comes first, and that Palouse checks the result itself.
 
 ## 11. Collaboration and mobile
 
@@ -631,7 +635,7 @@ All ticket providers use one interface: create, update, read status, receive web
 
 REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or bearer token.
 
-**Tokens** have one scope: `read` (the default), `write`, `build-context`, which reads only the standards, or `results:write`, which sends scan results for one app and reads nothing. The routes each one opens are listed in `apps/server/src/token-routes.ts`, and a route that isn't listed is closed to them. None opens anything that approves, waives, publishes, manages people or makes tokens, and a token can't lower a risk tier. Tokens last a year at most, making one needs two-step sign-in and a recent code, and only a hash is stored. Issues that need another scope add it, such as sending usage.
+**Tokens** have one scope: `read` (the default), `write`, `build-context`, which reads only the standards and release rules, or `results:write`, which sends scan results for one app and reads nothing. The routes each one opens are listed in `apps/server/src/token-routes.ts`, and a route that isn't listed is closed to them. None opens anything that approves, waives, publishes, manages people or makes tokens, and a token can't lower a risk tier. Tokens last a year at most, making one needs two-step sign-in and a recent code, and only a hash is stored. Issues that need another scope add it, such as sending usage.
 
 | Area | Routes |
 |---|---|
@@ -648,7 +652,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Approvals | `GET /approvals`, `GET /approvals/:id`, `POST /apps/:id/approvals` (asks), `POST /approvals/:id/decisions`, `POST /approvals/:id/withdraw`. Closed to tokens |
 | System approvals | `GET /system-approvals`, `GET /system-approvals/:id`, `POST /apps/:id/systems/:systemId/approval` (asks), `POST /system-approvals/:id/decisions`, `POST /system-approvals/:id/withdraw`. `GET, PUT /systems/:id/approval` says how many apps it affects, and turns it on or off (admins). Closed to tokens |
 | Design systems | `GET, POST /design-systems`, `GET /design-systems/:id/export/:format` |
-| Standards | `GET, POST /standards`, `GET, DELETE /standards/:id`, `POST /standards/:id/versions` (publishes), `GET /standards/:id/versions/:version`. `GET, POST /standard-proposals`, `GET /standard-proposals/:id`, `POST /standard-proposals/:id/decline`, `POST /standard-proposals/:id/withdraw`. Tokens can only list the published ones. `GET /build-context` |
+| Standards | `GET, POST /standards`, `GET, DELETE /standards/:id`, `POST /standards/:id/versions` (publishes), `GET /standards/:id/versions/:version`. `GET, POST /standard-proposals`, `GET /standard-proposals/:id`, `POST /standard-proposals/:id/decline`, `POST /standard-proposals/:id/withdraw`. Tokens can only list the published ones. `GET /build-context?app=`, or `?riskTier=&team=&builderTool=&system=` with `system` as often as needed |
 | Comments | `GET, POST /comments`, `PATCH /comments/:id` |
 | Tickets | `GET, POST /tickets`, `POST /hooks/tickets/:provider` |
 | Systems | `GET /systems`, `PATCH /systems/:id` (rename, or combine two). The Systems module adds the routes below |
@@ -733,9 +737,9 @@ At `/mcp`, streamable HTTP, calling the same core services as REST.
 | `register_app`, `request_scan` | write | | Milestone 5 |
 | `get_app`, `list_apps`, `get_scan_results`, `get_finding` | read | | Milestone 5 |
 | `get_policy` (rules for a tier, in plain language) | read | | Milestone 5 |
-| `get_build_context` (start here: design system, standards and policy that apply) | read | | Milestone 5 |
+| `get_build_context` (start here: standards and policy that apply. The design system joins with #50) | read, or build context | Always there | Done |
 | `list_components`, `get_component`, `get_tokens` | read | | Milestone 5 |
-| `list_standards`, `get_standard` | read | | Milestone 5 |
+| `get_standard` | read, or build context | Always there | Done |
 | `add_comment` | write | | Milestone 5 |
 | `suggest_standard_change` (waits for an admin) | suggest, off by default | | Milestone 5 |
 
@@ -751,7 +755,7 @@ A tool whose module is off isn't offered.
 
 **Read-only is enforced in core.** Calls from a read-only connection run in a read-only database transaction, so a write fails even if a tool tries one.
 
-Builders can connect with a **build context** scope that reads only design systems, standards and policy, not findings or the app list.
+Builders can use an API token with the **build context** scope, which opens only `get_build_context` and `get_standard`. It names an app only to someone who has its id or whole name, and never a finding or a person.
 
 There are deliberately no tools to approve, decide, waive, publish, or change settings, policy, standards or design systems, so an agent cannot approve its own work or rewrite its own rules. It can suggest a change to a standard, which does nothing until an admin publishes it. Text from scanned code is returned as marked, untrusted data, because it may contain prompt injection. So is text that people typed into systems, use cases, artifacts and incidents.
 

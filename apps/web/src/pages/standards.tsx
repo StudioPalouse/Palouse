@@ -1,4 +1,4 @@
-import { type Standard, standardText } from "@palouse/schemas";
+import { requiredTooLong, type Standard, standardText } from "@palouse/schemas";
 import { Alert, Icon, TextArea, TextField } from "@palouse/ui";
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -70,6 +70,7 @@ export function Standards() {
           See the release rules
         </Link>
       </div>
+      {isAdmin && requiredTooLong(standards) && <Alert>{requiredTooLong(standards)}</Alert>}
       {copy.isSuccess && (
         <p role="status" className="px-1">
           Copied {plural(standards.length, "policy", "policies")}. Paste them into your project's CLAUDE.md, AGENTS.md

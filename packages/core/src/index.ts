@@ -63,6 +63,7 @@ export {
   scanPull,
   scanPushed,
 } from "./auto-scans.ts";
+export { getBuildContext } from "./build-context.ts";
 export type { Context } from "./context.ts";
 export {
   createPerson,
