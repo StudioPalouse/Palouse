@@ -18,11 +18,13 @@ import {
 } from "./ai.ts";
 import { IMPORT_MAX_CHARS } from "./csv.ts";
 import { COST_MAX, COST_PERIODS, CURRENCIES } from "./money.ts";
+import type { Release, RuledOutDecision } from "./release-rules.ts";
 import { vendorKey } from "./vendor-match.ts";
 
 export * from "./ai.ts";
 export * from "./csv.ts";
 export * from "./money.ts";
+export * from "./release-rules.ts";
 export { STARTER_STANDARDS } from "./starters.ts";
 export { matchVendor, vendorKey } from "./vendor-match.ts";
 export { compareVersions, packageAdvice, updateFor, versionRange } from "./versions.ts";
@@ -42,6 +44,7 @@ export const APP_STATUSES = [
   "scanning",
   "blocked",
   "needs_review",
+  "passed",
   "approved",
   "scan_failed",
   "retired",
@@ -825,12 +828,14 @@ export type App = {
   requestId: string | null;
   /** Only for people who can edit the app, because it says what's wrong with it. */
   lastScan: ScanSummary | null;
-  /** The last check of its live address. It says nothing about the code, so it never changes the status. */
+  /** The last check of its live address. It never counts as a scan, but the release rules count what it found. */
   lastCheck: ScanSummary | null;
   /** Open findings from its live address, when that address was removed. Nothing can check them again. */
   leftFindings: { count: number; keys: number } | null;
   openFindings: SeverityCounts | null;
   openReach: ReachCounts | null;
+  /** What the release rules say. */
+  release: Release | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -1043,6 +1048,8 @@ export type Finding = {
   /** Null when no AI review covered it. */
   priority: Priority | null;
   state: FindingState;
+  /** The AI review ruled it out and no reviewer has said whether that's right. It still counts until then. */
+  undecided: boolean;
   firstSeenAt: string;
   lastSeenAt: string;
 };
@@ -1051,9 +1058,13 @@ export type Finding = {
  * about headers and the live address has the answer now. Nobody knows if it was fixed.
  */
 export type FindingState = "open" | "ruled_out" | "resolved" | "cleared";
-export type FindingEventType = "opened" | "resolved" | "reopened" | "ruled_out" | "cleared";
+export type FindingEventType = "opened" | "resolved" | "reopened" | "ruled_out" | "cleared" | RuledOutDecision;
 export type FindingDetail = Finding & {
   review: FindingReview | null;
+  /** What a reviewer said about the AI review ruling it out. Null when nobody has, or when there's nothing to answer. */
+  decision: { answer: RuledOutDecision; by: string; at: string } | null;
+  /** Whether this person may answer that now. */
+  canDecide: boolean;
   ruleId: string;
   message: string;
   snippet: { startLine: number; text: string } | null;

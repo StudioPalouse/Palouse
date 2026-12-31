@@ -87,7 +87,7 @@ test("scan an app and follow a finding", async ({ page }, info) => {
   await shot("scanning");
   await check(page);
   // Shows up without a reload.
-  await expect(page.getByText("Needs review")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/^(Blocked|Passed|Needs review)$/)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Scan again" })).toBeEnabled();
   await expect(page.getByText(/Open findings: /)).toBeVisible();
   await expect(page.getByRole("heading", { name: /^May affect the live app/ })).toBeVisible();
@@ -198,6 +198,63 @@ test("scan an app and follow a finding", async ({ page }, info) => {
   await expect(page.getByText("React shows this one as text.")).toBeVisible();
   await check(page);
   await shot("ruled-out");
+});
+
+test("a reviewer answers what the AI review ruled out, and the release status follows", async ({ page }, info) => {
+  const { name } = REPO[info.project.name as keyof typeof REPO];
+  const shot = (what: string) =>
+    page.screenshot({ path: `test-results/shots/${info.project.name}-${what}.png`, fullPage: true });
+  const openApp = async () => {
+    await page.goto("/");
+    await page
+      .getByRole("link", { name: new RegExp(`^${name}`) })
+      .filter({ visible: true })
+      .click();
+    await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  };
+  const setTier = async (tier: string) => {
+    await openApp();
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    await page.getByLabel("Risk tier").selectOption(tier);
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("heading", { name: "Release status" })).toBeVisible();
+  };
+  const rules = page.getByRole("list", { name: "Release rules" });
+  const waiting = rules.getByText(/The AI review ruled out 1, and a reviewer has to agree$/);
+
+  // A high severity finding only blocks an app that's business critical.
+  await setTier("Business-critical");
+  await expect(page.getByText("Blocked", { exact: true })).toBeVisible();
+  await expect(waiting).toBeVisible();
+  await check(page);
+  await shot("blocked");
+
+  await page.goto("/findings");
+  await page.getByRole("searchbox").fill(name);
+  await page.getByRole("button", { name: "Ruled out" }).click();
+  await expect(page.getByText("Waiting for a reviewer to agree")).toBeVisible();
+  await page.getByRole("link", { name: /HTML added to the page without cleaning/ }).click();
+  await expect(page.getByText(/If it would block a release, it still does until a reviewer agrees/)).toBeVisible();
+  await check(page);
+
+  await page.getByRole("button", { name: "Keep it open" }).click();
+  await expect(page.getByText(/disagreed with the AI review, which said: React shows this one as text/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "A reviewer kept it open" })).toBeVisible();
+  await check(page);
+  await shot("kept-open");
+
+  await page.getByRole("button", { name: "It's not a problem" }).click();
+  await expect(page.getByText("Nothing. React shows this one as text.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open it again" })).toBeVisible();
+  await check(page);
+  await shot("agreed");
+
+  // Nothing waits for a reviewer now. The other findings still block it.
+  await openApp();
+  await expect(rules.getByText(/Leaked secrets/)).toBeVisible();
+  await expect(waiting).toBeHidden();
+
+  await setTier("Team");
 });
 
 test("combine a system that was entered twice", async ({ page }, info) => {

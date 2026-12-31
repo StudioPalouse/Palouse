@@ -5,10 +5,21 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
  * scan-result.json, which the real scanner made from fixtures/react-supabase.
  */
 await Promise.all(["in", "out"].map((d) => mkdir(`/jobs/${d}`, { recursive: true })));
+type Rule = { id: string; defaultConfiguration: { level: string }; properties: { tags: string[] } };
+type Run = { tool: { driver: { rules: Rule[] } } };
+type Tool = { sarif?: { runs: Run[] } };
 /** Both screen sizes scan their app with this answer, so there's an address for each of them to name. */
 const host = (name: string, line: number) => ({ kind: "host", name, path: "src/api.ts", line, called: true });
+const recorded = JSON.parse(await readFile("/scan-result.json", "utf8"));
+/** The AI review rules this one out. It's made serious and certain here, so that it blocks until a reviewer agrees. */
+const rule = recorded.tools
+  .flatMap((t: Tool) => t.sarif?.runs ?? [])
+  .flatMap((r: Run) => r.tool.driver.rules)
+  .find((r: Rule) => r.id === "rules.palouse-raw-html");
+rule.defaultConfiguration.level = "error";
+rule.properties.tags = rule.properties.tags.filter((t: string) => t !== "low CONFIDENCE");
 const answer = JSON.stringify({
-  ...JSON.parse(await readFile("/scan-result.json", "utf8")),
+  ...recorded,
   signs: {
     list: [
       host("api.twilio.com", 12),

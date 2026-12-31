@@ -73,6 +73,7 @@ const STATUS: Record<AppStatus, [tone: string, icon: IconName, label: string]> =
   scanning: ["muted", "wait", "Scanning"],
   blocked: ["critical", "block", "Blocked"],
   needs_review: ["medium", "wait", "Needs review"],
+  passed: ["ok", "ok", "Passed"],
   approved: ["ok", "ok", "Approved"],
   scan_failed: ["critical", "warn", "Scan failed"],
   retired: ["muted", "block", "Retired"],

@@ -11,6 +11,7 @@ COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
 COPY packages/ingest/package.json packages/ingest/
 COPY packages/keys/package.json packages/keys/
+COPY packages/policy/package.json packages/policy/
 COPY packages/review/package.json packages/review/
 COPY packages/safe-fetch/package.json packages/safe-fetch/
 COPY packages/sarif/package.json packages/sarif/
@@ -37,6 +38,7 @@ COPY packages/db/src packages/db/src
 COPY packages/db/drizzle packages/db/drizzle
 COPY packages/ingest/src packages/ingest/src
 COPY packages/keys/src packages/keys/src
+COPY packages/policy/src packages/policy/src
 COPY packages/review/src packages/review/src
 COPY packages/safe-fetch/src packages/safe-fetch/src
 COPY packages/sarif/src packages/sarif/src

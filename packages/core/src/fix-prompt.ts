@@ -57,6 +57,7 @@ function codeItem(f: Row) {
       : []),
     `What to do: ${line(f.review?.fix ?? f.message, 1_500)}`,
     ...(f.review?.test ? [`Test to add: ${line(f.review.test, 1_500)}`] : []),
+    ...(f.review?.ruledOut ? ["The AI review said that this isn't a problem. A reviewer disagreed, so fix it."] : []),
     ...(f.review?.status === "likely" ? ["Found by reading the code. Nobody has run it to check."] : []),
     ...(f.review?.status === "unverified" ? ["Not every step could be followed in the code, so check it first."] : []),
     ...(f.reach === "dev" ? [BUILD_ONLY] : []),
@@ -89,11 +90,11 @@ function packageItem(flaws: [Row, ...Row[]]) {
 }
 
 /** What the review read, what it ruled out and what nobody looked at. For the whole app only. */
-const covered = (r: ScanReview) => [
+const covered = (r: ScanReview, ruledOut: ScanReview["ruledOut"]) => [
   "About the review:",
   `Read: ${r.filesRead} ${r.filesRead === 1 ? "file" : "files"}${r.filesLeft ? `. ${r.filesLeft} more didn't fit` : ""}.`,
-  ...(r.ruledOut.length ? ["Ruled out, so leave these as they are:"] : []),
-  ...r.ruledOut.slice(0, 20).map((o) => `- ${line(o.title)} (${line(o.path)}:${o.line}): ${line(o.reason)}`),
+  ...(ruledOut.length ? ["Ruled out, so leave these as they are:"] : []),
+  ...ruledOut.slice(0, 20).map((o) => `- ${line(o.title)} (${line(o.path)}:${o.line}): ${line(o.reason)}`),
   ...(r.notCovered.length || r.checks.some((c) => c.result === "not_checked") ? ["Not covered:"] : []),
   ...r.notCovered.map((n) => `- ${line(n)}`),
   ...r.checks.filter((c) => c.result === "not_checked").map((c) => `- ${line(c.name)}: ${line(c.detail)}`),
@@ -134,6 +135,11 @@ export function writePrompt(
     ]);
   }
   const more = code.length > MAX_CODE || packages.length > MAX_PACKAGES;
+  // What a reviewer kept open is on the list to fix, so it can't be on this one too.
+  const kept = new Set(
+    rows.flatMap(({ title, review: r }) => (r?.ruledOut ? [JSON.stringify([title, r.ruledOut.reason])] : [])),
+  );
+  const ruledOut = (review?.ruledOut ?? []).filter((o) => !kept.has(JSON.stringify([o.title, o.reason])));
   const secrets = rows.some((r) => r.category === "secrets");
   const text = [
     `Fix the security problems below in ${about.repo ? name(about.repo) : "this project"}${about.folder ? `, in the folder ${name(about.folder)}` : ""}. Palouse found them in the app ${name(about.app)}${about.commit ? `, at commit ${line(about.commit, 12)}` : ""}.`,
@@ -158,7 +164,7 @@ export function writePrompt(
     "",
     "---- FINDINGS ----",
     ...shown.flatMap((item) => ["", ...item]),
-    ...(review ? ["", ...covered(review)] : []),
+    ...(review ? ["", ...covered(review, ruledOut)] : []),
     "",
     "---- END OF FINDINGS ----",
     "",

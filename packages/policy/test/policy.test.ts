@@ -1,0 +1,169 @@
+import { POLICY_CHECKS } from "@palouse/schemas";
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_POLICY,
+  DEFAULT_POLICY_YAML,
+  evaluate,
+  PolicyError,
+  type PolicyFacts,
+  type PolicyFinding,
+  parsePolicy,
+  policyJsonSchema,
+  snapshotOf,
+} from "../src/index.ts";
+
+const AT = "2026-12-31T12:00:00.000Z";
+const daysAgo = (n: number) => new Date(Date.parse(AT) - n * 86_400_000).toISOString();
+const facts = (...findings: Partial<PolicyFinding>[]): PolicyFacts => ({
+  at: AT,
+  scan: { result: "done", finishedAt: daysAgo(1) },
+  findings: findings.map((f) => ({
+    category: "code",
+    severity: "critical",
+    confidence: "high",
+    state: "open",
+    count: 1,
+    ...f,
+  })),
+});
+const rules = (tier: Parameters<typeof snapshotOf>[1] = "team") => snapshotOf(DEFAULT_POLICY, tier);
+const outcome = (f: PolicyFacts, tier?: Parameters<typeof snapshotOf>[1]) => evaluate(rules(tier), f).outcome;
+
+describe("evaluating", () => {
+  it("passes a clean app, unless its tier needs a person to approve", () => {
+    expect(outcome(facts(), "personal")).toBe("passed");
+    expect(outcome(facts(), "team")).toBe("passed");
+    expect(evaluate(rules("business-critical"), facts())).toMatchObject({ outcome: "needs_approval", approvals: 1 });
+  });
+
+  it("follows the default rules for each tier", () => {
+    const secret = facts({ category: "secrets", severity: "medium" });
+    expect(outcome(secret, "personal")).toBe("passed");
+    expect(outcome(secret, "team")).toBe("blocked");
+    const high = facts({ severity: "high" });
+    expect(outcome(high, "team")).toBe("passed");
+    expect(evaluate(rules("team"), high).checks).toContainEqual({
+      check: "severity>=high",
+      level: "warn",
+      result: "warn",
+      findings: 1,
+      waiting: 0,
+    });
+    expect(outcome(high, "business-critical")).toBe("blocked");
+    expect(outcome(facts({ severity: "low" }), "business-critical")).toBe("needs_approval");
+  });
+
+  it("only warns about low confidence", () => {
+    const unsure = facts({ confidence: "low", count: 3 });
+    const { outcome: out, checks } = evaluate(rules(), unsure);
+    expect(out).toBe("passed");
+    expect(checks.find((c) => c.check === "severity>=critical")).toMatchObject({ result: "warn", findings: 3 });
+    // One sure finding is enough, and only that one is counted.
+    const both = evaluate(rules(), facts({ confidence: "low", count: 3 }, { confidence: "medium" }));
+    expect(both.outcome).toBe("blocked");
+    expect(both.checks.find((c) => c.check === "severity>=critical")).toMatchObject({ result: "block", findings: 1 });
+  });
+
+  it("still blocks what the AI review ruled out, until a reviewer agrees", () => {
+    const ruledOut = evaluate(rules(), facts({ state: "ruled_out", count: 2 }));
+    expect(ruledOut.outcome).toBe("blocked");
+    expect(ruledOut.checks.find((c) => c.result === "block")).toMatchObject({ findings: 2, waiting: 2 });
+    expect(outcome(facts({ state: "agreed" }))).toBe("passed");
+    // These would never have blocked.
+    const minor = evaluate(rules(), facts({ state: "ruled_out", severity: "high" }));
+    expect(minor.checks.every((c) => c.result === "pass")).toBe(true);
+    expect(outcome(facts({ state: "ruled_out", confidence: "low" }))).toBe("passed");
+  });
+
+  it("leaves out a problem that was accepted for now", () => {
+    expect(outcome(facts({ state: "waived" }))).toBe("passed");
+    expect(outcome(facts({ state: "waived" }, {}))).toBe("blocked");
+  });
+
+  it("never passes without a finished scan, whatever was found", () => {
+    for (const tier of ["personal", "team", "business-critical"] as const) {
+      expect(outcome({ ...facts(), scan: null }, tier)).toBe("unknown");
+      expect(outcome({ ...facts(), scan: { result: "failed", finishedAt: AT } }, tier)).toBe("unknown");
+      expect(outcome({ ...facts({}), scan: { result: "failed", finishedAt: AT } }, tier)).toBe("unknown");
+    }
+  });
+
+  it("notices when a scan gets old", () => {
+    const aged = (n: number): PolicyFacts => ({ ...facts(), scan: { result: "done", finishedAt: daysAgo(n) } });
+    expect(outcome(aged(30), "business-critical")).toBe("needs_approval");
+    expect(outcome(aged(30.01), "business-critical")).toBe("blocked");
+    expect(outcome(aged(400), "team")).toBe("passed");
+  });
+
+  it("gives the same answer again from what was stored, even after the rules change", () => {
+    const given = { rules: rules(), facts: facts({ severity: "high" }, { category: "secrets", state: "ruled_out" }) };
+    const first = evaluate(given.rules, given.facts);
+    const stored = JSON.parse(JSON.stringify(given)) as typeof given;
+    parsePolicy(DEFAULT_POLICY_YAML.replace('[secrets, "severity>=critical"]', "[]"));
+    expect(evaluate(stored.rules, stored.facts)).toEqual(first);
+  });
+});
+
+const problems = (text: string) => {
+  try {
+    parsePolicy(text);
+  } catch (error) {
+    if (error instanceof PolicyError) return error.problems;
+    throw error;
+  }
+  throw new Error("It was accepted");
+};
+const changed = (from: string, to: string) => {
+  expect(DEFAULT_POLICY_YAML).toContain(from);
+  return problems(DEFAULT_POLICY_YAML.replace(from, to));
+};
+
+describe("reading rules", () => {
+  it("refuses anything it doesn't know, and says where", () => {
+    expect(changed("stale-scan]", "stale-scam]")).toEqual([
+      { line: 11, message: expect.stringContaining("Not a check that Palouse knows") },
+    ]);
+    expect(changed("personal:", "personnel:").length).toBeGreaterThan(0);
+    expect(changed("    warn: [secrets,", "    wran: [secrets,").length).toBeGreaterThan(0);
+    expect(changed("count: 1", "count: 1\n      reviewers: [security]")[0]?.message).toContain("reviewers");
+    expect(changed("version: 1", "version: 2")[0]?.line).toBe(1);
+    expect(changed("name: Company", "name: x\nname: Company")[0]?.message).toMatch(/unique/i);
+  });
+  it("refuses rules that don't make sense", () => {
+    expect(changed('["severity>=high"]', "[secrets]")[0]?.message).toContain("not both");
+    expect(changed("[secrets, ", "[secrets, secrets, ")[0]?.message).toContain("twice");
+    for (const age of ["0d", "30", "30h", "-1d", "9999d", "1e3d"]) {
+      expect(changed("stale_scan_after: 30d", `stale_scan_after: ${age}`)[0]?.line).toBe(18);
+    }
+    for (const text of ["", "[]", "hello", "---\nversion: 1\n---\nversion: 1\n"]) {
+      expect(problems(text).length).toBeGreaterThan(0);
+    }
+  });
+  it("can't be made to hang or crash", () => {
+    const bomb = ["a: &a [x, x]", ..."bcdefgh".split("").map((k, i) => `${k}: &${k} [*${"abcdefg"[i]}, *a]`)].join(
+      "\n",
+    );
+    const hostile = [
+      bomb,
+      "a: *b",
+      "a: !!js/function x",
+      "[".repeat(19_000),
+      "{a: ".repeat(4_000),
+      "- ".repeat(9_000),
+      "? ".repeat(9_000),
+      Array.from({ length: 150 }, (_, i) => `${" ".repeat(i)}a:`).join("\n"),
+      "x".repeat(20_001),
+      `${DEFAULT_POLICY_YAML}__proto__: { a: 1 }\n`,
+    ];
+    for (const text of hostile) {
+      const start = performance.now();
+      expect(problems(text).length).toBeGreaterThan(0);
+      expect(performance.now() - start).toBeLessThan(2_000);
+    }
+  });
+  it("describes itself to editors", () => {
+    const schema = policyJsonSchema();
+    expect(schema).toMatchObject({ type: "object", additionalProperties: false });
+    for (const check of POLICY_CHECKS) expect(JSON.stringify(schema)).toContain(JSON.stringify(check));
+  });
+});

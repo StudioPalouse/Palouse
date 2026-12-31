@@ -1,3 +1,4 @@
+import type { Policy, PolicyFacts, Snapshot } from "@palouse/policy";
 import {
   AGENT_ACCESS,
   AI_EVENT_TYPES,
@@ -8,6 +9,7 @@ import {
   ARTIFACT_STATUSES,
   ARTIFACT_TYPES,
   CAPABILITY_RULINGS,
+  type CheckResult,
   COST_PERIODS,
   CRITICALITIES,
   type Detected,
@@ -19,6 +21,7 @@ import {
   OWNER_KINDS,
   type Package,
   type PackageGap,
+  RELEASE_OUTCOMES,
   REVIEW_STATUSES,
   RISK_LEVELS,
   ROLLOUT_STATUSES,
@@ -1406,6 +1409,10 @@ export const finding = pgTable(
     /** From the AI review of the last scan that had one. The severity never comes from here. */
     review: jsonb("review").$type<FindingReview>(),
     state: text("state", { enum: ["open", "ruled_out", "resolved", "cleared"] }).notNull(),
+    /** What a reviewer said about the AI review ruling it out. Until someone agrees, it still counts in the release rules. */
+    decision: text("decision", { enum: ["agreed", "rejected"] }),
+    decidedBy: text("decided_by"),
+    decidedAt: at("decided_at"),
     firstSeenAt: at("first_seen_at").notNull(),
     lastSeenAt: at("last_seen_at").notNull(),
     lastScanId: uuid("last_scan_id").notNull(),
@@ -1428,7 +1435,9 @@ export const findingEvent = pgTable(
     organizationId: org(),
     findingId: uuid("finding_id").notNull(),
     scanId: uuid("scan_id").notNull(),
-    type: text("type", { enum: ["opened", "resolved", "reopened", "ruled_out", "cleared"] }).notNull(),
+    type: text("type", {
+      enum: ["opened", "resolved", "reopened", "ruled_out", "cleared", "agreed", "rejected"],
+    }).notNull(),
     at: at("at").notNull(),
   },
   (t) => [
@@ -1440,6 +1449,68 @@ export const findingEvent = pgTable(
     foreignKey({ columns: [t.organizationId, t.scanId], foreignColumns: [scan.organizationId, scan.id] }).onDelete(
       "cascade",
     ),
+  ],
+);
+
+/** Which release rules an organization uses. Without a row here, it has the ones that Palouse comes with. */
+export const policy = pgTable(
+  "policy",
+  { organizationId: org().primaryKey(), version: integer("version").notNull() },
+  (t) => [
+    foreignKey({
+      columns: [t.organizationId, t.version],
+      foreignColumns: [policyVersion.organizationId, policyVersion.version],
+    }),
+  ],
+);
+
+/** Insert-only, so that nobody can change what a past decision was based on. */
+export const policyVersion = pgTable(
+  "policy_version",
+  {
+    organizationId: org(),
+    version: integer("version").notNull(),
+    /** As the admin wrote it. */
+    yaml: text("yaml").notNull(),
+    rules: jsonb("rules").$type<Policy>().notNull(),
+    note: text("note").notNull().default(""),
+    publishedBy: text("published_by").notNull(),
+    publishedAt: at("published_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.version] })],
+);
+
+/** What the release rules said about an app at one moment, with everything needed to work it out again. Insert-only. */
+export const policyEvaluation = pgTable(
+  "policy_evaluation",
+  {
+    id: id(),
+    organizationId: org(),
+    appId: uuid("app_id").notNull(),
+    /** The last scan of the code. Null when there was none of what the app is linked to. */
+    scanId: uuid("scan_id"),
+    /** What made us look. */
+    reason: text("reason", { enum: ["scan", "tier", "finding"] }).notNull(),
+    /** Null for the rules that Palouse comes with. */
+    policyVersion: integer("policy_version"),
+    rules: jsonb("rules").$type<Snapshot>().notNull(),
+    facts: jsonb("facts").$type<PolicyFacts>().notNull(),
+    outcome: text("outcome", { enum: RELEASE_OUTCOMES }).notNull(),
+    checks: jsonb("checks").$type<CheckResult[]>().notNull(),
+    at: at("at").notNull(),
+  },
+  (t) => [
+    index().on(t.organizationId, t.appId, t.at),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
+      "cascade",
+    ),
+    foreignKey({ columns: [t.organizationId, t.scanId], foreignColumns: [scan.organizationId, scan.id] }).onDelete(
+      "cascade",
+    ),
+    foreignKey({
+      columns: [t.organizationId, t.policyVersion],
+      foreignColumns: [policyVersion.organizationId, policyVersion.version],
+    }),
   ],
 );
 

@@ -1,0 +1,88 @@
+import {
+  type CheckResult,
+  type Confidence,
+  type FindingCategory,
+  type PolicyCheck,
+  type Release,
+  type RiskTier,
+  SEVERITIES,
+  type Severity,
+} from "@palouse/schemas";
+import { days, type Policy, type TierRules } from "./schema.ts";
+
+/** How many findings are alike. Never a list of them, so a stored result says nothing about the code. */
+export type PolicyFinding = {
+  category: FindingCategory;
+  severity: Severity;
+  confidence: Confidence;
+  /**
+   * `ruled_out` is on the word of the AI review alone. `agreed` means that a reviewer looked and agreed. `waived` means
+   * that someone accepted the problem for now, and that time isn't over.
+   */
+  state: "open" | "ruled_out" | "agreed" | "waived";
+  count: number;
+};
+export type PolicyFacts = {
+  /** When this was asked, because a scan gets old without anything else changing. */
+  at: string;
+  /** The last scan of the code that the app is linked to now. Partial counts as failed. */
+  scan: { result: "done" | "failed"; finishedAt: string } | null;
+  findings: PolicyFinding[];
+};
+/** The rules for one tier, on their own, so that an old result can be worked out again after the rules change. */
+export type Snapshot = { tier: TierRules; settings: Policy["settings"] };
+export const snapshotOf = (policy: Policy, tier: RiskTier): Snapshot => ({
+  tier: policy.tiers[tier],
+  settings: policy.settings,
+});
+
+const DAY = 86_400_000;
+const sum = (list: PolicyFinding[]) => list.reduce((n, f) => n + f.count, 0);
+
+function matches(check: Exclude<PolicyCheck, "stale-scan">, f: PolicyFinding): boolean {
+  if (check === "secrets") return f.category === "secrets";
+  const least = check.slice("severity>=".length) as Severity;
+  // Listed from the most serious down.
+  return SEVERITIES.indexOf(f.severity) <= SEVERITIES.indexOf(least);
+}
+
+function run(check: PolicyCheck, level: "block" | "warn", facts: PolicyFacts, settings: Policy["settings"]) {
+  const result = (failed: boolean, count = 0, waiting = 0): CheckResult => ({
+    check,
+    level,
+    result: failed ? level : "pass",
+    findings: count,
+    waiting,
+  });
+  if (check === "stale-scan") {
+    const age = facts.scan ? Date.parse(facts.at) - Date.parse(facts.scan.finishedAt) : 0;
+    return result(age > days(settings.stale_scan_after) * DAY);
+  }
+  const found = facts.findings.filter((f) => f.count > 0 && matches(check, f));
+  const open = found.filter((f) => f.state === "open");
+  if (level === "warn") return result(open.length > 0, sum(open));
+  const sure = found.filter((f) => f.confidence !== "low");
+  // Would have blocked, so it still does until a person agrees with the AI review.
+  const waiting = sure.filter((f) => f.state === "ruled_out");
+  const blocking = [...sure.filter((f) => f.state === "open"), ...waiting];
+  if (blocking.length) return result(true, sum(blocking), sum(waiting));
+  return open.length ? { ...result(true, sum(open)), result: "warn" as const } : result(false);
+}
+
+/** What the rules say about an app. Depends only on what it's given, so the same facts always give the same answer. */
+export function evaluate({ tier, settings }: Snapshot, facts: PolicyFacts): Omit<Release, "rulesVersion"> {
+  const checks = [
+    ...tier.block.map((c) => run(c, "block", facts, settings)),
+    ...tier.warn.map((c) => run(c, "warn", facts, settings)),
+  ];
+  const approvals = tier.approval?.required ? tier.approval.count : 0;
+  const outcome =
+    facts.scan?.result !== "done"
+      ? "unknown"
+      : checks.some((c) => c.result === "block")
+        ? "blocked"
+        : approvals
+          ? "needs_approval"
+          : "passed";
+  return { outcome, checks, approvals };
+}

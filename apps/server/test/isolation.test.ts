@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { addJob, addScheduled } from "@palouse/core";
 import { schema, type Tx, withScope } from "@palouse/db";
+import { DEFAULT_POLICY, DEFAULT_POLICY_YAML, policySchema } from "@palouse/policy";
 import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { TENANT } from "./fake-microsoft.ts";
@@ -278,6 +279,27 @@ const cases: Record<string, () => Promise<void>> = {
   "GET /findings/:id": async () => {
     expect((await b.call("GET", `/findings/${ids.finding}`)).status).toBe(200);
     expect((await a.call("GET", `/findings/${ids.finding}`)).status).toBe(404);
+  },
+  "POST /findings/:id/decision": async () => {
+    const answer = (who: typeof a) => who.call("POST", `/findings/${ids.finding}/decision`, { decision: "agreed" });
+    // B gets as far as being told that there's nothing to answer.
+    expect((await answer(b)).status).toBe(409);
+    expect((await answer(a)).status).toBe(404);
+  },
+  "GET /policy": async () => {
+    const rules = policySchema.parse(DEFAULT_POLICY);
+    const at = new Date();
+    const published = { version: 1, yaml: "# Secret B rules", publishedBy: "x", publishedAt: at };
+    await ownerDb.insert(schema.policyVersion).values({ organizationId: b.id, rules, ...published });
+    await ownerDb.insert(schema.policy).values({ organizationId: b.id, version: 1 });
+    expect((await b.call("GET", "/policy")).body).toMatchObject({ version: 1, yaml: "# Secret B rules" });
+    // Marked as the default, because A hasn't published anything.
+    expect((await a.call("GET", "/policy")).body).toEqual({
+      version: null,
+      name: "Company baseline",
+      yaml: DEFAULT_POLICY_YAML,
+      publishedAt: null,
+    });
   },
   "GET /apps/:id/fix-prompt": async () => {
     expect((await b.call("GET", `/apps/${ids.app}/fix-prompt`)).body.text).toContain("Secret B finding");
@@ -873,6 +895,7 @@ const outside = [
   "POST /connected-agents/answer",
   // Signed by GitHub, with nobody signed in. See github-hook.test.ts.
   "POST /hooks/github",
+  "GET /policy/schema.json",
 ];
 
 /** One of A's own systems, on its list of AI tools. */
@@ -1088,6 +1111,22 @@ describe("the database enforces it without the app's help", () => {
         .insert(schema.app)
         .values({ organizationId: a.id, name: "x", slug: "x", sourceKind: "url", riskTier: "team", teamId: ids.team }),
     ).rejects.toThrow();
+  });
+
+  it("won't let the app change published rules, or what they said about an app", async () => {
+    const rules = policySchema.parse(DEFAULT_POLICY);
+    const own = { organizationId: a.id, version: 7, yaml: "", rules, publishedBy: "x", publishedAt: new Date() };
+    await withScope(db, { organizationId: a.id }, (tx) => tx.insert(schema.policyVersion).values(own));
+    type Run = Parameters<Parameters<typeof db.transaction>[0]>[0];
+    const tamper = [
+      (tx: Run) => tx.update(schema.policyVersion).set({ yaml: "changed" }),
+      (tx: Run) => tx.delete(schema.policyVersion),
+      (tx: Run) => tx.update(schema.policyEvaluation).set({ outcome: "passed" }),
+      (tx: Run) => tx.delete(schema.policyEvaluation),
+    ];
+    for (const attempt of tamper) {
+      await expect(withScope(db, { organizationId: a.id }, async (tx) => void (await attempt(tx)))).rejects.toThrow();
+    }
   });
 
   it("won't let the app change or delete audit events, or skip row-level security", async () => {

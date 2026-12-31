@@ -269,11 +269,11 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `app_source` | app, provider's repository id, name, branch, folder, commit, what was detected. Several apps can share a repository, and one place can't be registered twice |
 | `scan` | app, kind (code or url), trigger, commit, upload digest or address, status, scanner versions, database versions, timings, error |
 | `scan_run` | scan, tool, version, status, duration, error. The SARIF itself is read once and not kept: it is large, and could hold more of the customer's code than we need |
-| `finding` | app, fingerprint, rule, tool, severity, category, location, redacted snippet, first seen, last seen, state |
+| `finding` | app, fingerprint, rule, tool, severity, category, location, redacted snippet, first seen, last seen, state, and what a reviewer said about the AI review ruling it out |
 | `finding_event` | finding, scan, whether it opened, resolved or came back. Changes made by people add an actor and reason |
 | `waiver` | finding, reason, approved by, expires_at (required) |
-| `policy`, `policy_version` | name, YAML, content hash, author, published_at. Versions are immutable |
-| `policy_evaluation` | app, scan, policy version, outcome, results per check |
+| `policy`, `policy_version` | which version counts now, and each one's YAML, parsed rules, note, author and published_at. Versions are immutable. No row means the default rules |
+| `policy_evaluation` | app, scan, what made us look, policy version, the tier's rules, the facts as counts, outcome, results per check. Insert-only |
 | `approval_request` | app, scan, commit, policy version, requested by, state |
 | `approval_decision` | request, reviewer, decision, note |
 | `design_system`, `design_system_version` | name, tokens JSON, npm package and version, component list |
@@ -448,10 +448,10 @@ tiers:
     warn: [secrets, "severity>=high"]
   team:
     block: [secrets, "severity>=critical"]
-    warn: ["severity>=high", standards, design-conformance]
+    warn: ["severity>=high"]
   business-critical:
-    block: [secrets, "severity>=high", standards, stale-scan]
-    warn: ["severity>=medium", design-conformance]
+    block: [secrets, "severity>=high", stale-scan]
+    warn: ["severity>=medium"]
     approval:
       required: true
       count: 1
@@ -463,10 +463,15 @@ settings:
 
 - Evaluation is a pure function of policy version, findings and app facts, so any past decision can be reproduced.
 - The conditions are a small fixed grammar. Policies cannot run code.
-- An unknown check name is an error, not a skip.
+- An unknown check name is an error, not a skip. So are an unknown field and a missing tier. `standards` and `design-conformance` join the default once [#54](https://github.com/StudioPalouse/Palouse/issues/54) and [#32](https://github.com/StudioPalouse/Palouse/issues/32) add those checks.
+- An organization has one set of rules. Until an admin publishes some, it has the default above, marked as the default.
+- The JSON Schema is at `/api/v1/policy/schema.json`, without sign-in, so editors can check a file.
+- A finding with low confidence only warns. A scan that failed, was partial or never ran is never a pass.
+- **Passed** means that the rules passed and the tier needs no approval. **Approved** always means that a person approved it.
+- Status is worked out when it's read, so a scan that gets too old shows by itself. Each finished scan, change of tier and decision on a finding also stores the rules, the facts as counts, and the result.
 - Any reviewer or admin can approve. Naming a team waits until teams have members.
 - Nobody can approve their own release, accept a known problem for themselves, or override a block on their own deployment, unless an admin allows it for the organization. It's off to start with, and each time it happens the activity log says so. Reviewers and admins can decide on their own request for a new app either way.
-- A finding that the AI review ruled out still blocks a release until a reviewer agrees that it's not a problem.
+- A finding that the AI review ruled out still blocks a release until a reviewer agrees that it's not a problem. That answer lasts while the finding stays the same, also when a scan skips the AI review. It ends when a later AI review no longer rules the finding out. If the reviewer disagrees, the finding stays open whatever later reviews say.
 - Approval applies to one commit. A new commit needs a new evaluation, and a new approval if the policy requires one.
 - Nobody approves their own request. Lowering an app's risk tier needs a reviewer.
 - Publishing shows which apps would change outcome first.
