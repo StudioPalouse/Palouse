@@ -578,6 +578,8 @@ test("combine a system that was entered twice", async ({ page }, info) => {
 
 test("register, change and retire an app", async ({ page }, info) => {
   const name = `Invoice Matcher ${info.project.name}`;
+  // Its own for each screen size. Another test asks for approval of a system that the other apps use.
+  const system = `Ledger ${info.project.name}`;
   await page.goto("/");
   await page.getByRole("link", { name: "Add app" }).first().click();
   await page.getByRole("link", { name: "Add it by hand" }).click();
@@ -592,8 +594,8 @@ test("register, change and retire an app", async ({ page }, info) => {
   await page.getByLabel("Web address").fill("https://invoices.example.com");
   await page.getByLabel(/I'm allowed/).check();
   await page.getByRole("button", { name: "Add system" }).click();
-  await page.getByLabel("System 1", { exact: true }).fill("NetSuite");
-  await page.getByLabel("How sensitive is the data in NetSuite").selectOption("Confidential");
+  await page.getByLabel("System 1", { exact: true }).fill(system);
+  await page.getByLabel(`How sensitive is the data in ${system}`).selectOption("Confidential");
   await check(page);
   await page.screenshot({ path: `test-results/shots/${info.project.name}-form.png`, fullPage: true });
   await page.getByRole("button", { name: "Add app" }).click();
@@ -641,7 +643,7 @@ test("register, change and retire an app", async ({ page }, info) => {
   await page.getByRole("button", { name: "Ask for approval" }).click();
   await page.getByRole("button", { name: "Send request" }).click();
   await page.getByRole("link", { name: "See the approval request" }).click();
-  await expect(page.getByText("NetSuite, confidential")).toBeVisible();
+  await expect(page.getByText(`${system}, confidential`)).toBeVisible();
   await expect(page.getByText(/Palouse hasn't seen this app's code/)).toBeVisible();
   await check(page);
   await page.screenshot({ path: `test-results/shots/${info.project.name}-approve-details.png`, fullPage: true });
@@ -659,7 +661,7 @@ test("register, change and retire an app", async ({ page }, info) => {
   await expect(page.getByText("Not scanned")).toBeVisible();
 
   await page.getByRole("link", { name: "Apps" }).filter({ visible: true }).first().click();
-  await page.getByRole("searchbox").fill("netsuite");
+  await page.getByRole("searchbox").fill(system.toLowerCase());
   await expect(page.getByRole("link", { name: new RegExp(name) })).toBeVisible();
   await check(page);
   await page.screenshot({ path: `test-results/shots/${info.project.name}-apps.png` });
