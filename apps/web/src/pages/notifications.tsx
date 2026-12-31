@@ -24,7 +24,25 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
     ? { to: "/approvals/$id", params: { id: n.approvalId } }
     : { to: "/approvals" };
   const finding: LinkProps = n.findingId ? { to: "/findings/$id", params: { id: n.findingId } } : { to: "/approvals" };
+  const needed = n.detail ?? "a system";
+  const system: LinkProps = n.systemApprovalId
+    ? { to: "/approvals/systems/$id", params: { id: n.systemApprovalId } }
+    : { to: "/approvals" };
   switch (n.type) {
+    case "system_approval_needed":
+      return { title: `${app} needs approval for ${needed}`, about: "Say why the app uses it.", to: system };
+    case "system_approval_requested":
+      return {
+        title: `${app} asks to use ${needed}`,
+        about: "Read why, then approve or decline.",
+        to: system,
+      };
+    case "system_approval_approved":
+      return { title: `${app} may use ${needed}`, about: "A reviewer approved it.", to: system };
+    case "system_approval_declined":
+      return { title: `${app} may not use ${needed}`, about: "Read why.", to: system };
+    case "system_approval_withdrawn":
+      return { title: `${app} isn't approved for ${needed} anymore`, about: "Read why.", to: system };
     case "waiver_requested":
       return {
         title: `A finding in ${app} needs your answer`,

@@ -23,6 +23,8 @@ import type {
   ApprovalState,
   Release,
   RuledOutDecision,
+  SystemApprovalState,
+  SystemNeed,
   WaiverKind,
   WaiverState,
 } from "./release-rules.ts";
@@ -840,9 +842,14 @@ export type App = {
     evidence: string[];
     /** It was found in the code once, and the last scan didn't see it. A person decides whether to take it off. */
     missing: boolean;
+    /** Null when it doesn't need approval, and for people who can't edit the app. */
+    approval: SystemNeed | null;
   })[];
   /** What the last scan saw in the code and nobody has confirmed. Null for people who can't edit the app. */
-  seen: { systems: { key: string; name: string; evidence: string[] }[]; hosts: SeenHost[] } | null;
+  seen: {
+    systems: { key: string; name: string; evidence: string[]; approval: SystemNeed | null }[];
+    hosts: SeenHost[];
+  } | null;
   source: AppSource | null;
   canEdit: boolean;
   /** The request it came from, for people who can open that. */
@@ -1151,7 +1158,12 @@ export type Notification = {
     | "release_declined"
     | "waiver_requested"
     | "waiver_approved"
-    | "waiver_declined";
+    | "waiver_declined"
+    | "system_approval_needed"
+    | "system_approval_requested"
+    | "system_approval_approved"
+    | "system_approval_declined"
+    | "system_approval_withdrawn";
   app: PersonRef | null;
   request: PersonRef | null;
   useCase: PersonRef | null;
@@ -1159,11 +1171,12 @@ export type Notification = {
   aiRequest: PersonRef | null;
   approvalId: string | null;
   findingId: string | null;
+  systemApprovalId: string | null;
   scanId: string | null;
   scanKind: ScanKind | null;
   /** For a finished scan. */
   counts: ScanCounts | null;
-  /** Who joined or asked to, the new role, or the GitHub account. */
+  /** Who joined or asked to, the new role, the GitHub account, or the system that needs approval. */
   detail: string | null;
   read: boolean;
   createdAt: string;
@@ -1219,6 +1232,8 @@ export type System = PersonRef & {
   canRename: boolean;
   /** Null when the Systems module is off. */
   details: SystemDetails | null;
+  /** Whether each app that uses it needs a yes from a reviewer, and what to say when asking. */
+  approval: { needed: boolean; note: string };
   apps: (PersonRef & { classification: Classification; riskTier: RiskTier; detected: boolean })[];
 };
 export type SystemDetails = Omit<SystemDetailsInput, "supportTeamId" | "cost" | "seats" | "contractUrl"> & {
@@ -1834,6 +1849,45 @@ export type ApprovalDetail = Approval & {
     /** Open findings that are newer than it. */
     found: number;
   } | null;
+};
+
+/** What turning on approval for a system would ask for. */
+export type SystemApprovalReach = { apps: number };
+/** Whether an app may use a system that needs approval. */
+export type SystemApproval = {
+  id: string;
+  app: PersonRef;
+  riskTier: RiskTier;
+  system: PersonRef;
+  state: SystemApprovalState;
+  /** Null while only the code says that the app uses it. Someone has to add it to the app before asking. */
+  classification: Classification | null;
+  /** Empty until someone asks. */
+  reason: string;
+  requestedBy: string | null;
+  requestedAt: string | null;
+  isYours: boolean;
+  /** Whether this person can answer it now, or owns the app and has to say why it needs the system. */
+  waitsForYou: boolean;
+  /** Whether this person can ask now, or ask again. */
+  canAsk: boolean;
+  canDecide: boolean;
+  /** Whether this person can take the request back, or end the approval. */
+  canWithdraw: boolean;
+  decision: { by: string; decision: "approve" | "decline"; note: string; self: boolean; at: string } | null;
+  withdrawn: { by: string; note: string; at: string } | null;
+  createdAt: string;
+};
+export type SystemApprovalDetail = SystemApproval & {
+  /** What the admin wants to hear when someone asks. */
+  systemNote: string;
+  /** Where it was found in the code. */
+  evidence: string[];
+  owner: PersonRef | null;
+  /** Nobody else here could approve it. */
+  alone: boolean;
+  /** Older ones for the same app and system, newest first. */
+  earlier: SystemApproval[];
 };
 
 export type Waiver = {

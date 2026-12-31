@@ -1,6 +1,6 @@
 import { schema, type Tx } from "@palouse/db";
 import { type Sign, systemsIn } from "@palouse/ingest";
-import type { App } from "@palouse/schemas";
+import type { App, SystemNeed } from "@palouse/schemas";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { chunks } from "./chunks.ts";
 
@@ -116,14 +116,19 @@ export async function seenByApp(tx: Tx, organizationId: string, appIds: string[]
     .where(and(eq(seenHost.organizationId, organizationId), inArray(seenHost.appId, appIds)))
     .orderBy(asc(seenHost.host));
   const names = await systemNames(tx, organizationId);
-  return (appId: string, linked: Set<string>): NonNullable<App["seen"]> => {
+  return (appId: string, linked: Set<string>, needs: ReadonlyMap<string, SystemNeed>): NonNullable<App["seen"]> => {
     const systems = new Map<string, NonNullable<App["seen"]>["systems"][number]>();
     for (const r of rows) {
       if (r.appId !== appId) continue;
       const known = names.named(r.nameKey);
       // Two names for one system are one question.
       if (known && (linked.has(known.id) || systems.has(known.id))) continue;
-      systems.set(known?.id ?? r.nameKey, { key: r.nameKey, name: known?.name ?? r.name, evidence: r.evidence });
+      systems.set(known?.id ?? r.nameKey, {
+        key: r.nameKey,
+        name: known?.name ?? r.name,
+        evidence: r.evidence,
+        approval: (known && needs.get(known.id)) ?? null,
+      });
     }
     return {
       systems: [...systems.values()],

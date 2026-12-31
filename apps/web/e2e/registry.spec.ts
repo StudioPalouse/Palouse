@@ -73,6 +73,8 @@ test("connect GitHub and add an app from its repo", async ({ page }, info) => {
 });
 
 test("scan an app and follow a finding", async ({ page }, info) => {
+  // A long one, which has run out of time on a busy machine.
+  test.setTimeout(90_000);
   const shot = (name: string) =>
     page.screenshot({ path: `test-results/shots/${info.project.name}-${name}.png`, fullPage: true });
   await page.goto("/");
@@ -473,6 +475,81 @@ test("a release is asked for, and approved on this screen size", async ({ page, 
   await check(page);
 });
 
+test("a system needs approval before an app may use it", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  const size = info.project.name;
+  const { name, system } = REPO[size as keyof typeof REPO];
+  const shot = (what: string) => page.screenshot({ path: `test-results/shots/${size}-${what}.png`, fullPage: true });
+  const openApp = async () => {
+    await page.goto("/");
+    await page
+      .getByRole("link", { name: new RegExp(`^${name}`) })
+      .filter({ visible: true })
+      .click();
+    await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  };
+  await page.goto("/systems");
+  await page.getByRole("button", { name: `Require approval for ${system}` }).click();
+  await expect(page.getByText("1 app uses it.")).toBeVisible();
+  await page.getByLabel("What to say when asking").fill("Say which records the app reads");
+  await check(page);
+  await shot("system-switch");
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await expect(page.getByRole("button", { name: `Change approval for ${system}` })).toBeVisible();
+  await check(page);
+
+  await openApp();
+  await expect(page.getByText("The release rules block this app", { exact: false })).toBeVisible();
+  await expect(page.getByText("It needs approval, and nobody has said yet why the app uses it.")).toBeVisible();
+  await check(page);
+  await shot("app-needs-approval");
+  await page.getByRole("link", { name: `Ask for approval: ${system}` }).click();
+  await expect(page.getByRole("heading", { name: `${system} in ${name}`, level: 1 })).toBeVisible();
+  await expect(page.getByText("Say which records the app reads")).toBeVisible();
+  await check(page);
+  await shot("system-ask");
+  await page.getByLabel(`Why does the app need ${system}?`).fill("It matches invoices to orders");
+  await page.getByRole("button", { name: "Ask a reviewer" }).click();
+  await expect(page.getByText("“It matches invoices to orders”")).toBeVisible();
+  const request = page.url();
+
+  // Approving your own requests was allowed in the test before this one.
+  await page.goto("/approvals");
+  await expect(page.getByRole("list", { name: "Systems waiting for you" }).getByRole("link")).toBeVisible();
+  await check(page);
+  await shot("approvals-systems");
+  await page.goto(request);
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(page.getByText("Say why, so they know what to change")).toBeVisible();
+  await check(page);
+  await shot("system-decide");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByText(`${name} may use ${system}.`)).toBeVisible();
+  await check(page);
+  await openApp();
+  await expect(page.getByText("Approved for this app.")).toBeVisible();
+  await check(page);
+
+  await page.goto(request);
+  await page.getByRole("button", { name: "End this approval" }).click();
+  await page.getByLabel("Reason").fill("The data moved");
+  await check(page);
+  await page.getByRole("button", { name: "End it" }).click();
+  await expect(page.getByRole("heading", { name: "Ask again" })).toBeVisible();
+  await page.getByLabel(`Why does the app need ${system}?`).fill("Only for old orders");
+  await page.getByRole("button", { name: "Ask a reviewer" }).click();
+  await expect(page.getByRole("heading", { name: "Earlier" })).toBeVisible();
+  await check(page);
+  await shot("system-again");
+
+  // Off again, because the other tests need the app as it was.
+  await page.goto("/systems");
+  await page.getByRole("button", { name: `Change approval for ${system}` }).click();
+  await check(page);
+  await page.getByRole("button", { name: "Turn off" }).click();
+  await expect(page.getByRole("button", { name: `Require approval for ${system}` })).toBeVisible();
+});
+
 test("combine a system that was entered twice", async ({ page }, info) => {
   const [right, wrong] = [`Workday ${info.project.name}`, `Workday HR ${info.project.name}`];
   await page.goto("/apps/new/by-hand");
@@ -756,6 +833,7 @@ test("move between organizations", async ({ page }, info) => {
   await page.route("**/api/v1/requests", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/v1/approvals", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/v1/waivers", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/v1/system-approvals", (route) => route.fulfill({ json: [] }));
   const asked: (string | null)[] = [];
   await page.route("**/api/v1/apps", async (route) => {
     asked.push(await route.request().headerValue("palouse-organization"));

@@ -19,6 +19,7 @@ import type {
   ApprovalDetail,
   Artifact,
   AskApprovalInput,
+  AskSystemApprovalInput,
   AskWaiverInput,
   AuditCheck,
   AuditEvent,
@@ -82,6 +83,10 @@ import type {
   StandardInput,
   StarterCatalog,
   System,
+  SystemApproval,
+  SystemApprovalDetail,
+  SystemApprovalReach,
+  SystemNeedsApprovalInput,
   SystemOwnerInput,
   SystemPage,
   SystemUpdate,
@@ -105,6 +110,7 @@ import type {
   Vendor,
   VendorPage,
   Waiver,
+  WithdrawSystemApprovalInput,
 } from "@palouse/schemas";
 import { anyModuleOn, moduleOn } from "@palouse/schemas";
 import { QueryClient, queryOptions } from "@tanstack/react-query";
@@ -219,6 +225,11 @@ export const queries = {
   requests: get<AppRequest[]>(["requests"], "/v1/requests"),
   approvals: get<Approval[]>(["approvals"], "/v1/approvals"),
   waivers: get<Waiver[]>(["waivers"], "/v1/waivers"),
+  systemApprovals: get<SystemApproval[]>(["system-approvals"], "/v1/system-approvals"),
+  systemApproval: (id: string) =>
+    get<SystemApprovalDetail>(["system-approvals", id], `/v1/system-approvals/${encodeURIComponent(id)}`),
+  systemApprovalReach: (id: string) =>
+    get<SystemApprovalReach>(["systems", id, "approval"], `/v1/systems/${encodeURIComponent(id)}/approval`),
   approval: (id: string) => get<ApprovalDetail>(["approvals", id], `/v1/approvals/${encodeURIComponent(id)}`),
   request: (id: string) => get<AppRequestDetail>(["requests", id], `/v1/requests/${encodeURIComponent(id)}`),
   people: get<Person[]>(["people"], "/v1/people"),
@@ -343,6 +354,14 @@ export const api = {
   askWaiver: (findingId: string, input: AskWaiverInput) =>
     call<Waiver>("POST", `/v1/findings/${findingId}/waivers`, input),
   decideWaiver: (id: string, input: DecideApprovalInput) => call<Waiver>("POST", `/v1/waivers/${id}/decisions`, input),
+  setSystemNeedsApproval: (id: string, input: SystemNeedsApprovalInput) =>
+    call("PUT", `/v1/systems/${id}/approval`, input),
+  askSystemApproval: (appId: string, systemId: string, input: AskSystemApprovalInput) =>
+    call<SystemApprovalDetail>("POST", `/v1/apps/${appId}/systems/${systemId}/approval`, input),
+  decideSystemApproval: (id: string, input: DecideApprovalInput) =>
+    call<SystemApprovalDetail>("POST", `/v1/system-approvals/${id}/decisions`, input),
+  withdrawSystemApproval: (id: string, input: WithdrawSystemApprovalInput) =>
+    call<SystemApprovalDetail>("POST", `/v1/system-approvals/${id}/withdraw`, input),
   endWaiver: (id: string) => call<Waiver>("POST", `/v1/waivers/${id}/end`),
   withdrawApproval: (id: string) => call<ApprovalDetail>("POST", `/v1/approvals/${id}/withdraw`),
   scan: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/scans`),

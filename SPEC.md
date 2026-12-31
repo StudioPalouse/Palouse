@@ -274,6 +274,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `finding` | app, fingerprint, rule, tool, severity, category, location, redacted snippet, first seen, last seen, state, and what a reviewer said about the AI review ruling it out |
 | `finding_event` | finding, scan, whether it opened, resolved or came back. Changes made by people add an actor and reason |
 | `waiver` | finding, kind (accepted for now, or not a problem), how serious it was then, reason, days, requested by, state, who decided, when and why, and expires_at, which the database requires for a problem that was accepted |
+| `system_approval` | app, system, how sensitive its data is there, state, who asked and why, who decided, who withdrew it, and ended_at. Only one per app and system counts at a time. Started when a system that needs approval is found or added, and ended when the app stops using it or its data gets more sensitive |
 | `policy`, `policy_version` | which version counts now, and each one's YAML, parsed rules, note, author and published_at. Versions are immutable. No row means the default rules |
 | `policy_evaluation` | app, scan, what made us look, policy version, the tier's rules, the facts as counts, outcome, results per check. Insert-only |
 | `approval_request` | app, scan, commit or upload digest (or, with no source, the address and systems and their digest), risk tier, policy version, requested by, note, state, when it was decided and runs out |
@@ -447,12 +448,12 @@ name: Company baseline
 tiers:
   personal:
     block: []
-    warn: [secrets, "severity>=high"]
+    warn: [secrets, "severity>=high", sensitive-systems]
   team:
-    block: [secrets, "severity>=critical"]
+    block: [secrets, "severity>=critical", sensitive-systems]
     warn: ["severity>=high"]
   business-critical:
-    block: [secrets, "severity>=high", stale-scan]
+    block: [secrets, "severity>=high", stale-scan, sensitive-systems]
     warn: ["severity>=medium"]
     approval:
       required: true
@@ -475,6 +476,7 @@ settings:
 - Nobody can approve their own release, accept a known problem for themselves, or override a block on their own deployment, unless an admin allows it for the organization. It's off to start with, and each time it happens the activity log says so. Reviewers and admins can decide on their own request for a new app either way.
 - A finding that the AI review ruled out still blocks a release until a reviewer agrees that it's not a problem. That answer lasts while the finding stays the same, also when a scan skips the AI review. It ends when a later AI review no longer rules the finding out. If the reviewer disagrees, the finding stays open whatever later reviews say.
 - Anyone who can see a finding can ask to accept it for a while, or say that it's not a problem. A reviewer or an admin decides, with a recent sign-in for a business-critical app. Accepting it ends by itself, no later than `waiver_max_age`. Saying that it's not a problem lasts while the finding stays the same. Neither covers a finding that got more serious since, and both can be ended early. The finding itself stays as the scans left it, and whether an answer still stands is worked out when it's read.
+- An admin can say that a system needs approval. Every app that uses it then needs a reason, and a yes from a reviewer or an admin, also when only a scan found it. `sensitive-systems` counts the ones without a yes. It isn't checked for a pull request, which has no systems of its own. Palouse records the decision. It holds no credentials for these systems, so it can't stop an app from connecting.
 - Approval applies to one commit, or one upload, and to the risk tier the app had. A new commit needs a new evaluation, and a new approval if the policy requires one. That it's out of date or ran out is worked out when it's read. The rules are always applied as they are now, so an approval never gets past a block, and stricter rules can ask for another.
 - An app with no linked repo and no uploaded code is approved for its address, its systems and how sensitive their data is. A change to any of those ends the approval, and so does adding code, even if its scan fails. Findings at the address still block it.
 - Whoever can edit an app can ask. A pull request is approved apart from its branch, because merging makes a new commit.
@@ -627,6 +629,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Findings | `GET /findings`, `GET /findings/:id`, `GET /waivers`. `POST /findings/:id/waivers` asks, and `POST /waivers/:id/decisions` and `POST /waivers/:id/end` answer it and end it. All four about waivers are closed to tokens |
 | Policies | `GET, POST /policies`, `POST /policies/:id/preview`, `POST /policies/:id/publish` |
 | Approvals | `GET /approvals`, `GET /approvals/:id`, `POST /apps/:id/approvals` (asks), `POST /approvals/:id/decisions`, `POST /approvals/:id/withdraw`. Closed to tokens |
+| System approvals | `GET /system-approvals`, `GET /system-approvals/:id`, `POST /apps/:id/systems/:systemId/approval` (asks), `POST /system-approvals/:id/decisions`, `POST /system-approvals/:id/withdraw`. `GET, PUT /systems/:id/approval` says how many apps it affects, and turns it on or off (admins). Closed to tokens |
 | Design systems | `GET, POST /design-systems`, `GET /design-systems/:id/export/:format` |
 | Standards | `GET, POST /standards`, `POST /standards/:id/publish`, `GET /build-context` |
 | Comments | `GET, POST /comments`, `PATCH /comments/:id` |

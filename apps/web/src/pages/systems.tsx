@@ -15,6 +15,7 @@ import {
 } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
 import { SystemLogo } from "../logo.tsx";
+import { NeedsApproval } from "./system-approvals.tsx";
 
 const KIND = {
   system: {
@@ -281,6 +282,7 @@ function SystemCard({ system }: { system: System }) {
           ))}
         </ul>
       )}
+      <NeedsApproval system={system} />
     </li>
   );
 }

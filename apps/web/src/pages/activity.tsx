@@ -1,5 +1,6 @@
 import {
   type AuditEvent,
+  type Classification,
   type IncidentImpactLevel,
   type Module,
   type OwnerKind,
@@ -13,7 +14,15 @@ import {
 import { Alert, Icon } from "@palouse/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, queries } from "../api.ts";
-import { formatMoment, formatPlainDay, IMPACT_LABEL, OWNER_LABEL, plural, SYSTEM_STATUS_LABEL } from "../format.ts";
+import {
+  CLASS_LABEL,
+  formatMoment,
+  formatPlainDay,
+  IMPACT_LABEL,
+  OWNER_LABEL,
+  plural,
+  SYSTEM_STATUS_LABEL,
+} from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
 
 const ACTIONS: Record<string, string> = {
@@ -67,6 +76,13 @@ const ACTIONS: Record<string, string> = {
   "incident.deleted": "deleted an incident:",
   "incident.impact_set": "recorded the impact of the incident",
   "incident.impact_removed": "took a system off the incident",
+  "system_approval.started": "started an approval of a system for",
+  "system_approval.requested": "asked to use a system in",
+  "system_approval.approved": "approved a system for",
+  "system_approval.declined": "declined a system for",
+  "system_approval.withdrawn": "ended the approval of a system for",
+  "system_approval.taken_back": "took back a request about a system in",
+  "system_approval.ended": "closed the approval of a system for",
   "waiver.requested": "asked about a finding in",
   "waiver.approved": "approved a request about a finding in",
   "waiver.declined": "declined a request about a finding in",
@@ -184,6 +200,8 @@ const FIELDS: Record<string, string> = {
   contactName: "Contact name",
   contactEmail: "Contact email",
   contactPhone: "Contact phone",
+  needsApproval: "Needs approval",
+  approvalNote: "What to say when asking",
   riskLevel: "Risk level",
   lowestRisk: "Lowest risk level",
   reviewDue: "Look again by",
@@ -297,6 +315,10 @@ function aboutEntry({ action, before, after }: AuditEvent) {
   }
   if (/^ai_tool\.usage_/.test(action)) return `${about?.activeUsers} using it on ${formatPlainDay(String(about?.day))}`;
   if (/^ai_tool\.capability_/.test(action) && about?.capability) return String(about.capability);
+  if (/^system_approval\./.test(action)) {
+    const data = CLASS_LABEL[about?.classification as Classification];
+    return `${about?.system}${data ? `, ${data.toLowerCase()} data` : ""}${about?.recentSignIn === true ? ", with a recent sign-in" : ""}`;
+  }
   if (/^ai_request\./.test(action)) {
     if (about?.stage) return String(about.stage);
     return action === "ai_request.submitted" ? `${RISK_LEVEL_LABEL[about?.riskLevel as RiskLevel]} risk` : null;

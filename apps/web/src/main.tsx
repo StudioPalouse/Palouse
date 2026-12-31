@@ -47,6 +47,7 @@ import { Search } from "./pages/search.tsx";
 import { SignUp } from "./pages/sign-up.tsx";
 import { Standards } from "./pages/standards.tsx";
 import { EditSystem, NewService, NewSystem, StarterSystems, SystemDetail } from "./pages/system.tsx";
+import { SystemApprovalPage } from "./pages/system-approvals.tsx";
 import { Services, Systems } from "./pages/systems.tsx";
 import { SetUpTwoStep } from "./pages/two-step.tsx";
 import { EditUseCase, NewUseCase, UseCaseDetail, UseCases } from "./pages/use-cases.tsx";
@@ -325,7 +326,8 @@ const router = createRouter({
         EditIncident,
         inModule(({ id }) => [queries.incident(id), ...(modulesOn("vendors") ? [queries.vendors] : [])], "incidents"),
       ),
-      page("/approvals", Approvals, () => [queries.approvals, queries.waivers]),
+      page("/approvals", Approvals, () => [queries.approvals, queries.waivers, queries.systemApprovals]),
+      page("/approvals/systems/$id", SystemApprovalPage, ({ id }) => [queries.systemApproval(id)]),
       page("/approvals/$id", ApprovalPage, ({ id }) => [queries.approval(id)]),
       page("/requests", Requests, () => [...(modulesOn("ai") ? [queries.aiRequests] : []), queries.requests]),
       page(

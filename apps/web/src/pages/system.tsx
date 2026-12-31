@@ -47,6 +47,7 @@ import { RecordActivity } from "./activity.tsx";
 import { AiGovernance } from "./ai-tools.tsx";
 import { artifactRow, DeleteRecord, Linked, Row, textIn, useCaseRow } from "./directory.tsx";
 import { incidentRow } from "./incidents.tsx";
+import { NeedsApproval } from "./system-approvals.tsx";
 import { Rename, SystemStatus } from "./systems.tsx";
 import { VendorField } from "./vendor-field.tsx";
 import { VendorContact } from "./vendors.tsx";
@@ -123,6 +124,7 @@ export function SmallForm({
 export function SystemDetail() {
   const { id } = useParams({ strict: false }) as { id: string };
   const { data: system } = useSuspenseQuery(queries.system(id));
+  const { org } = useMe();
   const { details, statusPage, vendor } = system;
   const { problem, support, kind } = details;
   return (
@@ -229,6 +231,11 @@ export function SystemDetail() {
         <aside className="flex min-w-0 flex-col gap-4">
           <SupportCard system={system} />
           <Owners system={system} />
+          {(system.approval.needed || org.role === "admin") && (
+            <Card title="Approval">
+              <NeedsApproval system={system} />
+            </Card>
+          )}
           {vendor && (
             <Card title="Vendor">
               <Link to="/vendors/$id" params={{ id: vendor.id }} className="[overflow-wrap:anywhere]">

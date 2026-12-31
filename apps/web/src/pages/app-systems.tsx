@@ -5,6 +5,8 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { CLASS_LABEL, plural } from "../format.ts";
+import { useMe } from "../layout.tsx";
+import { NeedLine } from "./system-approvals.tsx";
 
 /** Where Palouse found something in the code. */
 export function Evidence({ items = [] }: { items?: string[] | undefined }) {
@@ -47,6 +49,7 @@ export function AppSystems({ app }: { app: App }) {
           ) : (
             <Evidence items={s.evidence} />
           )}
+          <NeedLine need={s.approval} name={s.name} />
         </div>
       ))}
       {!!seen?.systems.length && (
@@ -95,9 +98,10 @@ function SeenSystem({
   onAnswer,
 }: {
   appId: string;
-  system: { key: string; name: string; evidence: string[] };
+  system: NonNullable<App["seen"]>["systems"][number];
   onAnswer: (message: string) => void;
 }) {
+  const { org } = useMe();
   const [adding, setAdding] = useState(false);
   const [classification, setClassification] = useState<Classification | "">("");
   const add = useMutation({
@@ -128,6 +132,10 @@ function SeenSystem({
       <div>
         {system.name}
         <Evidence items={system.evidence} />
+        <NeedLine need={system.approval} name={system.name} seen />
+        {system.approval && org.role === "member" && (
+          <p className="small muted">If the app doesn't use it, ask a reviewer or an admin to say so.</p>
+        )}
       </div>
       {adding && <Sensitivity value={classification} onChange={setClassification} />}
       {error && <Alert>{error.message}</Alert>}
@@ -152,16 +160,18 @@ function SeenSystem({
             >
               Add
             </button>
-            <button
-              key="no"
-              type="button"
-              className="btn"
-              aria-label={`${system.name} isn't used`}
-              disabled={busy}
-              onClick={() => dismiss.mutate()}
-            >
-              Not used
-            </button>
+            {!(system.approval && org.role === "member") && (
+              <button
+                key="no"
+                type="button"
+                className="btn"
+                aria-label={`${system.name} isn't used`}
+                disabled={busy}
+                onClick={() => dismiss.mutate()}
+              >
+                Not used
+              </button>
+            )}
           </>
         )}
       </div>

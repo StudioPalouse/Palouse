@@ -26,6 +26,7 @@ import { scansByApp } from "./scans.ts";
 import { dismissSeen, seenByApp, systemNames } from "./seen-systems.ts";
 import { freeSlug, slugify } from "./slug.ts";
 import { attachSource, sourceView } from "./sources.ts";
+import { checkMayTakeOff, needsByApp, syncSystemApprovals } from "./system-needs.ts";
 import { setSystems } from "./systems.ts";
 
 const { app, appRequest, appSource, appSystem, person, seenHost, seenSystem, system, systemAlias, team } = schema;
@@ -89,6 +90,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
     ctx.organizationId,
     rows.map((r) => ({ id: r.app.id, riskTier: r.app.riskTier, source: r.source })),
   );
+  const needs = await needsByApp(tx, ctx.organizationId, ids);
   const seen = await seenByApp(
     tx,
     ctx.organizationId,
@@ -124,8 +126,9 @@ async function load(tx: Tx, ctx: Context, id?: string) {
           classification: link.classification,
           evidence: link.evidence,
           missing: link.missing,
+          approval: editable ? (needs(row.id).get(link.systemId) ?? null) : null,
         })),
-        seen: editable ? seen(row.id, new Set(links.map(({ link }) => link.systemId))) : null,
+        seen: editable ? seen(row.id, new Set(links.map(({ link }) => link.systemId)), needs(row.id)) : null,
         source: source && sourceView(source, row.builderTool),
         canEdit: editable,
         requestId: request && (ctx.role !== "member" || request.requestedBy === ctx.user.id) ? request.id : null,
@@ -228,6 +231,7 @@ export function createApp(ctx: Context, input: CreateAppInput): Promise<App> {
     if (!row) throw new AppError(409, "Someone just added an app with that name. Try again.");
     const detected = inspectionId ? await attachSource(tx, ctx, row.id, inspectionId) : null;
     await setSystems(tx, ctx, row.id, systems, evidenceByKey(detected));
+    await syncSystemApprovals(tx, ctx, { appIds: [row.id] });
     const [created] = await load(tx, ctx, row.id);
     if (!created) throw notFound("App");
     await audit(tx, ctx, {
@@ -284,6 +288,7 @@ export function updateApp(ctx: Context, id: string, input: UpdateAppInput): Prom
       .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, id)));
     const detected = inspectionId ? await attachSource(tx, ctx, id, inspectionId) : null;
     if (systems) await setSystems(tx, ctx, id, systems, evidenceByKey(detected));
+    if (systems || detected) await syncSystemApprovals(tx, ctx, { appIds: [id] });
     const [updated] = await load(tx, ctx, id);
     if (!updated) throw notFound("App");
     const change = diff(facts(current.view), facts(updated.view));
@@ -315,11 +320,15 @@ function answerSeen(ctx: Context, id: string, answer: (tx: Tx, at: App) => Promi
     if (!current) throw notFound("App");
     if (!current.view.canEdit) throw new AppError(403, "Only the app's owner, a reviewer or an admin can change it");
     await answer(tx, current.view);
+    await syncSystemApprovals(tx, ctx, { appIds: [id] });
     const [updated] = await load(tx, ctx, id);
     if (!updated) throw notFound("App");
     const change = diff(facts(current.view), facts(updated.view));
     if (change) {
       await audit(tx, ctx, { action: "app.updated", entity: { type: "app", id, name: updated.view.name }, ...change });
+    }
+    if (updated.view.release?.outcome !== current.view.release?.outcome) {
+      await recordRelease(tx, ctx.organizationId, id, "details");
     }
     return updated.view;
   });
@@ -375,6 +384,8 @@ export const addSeenSystem = (ctx: Context, id: string, input: AddSeenSystemInpu
 
 export const dismissSeenSystem = (ctx: Context, id: string, key: string): Promise<App> =>
   answerSeen(ctx, id, async (tx, at) => {
+    const known = (await systemNames(tx, ctx.organizationId)).named(key);
+    if (known) await checkMayTakeOff(tx, ctx, id, [known.id]);
     const [row] = await tx
       .update(seenSystem)
       .set({ dismissed: true })
@@ -389,7 +400,6 @@ export const dismissSeenSystem = (ctx: Context, id: string, key: string): Promis
       .returning({ name: seenSystem.name });
     if (!row) return;
     // Another name for the same system would ask the same question again.
-    const known = (await systemNames(tx, ctx.organizationId)).named(key);
     if (known) await dismissSeen(tx, { organizationId: ctx.organizationId, appId: id }, [known.id]);
     await audit(tx, ctx, {
       action: "app.system_dismissed",
