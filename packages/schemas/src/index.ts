@@ -36,6 +36,7 @@ export * from "./csv.ts";
 export * from "./money.ts";
 export * from "./outside.ts";
 export * from "./release-rules.ts";
+export * from "./standards.ts";
 export { STARTER_STANDARDS } from "./starters.ts";
 export { matchVendor, vendorKey } from "./vendor-match.ts";
 export { compareVersions, packageAdvice, updateFor, versionRange } from "./versions.ts";
@@ -706,11 +707,76 @@ export const onboardingInput = z.strictObject({
 });
 export type OnboardingInput = z.input<typeof onboardingInput>;
 
-export const standardInput = z.strictObject({
-  title: name,
-  guidance: z.string().trim().min(1, "Say what builders should do").max(4_000, "Use 4,000 characters or fewer"),
+const choice = z.strictObject({
+  name,
+  /** As a package list names it, so that agents add the right one. */
+  package: z.string().trim().max(214).default(""),
+  note: z.string().trim().max(300, "Use 300 characters or fewer").default(""),
 });
-export type StandardInput = z.infer<typeof standardInput>;
+const choices = z.array(choice).max(20, "Name 20 at most").default([]);
+/**
+ * What a standard says. The app calls these policies. Fields that came later have a default, so versions from before
+ * them still open.
+ */
+export const standardContent = z.strictObject({
+  title: name,
+  /** What it's grouped under. */
+  topic: z.string().trim().max(60, "Use 60 characters or fewer").default(""),
+  guidance: z.string().trim().min(1, "Say what builders should do").max(4_000, "Use 4,000 characters or fewer"),
+  use: choices,
+  avoid: choices,
+  /** Always sent to agents in full. */
+  required: z.boolean().default(false),
+  owner: z
+    .strictObject({ kind: z.enum(["person", "team"]), id: z.uuid() })
+    .nullable()
+    .default(null),
+  /** An empty list means any. See `standardApplies`. */
+  appliesTo: z
+    .strictObject({
+      riskTiers: z.array(z.enum(RISK_TIERS)).max(10).default([]),
+      teamIds: z.array(z.uuid()).max(50).default([]),
+      builderTools: z.array(builderTool).max(50).default([]),
+      data: z.array(z.enum(CLASSIFICATIONS)).max(10).default([]),
+      systemIds: z.array(z.uuid()).max(50).default([]),
+    })
+    .prefault({}),
+});
+export type StandardContent = z.output<typeof standardContent>;
+const standardNote = z.string().trim().max(500, "Use 500 characters or fewer").default("");
+export const createStandardInput = standardContent.extend({
+  note: standardNote,
+  /** The suggestion that this publishes, changed first or not. */
+  proposalId: z.uuid().optional(),
+});
+export type CreateStandardInput = z.input<typeof createStandardInput>;
+/** The same with everything that was left out filled in. */
+export type NewStandard = z.output<typeof createStandardInput>;
+/** `basedOn` is the version that was live when the edit began. */
+export const publishStandardInput = createStandardInput.extend({ basedOn: z.number().int().min(1) });
+export type PublishStandardInput = z.input<typeof publishStandardInput>;
+export type NewStandardVersion = z.output<typeof publishStandardInput>;
+/** For each person, and for everyone together. */
+export const PROPOSALS_MAX = { person: 10, organization: 100 };
+export const PROPOSAL_STATES = ["waiting", "published", "declined", "withdrawn"] as const;
+export type ProposalState = (typeof PROPOSAL_STATES)[number];
+export const proposeStandardInput = z
+  .strictObject({
+    /** Null for a new one. */
+    standardId: z.uuid().nullable(),
+    basedOn: z.number().int().min(1).nullable(),
+    content: standardContent,
+    reason: z.string().trim().min(1, "Say why").max(1_000, "Use 1,000 characters or fewer"),
+  })
+  .refine((v) => (v.standardId === null) === (v.basedOn === null), {
+    path: ["basedOn"],
+    error: "Say which version this is based on, and only for a policy that's there",
+  });
+export type ProposeStandardInput = z.input<typeof proposeStandardInput>;
+export type NewProposal = z.output<typeof proposeStandardInput>;
+export const declineProposalInput = z.strictObject({
+  note: z.string().trim().min(1, "Say why, so they know what to change").max(1_000, "Use 1,000 characters or fewer"),
+});
 /**
  * The first part of every address in the web app that isn't an organization's, and a few kept for later. An
  * organization called "Apps" gets "apps-2", or its pages would be mistaken for these.
@@ -1717,7 +1783,43 @@ export type SignUpPreview = {
   organizationName: string | null;
 };
 /** How apps get built here, for people and their coding agents. Shown as policies. */
-export type Standard = { id: string; title: string; guidance: string; updatedAt: string };
+/** What it names by id: teams, systems and its owner. One that's missing was deleted. */
+type Names = { names: Record<string, string> };
+export type Standard = StandardContent & Names & { id: string; version: number; updatedAt: string };
+export type StandardVersion = StandardContent &
+  Names & { version: number; note: string; publishedBy: string | null; publishedAt: string };
+export type StandardVersionRef = Pick<StandardVersion, "version" | "title" | "note" | "publishedBy" | "publishedAt">;
+/** Newest version first. */
+export type StandardPage = Standard & { versions: StandardVersionRef[] };
+export type StandardProposal = {
+  id: string;
+  /** The title is what it's called now, or what was suggested for a new one. */
+  standard: { id: string | null; title: string };
+  state: ProposalState;
+  reason: string;
+  /** Who sent it, or whose agent did. */
+  proposedBy: string;
+  /** The agent's name, when it was one. */
+  agent: string | null;
+  isYours: boolean;
+  basedOn: number | null;
+  createdAt: string;
+  decision: { by: string; note: string; at: string } | null;
+};
+export type StandardProposalDetail = StandardProposal &
+  Names & {
+    suggested: StandardContent;
+    /** The version it was written from. Null for a new one. */
+    base: StandardContent | null;
+    /** Null for a new one, and when the policy was deleted. */
+    live: { version: number; content: StandardContent } | null;
+    /** What to publish so that nothing else is undone. */
+    merged: StandardContent;
+    /** What others changed since. */
+    since: (keyof StandardContent)[];
+    /** Parts that both changed. */
+    conflicts: (keyof StandardContent)[];
+  };
 /** Admins, reviewers and the AI council always need two-step sign-in. Members need it when their organization says so. */
 export const needsTwoStep = (org: Pick<Organization, "role" | "requireTwoStep" | "onCouncil">) =>
   org.requireTwoStep || org.role !== "member" || org.onCouncil;

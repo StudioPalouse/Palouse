@@ -1,4 +1,4 @@
-import type { Standard, StandardInput } from "@palouse/schemas";
+import { type Standard, standardText } from "@palouse/schemas";
 import { Alert, Icon, TextArea, TextField } from "@palouse/ui";
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -15,7 +15,7 @@ const forAgents = (organization: string, standards: Standard[]) =>
     `# How apps are built at ${organization}`,
     "",
     "Follow these policies in everything you build or change. If one doesn't fit, say so and ask before you go another way.",
-    ...standards.flatMap((s) => ["", `## ${s.title}`, "", s.guidance]),
+    ...standards.flatMap((s) => ["", standardText(s)]),
     "",
   ].join("\n");
 
@@ -121,7 +121,11 @@ function Entry({ standard: s, canEdit }: { standard: Standard; canEdit: boolean 
         title={`Change ${s.title}`}
         action="Save"
         standard={s}
-        save={(input) => api.updateStandard(s.id, input)}
+        // The rest of what it says stays as it is.
+        save={(input) => {
+          const { id, version, updatedAt, names, ...content } = s;
+          return api.publishStandard(id, { ...content, ...input, basedOn: version });
+        }}
         onDone={() => setDoing(null)}
       />
     );
@@ -131,7 +135,9 @@ function Entry({ standard: s, canEdit }: { standard: Standard; canEdit: boolean 
       <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-1">
         <h2 className="[overflow-wrap:anywhere]">{s.title}</h2>
         <p className="max-w-[75ch] whitespace-pre-wrap [overflow-wrap:anywhere]">{s.guidance}</p>
-        <p className="small muted">Last changed {formatDay(s.updatedAt)}</p>
+        <p className="small muted">
+          Version {s.version}, published {formatDay(s.updatedAt)}
+        </p>
         {remove.error && <Alert>{remove.error.message}</Alert>}
       </div>
       {canEdit &&
@@ -174,7 +180,7 @@ function StandardForm({
   title: string;
   action: string;
   standard?: Standard;
-  save: (input: StandardInput) => Promise<unknown>;
+  save: (input: { title: string; guidance: string }) => Promise<unknown>;
   onDone: () => void;
 }) {
   const send = useMutation({

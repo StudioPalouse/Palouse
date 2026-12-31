@@ -55,8 +55,11 @@ const LINKS: Record<string, { as: string; gone: string }> = {
   ownerId: { as: "owner", gone: GONE },
   vendorId: { as: "vendor", gone: "A vendor that was deleted" },
   teamId: { as: "team", gone: "A team that was deleted" },
+  teamIds: { as: "teams", gone: "A team that was deleted" },
+  ownerTeamId: { as: "ownerTeam", gone: "A team that was deleted" },
   supportTeamId: { as: "supportTeam", gone: "A team that was deleted" },
   systemId: { as: "system", gone: "A system that was deleted" },
+  systemIds: { as: "systems", gone: "A system that was deleted" },
   resultSystemId: { as: "system", gone: "A system that was deleted" },
   requestId: { as: "request", gone: "A request that isn't shown now" },
   capabilityId: { as: "capability", gone: "One that was removed" },
@@ -226,7 +229,12 @@ async function namesFor(tx: Tx, ctx: Context, rows: Row[]) {
       tx
         .select({ id: team.id, name: team.name })
         .from(team)
-        .where(and(eq(team.organizationId, ctx.organizationId), inArray(team.id, inValues("teamId", "supportTeamId")))),
+        .where(
+          and(
+            eq(team.organizationId, ctx.organizationId),
+            inArray(team.id, inValues("teamId", "teamIds", "supportTeamId", "ownerTeamId")),
+          ),
+        ),
       tx
         .select({ id: vendor.id, name: vendor.name })
         .from(vendor)
@@ -268,7 +276,7 @@ async function namesFor(tx: Tx, ctx: Context, rows: Row[]) {
       tx
         .select({ id: system.id, name: system.name })
         .from(system)
-        .where(here(system, inValues("systemId", "resultSystemId"))),
+        .where(here(system, inValues("systemId", "systemIds", "resultSystemId"))),
     ]);
   return {
     names: new Map(

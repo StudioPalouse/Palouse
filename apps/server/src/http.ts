@@ -41,6 +41,12 @@ export const idParam = (c: HonoContext, name = "id") => {
   return id.data;
 };
 
+export const versionParam = (c: HonoContext) => {
+  const version = c.req.param("version") ?? "";
+  if (!/^\d{1,9}$/.test(version)) throw fail(404, "Version not found");
+  return Number(version);
+};
+
 /** From the trusted proxy if there is one, otherwise from the connection itself. */
 export const clientIpFrom = (config: Pick<typeof Config, "clientIpHeader">) => (c: HonoContext) =>
   config.clientIpHeader

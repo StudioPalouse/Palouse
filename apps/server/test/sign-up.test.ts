@@ -261,10 +261,10 @@ describe("policies for builders", () => {
     const { id: made } = (await admin.call("POST", "/standards", input)).body;
     for (const { call } of [reviewer, member]) {
       expect((await call("GET", "/standards")).body).toEqual([expect.objectContaining(input)]);
-      expect((await call("PATCH", `/standards/${made}`, input)).status).toBe(403);
+      expect((await call("POST", `/standards/${made}/versions`, { ...input, basedOn: 1 })).status).toBe(403);
       expect((await call("DELETE", `/standards/${made}`)).status).toBe(403);
     }
-    await admin.call("PATCH", `/standards/${made}`, { ...input, guidance: "Always." });
+    await admin.call("POST", `/standards/${made}/versions`, { ...input, guidance: "Always.", basedOn: 1 });
     expect((await admin.call("GET", "/audit")).body[0]).toMatchObject({
       action: "standard.updated",
       before: { guidance: input.guidance },

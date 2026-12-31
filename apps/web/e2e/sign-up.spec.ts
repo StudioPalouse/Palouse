@@ -56,6 +56,11 @@ test("sign up a company, let a colleague in, and delete it", async ({ browser },
   await check(page);
   await page.getByRole("button", { name: "Add policy" }).click();
   await expect(page.getByRole("heading", { name: "Use our colors" })).toBeVisible();
+  await page.getByRole("button", { name: "Edit Use our colors" }).click();
+  await page.getByLabel("What builders should do").fill("Take them from the design tokens, and add none.");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Take them from the design tokens, and add none.")).toBeVisible();
+  await expect(page.getByText(/^Version 2, published/)).toBeVisible();
   await page.getByRole("button", { name: "Delete Use our colors" }).click();
   await page.getByRole("button", { name: "Delete Use our colors for everyone" }).click();
   await expect(page.getByRole("heading", { name: "Use our colors" })).toBeHidden();

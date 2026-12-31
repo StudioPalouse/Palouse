@@ -161,7 +161,20 @@ export {
   saveInspection,
 } from "./sources.ts";
 export * from "./staff.ts";
-export { createStandard, deleteStandard, listStandards, updateStandard } from "./standards.ts";
+export {
+  createStandard,
+  declineProposal,
+  deleteStandard,
+  getProposal,
+  getStandard,
+  getStandardVersion,
+  listProposals,
+  listStandards,
+  proposeStandard,
+  publishStandard,
+  standardsThatApply,
+  withdrawProposal,
+} from "./standards.ts";
 export { getStarterCatalog } from "./starter-catalog.ts";
 export { listSubmissions, SUBMISSION_EMAIL, type SubmissionEmail, submissionEmail } from "./submissions.ts";
 export {

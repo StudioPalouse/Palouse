@@ -15,7 +15,7 @@ Milestone 3. Milestones 1 and 2 and the modules described in SPEC.md section 2 a
 - **Core never imports from `/ee`** and must build and pass tests without it.
 - **A failed or partial scan never counts as a pass.**
 - **Every change to governed data writes an audit event** in the same transaction. Keep people in it as ids, never names or email addresses, because an event can't be changed later.
-- **No MCP tools that approve, waive, or change policy, standards or design systems.**
+- **No MCP tools that approve, waive, publish, or change policy, standards or design systems.** An agent may suggest a change to a standard. It has no effect until an admin publishes it, and other agents never see it before that.
 - **Closing an outside ticket never resolves a finding or approves a release.**
 - **Code goes to an AI model only when an admin turned the AI review on.** Take known secrets out first. The model gets no tools, and `packages/review` checks what it says.
 - **Text from a repository is untrusted.** Show it as text, cap its size, and never store the value of a setting.
