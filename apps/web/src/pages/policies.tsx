@@ -57,11 +57,19 @@ export function SecurityPolicy() {
           kind of fingerprint, to tell later if code is the same. We don't open .env files in an upload, and note their
           names.
         </li>
-        <li>Palouse can only read the GitHub repos you choose, and the pull requests in them. It can't change them.</li>
         <li>
-          GitHub tells us when Palouse is uninstalled, when a linked branch or a pull request into it gets new code, and
-          when a repo you chose is renamed, moved, deleted, made private or taken away. We use that to scan new code and
-          to keep your connection and your apps' repo names right, and don't keep the message.
+          Palouse can only read the GitHub repos you choose, and the pull requests in them. It can't change your code.
+        </li>
+        <li>
+          If you approve it on GitHub, Palouse also shows a check on commits and pull requests, with what your release
+          rules say. Anyone can read that in a public repo, so there it only has numbers and a link. In a private repo
+          it also has the names of the problems, and the files and lines they're in. It never has code or passwords.
+        </li>
+        <li>
+          GitHub tells us when Palouse is uninstalled, when a linked branch or a pull request into it gets new code,
+          when someone asks to run our check again, and when a repo you chose is renamed, moved, deleted, made private
+          or taken away. We use that to scan new code and to keep your connection and your apps' repo names right, and
+          don't keep the message.
         </li>
       </ul>
       <h2>Your live apps</h2>

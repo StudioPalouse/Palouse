@@ -29,6 +29,16 @@ export function tarball(files: Record<string, string>, top = "repo-c0ffee") {
   return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
 }
 
+export type Check = {
+  id: number;
+  name: string;
+  head_sha: string;
+  external_id: string;
+  details_url: string;
+  status: string;
+  conclusion?: string;
+  output: { title: string; summary: string };
+};
 type Repo = {
   id: number;
   description?: string;
@@ -41,7 +51,9 @@ type Repo = {
   /** Pull requests into main, by number. GitHub serves their code from here, also when it comes from a fork. */
   pulls?: Record<number, { head: string; files: Record<string, string> }>;
   /** What protects its branch. */
-  rules?: { type: string }[];
+  rules?: { type: string; parameters?: object }[];
+  /** The checks that Palouse put on commits, newest last. */
+  checks?: Check[];
   commits?: { name: string; email: string; login?: string; message?: string }[];
 };
 const tomas = { name: "Tomas Reyes", email: "tomas@ridgeline.example", login: "treyes" };
@@ -98,6 +110,10 @@ const people: Record<string, { sees: string[]; admin: string[] }> = {
   "member-code": { sees: ["7001"], admin: [] },
 };
 
+/** Installations whose owner hasn't approved the permissions that Palouse asked for later. */
+export const unapproved = new Set<string>();
+let checkIds = 9000;
+
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const defaultKey = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 
@@ -135,13 +151,25 @@ export async function startFakeGitHub(options: { port?: number; privateKey?: str
       const { code, client_secret } = JSON.parse(text);
       return send(200, people[code] && client_secret === "fake-secret" ? { access_token: code } : { error: "bad" });
     }
+    const installed = path.match(/^\/app\/installations\/(\d+)$/)?.[1];
+    if (installed) {
+      if (!token?.includes(".")) return send(401, {});
+      if (!installations[installed] || removed.has(installed)) return missing();
+      const later = unapproved.has(installed) ? {} : { checks: "write", pull_requests: "read" };
+      return send(200, { id: Number(installed), permissions: { contents: "read", metadata: "read", ...later } });
+    }
     const minted = path.match(/^\/app\/installations\/(\d+)\/access_tokens$/)?.[1];
     if (minted) {
       const [head = "", payload = "", signature = ""] = (token ?? "").split(".");
       const good = createVerify("RSA-SHA256").update(`${head}.${payload}`).verify(publicKey, signature, "base64url");
       if (!good) return send(401, {});
       if (!installations[minted] || removed.has(minted)) return missing();
-      return send(201, { token: `installation-${minted}` });
+      let text = "";
+      for await (const chunk of req) text += chunk;
+      const { permissions } = JSON.parse(text);
+      if (permissions.checks && unapproved.has(minted)) return send(422, {});
+      // One that can write checks can't read code, and the other way around.
+      return send(201, { token: `${permissions.checks ? "checks" : "installation"}-${minted}` });
     }
 
     const person = people[token ?? ""];
@@ -153,7 +181,7 @@ export async function startFakeGitHub(options: { port?: number; privateKey?: str
     const org = path.match(/^\/user\/memberships\/orgs\/(.+)$/)?.[1];
     if (org) return send(200, { state: "active", role: person?.admin.includes(org) ? "admin" : "member" });
 
-    const account = installations[token?.replace("installation-", "") ?? ""]?.login;
+    const account = installations[token?.replace(/^(installation|checks)-/, "") ?? ""]?.login;
     const view = (name: string, r: Repo) => ({
       id: r.id,
       name: name.split("/")[1],
@@ -182,6 +210,18 @@ export async function startFakeGitHub(options: { port?: number; privateKey?: str
       return file === undefined ? missing() : send(200, file);
     }
     if (!rest) return send(200, view(fullName, repo));
+    const check = rest.match(/^check-runs(?:\/(\d+))?$/);
+    if (check) {
+      if (!token?.startsWith("checks-") || account !== owner.toLowerCase()) return send(403, {});
+      let text = "";
+      for await (const chunk of req) text += chunk;
+      repo.checks ??= [];
+      const old = repo.checks.find((c) => String(c.id) === check[1]);
+      if (check[1] && !old) return missing();
+      const saved = Object.assign(old ?? { id: ++checkIds }, JSON.parse(text)) as Check;
+      if (!old) repo.checks.push(saved);
+      return send(check[1] ? 200 : 201, { ...saved, app: { id: 77 } });
+    }
     if (rest === "commits") {
       return send(
         200,

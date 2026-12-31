@@ -334,6 +334,9 @@ test("a pull request is scanned, and the app stays as it is", async ({ page, pla
     await expect(pulls.getByRole("link", { name: /Pull request #7.*Finished/ })).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
   await check(page);
+  // The same result is on GitHub by now, which here is a stand-in.
+  await expect(page.getByRole("region", { name: "Check on GitHub" })).toContainText("GitHub shows the result");
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-github-check.png`, fullPage: true });
   await pulls.getByRole("link", { name: /Pull request #7/ }).click();
   await expect(page.getByRole("heading", { name: "Pull request #7", level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Release rules" })).toBeVisible();

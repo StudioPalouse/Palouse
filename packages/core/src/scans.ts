@@ -24,7 +24,7 @@ import { AppError, notFound } from "./errors.ts";
 import { addJob } from "./jobs.ts";
 import { notify } from "./notifications.ts";
 import { recordPackages } from "./packages.ts";
-import { begun, recordPullRelease, recordRelease, sameCode } from "./release.ts";
+import { addReport, begun, recordPullRelease, recordRelease, sameCode } from "./release.ts";
 import { recordSeen } from "./seen-systems.ts";
 import { ownerJoin, visibleTo } from "./visible.ts";
 
@@ -617,6 +617,19 @@ async function fail(tx: Tx, row: ScanRow, error: string) {
     .where(and(eq(scan.organizationId, row.organizationId), eq(scan.id, row.id)));
   const after = { result: "failed", error };
   await (row.kind === "pull" ? recordPull(tx, row, after, []) : record(tx, row, after));
+}
+
+/** Keeps which commit a scan is reading, so that GitHub can show there that it's running. */
+export function saveCommit(db: Db, job: ScanJob, commit: string): Promise<void> {
+  return withScope(db, { organizationId: job.organizationId }, async (tx) => {
+    // After a restart the newest commit can be another one, and the check on the old one isn't about this.
+    const [row] = await tx
+      .update(scan)
+      .set({ commit, checkRunId: sql`case when ${scan.commit} = ${commit} then ${scan.checkRunId} end` })
+      .where(held(job))
+      .returning({ id: scan.id });
+    if (row) await addReport(tx, job.organizationId, row.id);
+  });
 }
 
 /** Puts a scan back in the queue, for a server that has to stop before it's done. It doesn't count as a try. */

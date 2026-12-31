@@ -87,7 +87,7 @@ Each environment has its own GitHub App, so test can't reach what production can
 node scripts/github-app.ts --url https://test.palouse.ai --org StudioPalouse --fly palouse-test
 ```
 
-You need to be an owner of the GitHub organization. The app can read contents, metadata, pull requests and organization membership, and only in the repos you choose when you connect it. For production, add `--public` so customers can install it on their own accounts.
+You need to be an owner of the GitHub organization. The app can read contents, metadata, pull requests and organization membership, and write checks, which show results on commits. That's only in the repos you choose when you connect it, and it can't change code. For production, add `--public` so customers can install it on their own accounts.
 
 ### What GitHub tells Palouse
 
@@ -105,6 +105,7 @@ An app that already sends messages, but not about new code, needs this under **P
 
 1. Under **Subscribe to events**, tick **Push**. Until then, new code is scanned at night. Nobody has to approve this.
 2. Under **Repository permissions**, set **Pull requests** to read-only. Then tick **Pull request** under **Subscribe to events**. GitHub asks everyone who installed the app to approve the new permission. Until they do, their pull requests aren't scanned and everything else goes on.
+3. Under **Repository permissions**, set **Checks** to read and write, and tick **Check run** and **Check suite** under **Subscribe to events**. This also needs approval, so change it together with step 2 and people are only asked once. Until then, results don't show on GitHub, and Palouse says so on the app's page and where GitHub is connected.
 
 GitHub lists what it sent under **Advanced** in the app's settings, and can send one again for 3 days. A message that was already handled does nothing the second time. To change the secret, run the same command again. Messages sent between the two steps are refused, so send those again.
 

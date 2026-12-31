@@ -34,9 +34,18 @@ const pull = z.object({
   installation: z.object({ id }),
   repository: z.object({ id }),
 });
+const commit = z.string().regex(/^[0-9a-f]{6,64}$/);
+/** Re-run on GitHub, for one check or for all of a commit. */
+const again = z.object({
+  action: z.literal("rerequested"),
+  check_run: z.object({ head_sha: commit, external_id: z.uuid() }).optional(),
+  check_suite: z.object({ head_sha: commit }).optional(),
+  installation: z.object({ id }),
+  repository: z.object({ id }),
+});
 const NEW_CODE = ["opened", "synchronize", "reopened"];
 const DELIVERY = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const ACCOUNT = ["deleted", "suspend", "unsuspend"];
+const ACCOUNT = ["deleted", "suspend", "unsuspend", "new_permissions_accepted"];
 const REPO = ["renamed", "transferred", "privatized", "publicized", "deleted"];
 
 /** What a signed message is about, or null when there's nothing to do. Nothing else in it is used or kept. */
@@ -70,6 +79,20 @@ export function newsIn(event: string | undefined, delivery: string | undefined, 
       repoIds: [repository.id],
       branch: pull_request.base.ref,
       pull: number,
+    };
+  }
+  if (event === "check_run" || event === "check_suite") {
+    const read = again.safeParse(json);
+    const about = read.data?.[event];
+    if (!read.success || !about) return null;
+    return {
+      delivery: delivery.toLowerCase(),
+      installationId: read.data.installation.id,
+      repoIds: [read.data.repository.id],
+      again: {
+        commit: about.head_sha,
+        scanId: event === "check_run" ? read.data.check_run?.external_id : undefined,
+      },
     };
   }
   const read = message.safeParse(json);

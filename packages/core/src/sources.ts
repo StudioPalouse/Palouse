@@ -5,6 +5,7 @@ import { and, asc, eq, gt, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { checkName } from "./github-checks.ts";
 import { forgetPackages } from "./packages.ts";
 import { forgetSeen } from "./seen-systems.ts";
 
@@ -31,6 +32,7 @@ export async function listConnections(ctx: Context, github: GitHub): Promise<Con
     settingsUrl: github.settingsUrl(installationOf(r)),
     createdAt: r.createdAt.toISOString(),
     removedAt: r.removedAt?.toISOString() ?? null,
+    missingPermissions: r.missingPermissions ?? [],
   }));
 }
 
@@ -239,5 +241,6 @@ export const sourceView = (row: typeof appSource.$inferSelect, builderTool: stri
   ...refOf(row),
   readAt: row.readAt.toISOString(),
   problem: row.problem,
+  check: row.checkState && { name: checkName(row.folder), state: row.checkState, required: row.checkRequired },
   builderEvidence: row.detected.builder.value === builderTool ? row.detected.builder.evidence : [],
 });

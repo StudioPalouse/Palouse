@@ -1185,6 +1185,8 @@ export const sourceConnection = pgTable(
     accountType: text("account_type", { enum: ["User", "Organization"] }).notNull(),
     /** When GitHub stopped letting Palouse in, because it was uninstalled or paused there. */
     removedAt: at("removed_at"),
+    /** Permissions that Palouse asks for and nobody at the account has approved yet. Null until it was looked up. */
+    missingPermissions: text("missing_permissions").array(),
     createdAt: createdAt(),
   },
   (t) => [unique().on(t.organizationId, t.provider, t.installationId)],
@@ -1242,6 +1244,10 @@ export const appSource = pgTable(
     problem: text("problem", { enum: ["gone", "private"] }),
     /** When GitHub last said that the branch has new code. */
     pushedAt: at("pushed_at"),
+    /** Whether the result shows on GitHub, or why not. Null until Palouse tried. */
+    checkState: text("check_state", { enum: ["shown", "not_allowed", "no_access"] }),
+    /** Whether GitHub waits for the check before a merge. Null when it can't be told. */
+    checkRequired: boolean("check_required"),
   },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.appId] }),
@@ -1332,6 +1338,8 @@ export const scan = pgTable(
     branch: text("branch"),
     folder: text("folder").notNull(),
     commit: text("commit"),
+    /** GitHub's id for the check on this commit. */
+    checkRunId: text("check_run_id"),
     /** The number of the pull request. Its branch is the one that it wants to change. */
     pull: integer("pull"),
     /** SHA-256 of the zip that was uploaded, so that a decision can be tied to exactly that code. */

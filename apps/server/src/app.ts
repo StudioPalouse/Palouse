@@ -185,7 +185,7 @@ export function createServer(deps: {
     );
     // Only notes what to look at. GitHub waits 10 seconds for an answer, and asking it things can take longer.
     // Without a scanner, nothing would ever take the scan of a push.
-    const useful = news && (news.branch === undefined || deps.onScan);
+    const useful = news && ((news.branch === undefined && !news.again) || deps.onScan);
     if (useful && (await core.takeGitHubNews(db, news))) deps.onJob?.();
     return c.json({ ok: true }, 202);
   });
@@ -471,9 +471,12 @@ export function createServer(deps: {
   api.get("/apps", async (c) => c.json(await core.listApps(c.get("ctx"))));
   api.post("/apps", async (c) => c.json(await core.createApp(c.get("ctx"), await body(c, createAppInput)), 201));
   api.get("/apps/:id", async (c) => c.json(await core.getApp(c.get("ctx"), idParam(c))));
-  api.patch("/apps/:id", async (c) =>
-    c.json(await core.updateApp(c.get("ctx"), idParam(c), await body(c, updateAppInput))),
-  );
+  api.patch("/apps/:id", async (c) => {
+    const saved = await core.updateApp(c.get("ctx"), idParam(c), await body(c, updateAppInput));
+    // Another tier can change what GitHub shows.
+    deps.onJob?.();
+    return c.json(saved);
+  });
   api.post("/apps/:id/seen-systems/add", async (c) =>
     c.json(await core.addSeenSystem(c.get("ctx"), idParam(c), await body(c, addSeenSystemInput))),
   );
@@ -600,9 +603,11 @@ export function createServer(deps: {
   api.get("/findings/:id", async (c) => c.json(await core.getFinding(c.get("ctx"), idParam(c))));
 
   /** Closed to tokens, because a person has to decide. */
-  api.post("/findings/:id/decision", async (c) =>
-    c.json(await core.decideRuledOut(c.get("ctx"), idParam(c), await body(c, ruledOutDecisionInput))),
-  );
+  api.post("/findings/:id/decision", async (c) => {
+    const saved = await core.decideRuledOut(c.get("ctx"), idParam(c), await body(c, ruledOutDecisionInput));
+    deps.onJob?.();
+    return c.json(saved);
+  });
   api.get("/policy", async (c) => c.json(await core.getPolicy(c.get("ctx"))));
 
   api.get("/notifications", async (c) => c.json(await core.listNotifications(c.get("ctx"))));

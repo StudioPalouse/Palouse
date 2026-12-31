@@ -1161,6 +1161,13 @@ export type AppSource = RepoRef & {
   builderEvidence: string[];
   /** "gone" when GitHub doesn't show Palouse the repo anymore, "private" when it was public and has to be linked again. */
   problem: "gone" | "private" | null;
+  /** The release rules on GitHub. Null until Palouse tried to show them there. */
+  check: {
+    name: string;
+    state: "shown" | "not_allowed" | "no_access";
+    /** Whether GitHub waits for it before a merge. Null when Palouse can't tell. */
+    required: boolean | null;
+  } | null;
 };
 export type Inspection = {
   id: string;
@@ -1455,6 +1462,8 @@ export type Connection = {
   createdAt: string;
   /** When GitHub stopped letting Palouse in. Null while it works. */
   removedAt: string | null;
+  /** What GitHub's owner still has to approve, such as "checks". */
+  missingPermissions: string[];
 };
 export type Connections = { available: boolean; connections: Connection[] };
 export type Repository = {

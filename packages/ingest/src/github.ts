@@ -131,15 +131,21 @@ export function createGitHub(config: GitHubConfig = {}) {
     return `${unsigned}.${createSign("RSA-SHA256").update(unsigned).sign(privateKey, "base64url")}`;
   }
 
-  /** A token for one job. It lasts an hour, can only read, and is never stored. */
-  async function installationToken(installationId: string): Promise<string> {
+  const READ = { contents: "read", metadata: "read" };
+  /** Only for showing results on a commit. It can't read code, and nothing else can be changed with it. */
+  const WRITE_CHECKS = { checks: "write", metadata: "read" };
+  /** A token for one job. It lasts an hour, can only read unless that job is to show a result, and is never stored. */
+  async function installationToken(
+    installationId: string,
+    permissions: Record<string, string> = READ,
+  ): Promise<string> {
     try {
       const { token } = await json<{ token: string }>(
         `/app/installations/${encodeURIComponent(installationId)}/access_tokens`,
         {
           method: "POST",
           token: appToken(),
-          body: JSON.stringify({ permissions: { contents: "read", metadata: "read" } }),
+          body: JSON.stringify({ permissions }),
         },
       );
       return token;
@@ -260,6 +266,107 @@ export function createGitHub(config: GitHubConfig = {}) {
       } catch (error) {
         if (error instanceof GitHubError && error.reason === "removed") return false;
         throw error;
+      }
+    },
+
+    /** What the account has approved. New permissions only count once one of its owners says yes. */
+    async permissions(installationId: string): Promise<Record<string, string>> {
+      const { permissions } = await json<{ permissions?: Record<string, string> }>(
+        `/app/installations/${encodeURIComponent(installationId)}`,
+        { token: appToken() },
+      ).catch((error) => {
+        if (error instanceof GitHubError && error.reason === "not_found") {
+          throw new GitHubError("removed", "Palouse no longer has access to that GitHub account.");
+        }
+        throw error;
+      });
+      return permissions ?? {};
+    },
+
+    /**
+     * Puts a result on a commit, or changes the one that's there. Null when Palouse isn't installed on that repo.
+     * The text depends on whether the repo is private right now, because anyone can read it in a public one.
+     */
+    async saveCheck(
+      { repoId, wasPrivate, installationId }: { repoId: string; wasPrivate: boolean; installationId: string },
+      check: {
+        id: string | null;
+        name: string;
+        commit: string;
+        externalId: string;
+        url: string;
+        status: "in_progress" | "completed";
+        conclusion?: "success" | "failure" | "action_required";
+        text: (isPrivate: boolean) => { title: string; summary: string };
+      },
+    ): Promise<{ id: string; appId: string | null } | null> {
+      try {
+        const token = await installationToken(installationId, WRITE_CHECKS);
+        const repo = await json<ApiRepo>(`/repositories/${encodeURIComponent(repoId)}`, { token });
+        // Someone has to link it again first. Until then its name isn't known here either.
+        if (repo.private && !wasPrivate) return null;
+        const [owner = "", name = ""] = repo.full_name.split("/");
+        if (!OWNER.test(owner) || !REPO.test(name)) return null;
+        const at = `/repos/${owner}/${name}/check-runs`;
+        const body = {
+          name: check.name,
+          details_url: check.url,
+          external_id: check.externalId,
+          status: check.status,
+          ...(check.conclusion ? { conclusion: check.conclusion } : {}),
+          output: check.text(repo.private),
+        };
+        type Saved = { id: number; app?: { id?: number } | null };
+        const save = (path: string, method: string, about: object) =>
+          json<Saved>(path, { token, method, body: JSON.stringify(about) });
+        const saved = check.id
+          ? await save(`${at}/${encodeURIComponent(check.id)}`, "PATCH", body)
+          : await save(at, "POST", { ...body, head_sha: check.commit });
+        return { id: String(saved.id), appId: saved.app?.id ? String(saved.app.id) : null };
+      } catch (error) {
+        if (error instanceof GitHubError && ["not_found", "removed"].includes(error.reason)) return null;
+        throw error;
+      }
+    },
+
+    /**
+     * Whether GitHub waits for a check before a merge. Null when it can't be told: reading the older kind of branch
+     * protection in full takes a permission to administer the repo, which Palouse doesn't ask for.
+     */
+    async requiresCheck(
+      target: { repoId: string; branch: string },
+      installationId: string,
+      check: string,
+      appId: string | null,
+    ): Promise<boolean | null> {
+      try {
+        const token = await installationToken(installationId);
+        const repo = await json<ApiRepo>(`/repositories/${encodeURIComponent(target.repoId)}`, { token });
+        const [owner = "", name = ""] = repo.full_name.split("/");
+        if (!OWNER.test(owner) || !REPO.test(name)) return null;
+        const at = `/repos/${owner}/${name}`;
+        const branch = encodeURIComponent(target.branch);
+        type Rule = {
+          type?: string;
+          parameters?: { required_status_checks?: { context?: string; integration_id?: number | null }[] };
+        };
+        type Older = {
+          protected?: boolean;
+          protection?: { enabled?: boolean; required_status_checks?: { contexts?: string[] } };
+        };
+        const [rules, older] = await Promise.all([
+          json<Rule[]>(`${at}/rules/branches/${branch}?per_page=100`, { token }).catch(() => null),
+          json<Older>(`${at}/branches/${branch}`, { token }).catch(() => null),
+        ]);
+        const named = (Array.isArray(rules) ? rules : [])
+          .filter((r) => r.type === "required_status_checks")
+          .flatMap((r) => r.parameters?.required_status_checks ?? [])
+          .some((c) => c.context === check && (!c.integration_id || !appId || String(c.integration_id) === appId));
+        if (named || older?.protection?.required_status_checks?.contexts?.includes(check)) return true;
+        const noneOlder = older?.protected === false || older?.protection?.enabled === false;
+        return Array.isArray(rules) && noneOlder ? false : null;
+      } catch {
+        return null;
       }
     },
 

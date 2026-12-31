@@ -199,6 +199,62 @@ function AppList({ apps }: { apps: App[] }) {
   );
 }
 
+/** Whether the release rules show on GitHub, and whether a merge waits for them. */
+function GitHubCheck({
+  source,
+  check,
+}: {
+  source: NonNullable<App["source"]>;
+  check: NonNullable<NonNullable<App["source"]>["check"]>;
+}) {
+  const { org } = useMe();
+  return (
+    <section className="card flex flex-col gap-2 p-5" aria-labelledby="github-check">
+      <h2 id="github-check">Check on GitHub</h2>
+      {check.state === "shown" ? (
+        <>
+          <p>
+            {check.required
+              ? `GitHub waits for this check before anyone can merge into ${source.branch}.`
+              : check.required === false
+                ? `GitHub shows the result on commits and pull requests, but anyone can merge into ${source.branch} without it.`
+                : `GitHub shows the result on commits and pull requests. Palouse can't tell if a merge into ${source.branch} waits for it.`}
+          </p>
+          {!check.required && (
+            <>
+              <p>
+                To make every merge wait, require this check in the repo's rules:{" "}
+                <strong className="[overflow-wrap:anywhere]">{check.name}</strong>
+              </p>
+              <a
+                href={`${source.url}/settings/rules`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-6 items-center self-start"
+              >
+                Open the rules on GitHub
+              </a>
+            </>
+          )}
+        </>
+      ) : check.state === "not_allowed" ? (
+        <>
+          <p>
+            Palouse can't show results on GitHub yet. An owner of the GitHub account has to approve its new permissions.
+          </p>
+          {org.role === "admin" && (
+            <Link to="/apps/new" className="inline-flex min-h-6 items-center self-start">
+              See your GitHub connection
+            </Link>
+          )}
+        </>
+      ) : (
+        <p>Palouse can't show results on GitHub, because it isn't installed on this repo.</p>
+      )}
+    </section>
+  );
+}
+
 export function AppDetail() {
   const { id } = useParams({ from: "/shell/apps/$id" });
   const { data: app } = useSuspenseQuery({
@@ -259,6 +315,7 @@ export function AppDetail() {
           {app.canEdit && <AppFindings app={app} />}
         </div>
         <aside className="flex flex-col gap-4">
+          {app.source?.check && !retired && <GitHubCheck source={app.source} check={app.source.check} />}
           <section className="card flex flex-col gap-3.5 p-5">
             <h2>About</h2>
             <dl className="facts">

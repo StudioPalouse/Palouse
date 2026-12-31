@@ -188,8 +188,8 @@ function ConnectGitHub({ another }: { another: boolean }) {
     <section className="card flex max-w-[760px] flex-col gap-3 p-5">
       <h2>{another ? "Another GitHub account" : "Private repos"}</h2>
       <p>
-        Connect GitHub to add private repos. You choose which ones on GitHub, and Palouse can only read them. You need
-        to be an owner of the GitHub organization.
+        Connect GitHub to add private repos. You choose which ones on GitHub. Palouse can read them and show its results
+        on commits, and can't change the code. You need to be an owner of the GitHub organization.
       </p>
       {connect.error && <Alert>{connect.error.message}</Alert>}
       <div className="flex flex-wrap gap-2">
@@ -241,6 +241,18 @@ function Repositories({
         <Alert>
           GitHub doesn't let Palouse in anymore, because it was uninstalled or paused there. Turn it back on at GitHub,
           or choose Connect GitHub below.
+        </Alert>
+      )}
+      {!lost && connection.missingPermissions.length > 0 && (
+        <Alert>
+          An owner of this GitHub account has to approve new permissions, so that Palouse can{" "}
+          {connection.missingPermissions
+            .map((p) => (p === "checks" ? "show results on commits" : "scan pull requests"))
+            .join(" and ")}
+          . Everything else works.{" "}
+          <a href={connection.settingsUrl} target="_blank" rel="noreferrer">
+            Review them on GitHub
+          </a>
         </Alert>
       )}
       {!lost && !data && !error && <p className="muted">Loading repos...</p>}
