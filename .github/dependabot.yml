@@ -7,6 +7,8 @@ updates:
     cooldown: { default-days: 3 }
     groups:
       minor-and-patch: { update-types: [minor, patch] }
+      # The fonts are released together, so a new major version of them is one pull request.
+      fonts: { patterns: ["@fontsource/*"] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
