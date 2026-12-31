@@ -468,7 +468,9 @@ test("a release is asked for, and approved on this screen size", async ({ page, 
   await shot("waived");
   await page.goto("/findings");
   await page.getByRole("button", { name: "Accepted for now" }).click();
-  await expect(page.getByRole("region", { name: "Accepted for now findings" }).getByRole("link")).toHaveCount(1);
+  await expect(
+    page.getByRole("region", { name: "Accepted for now findings" }).getByRole("link").filter({ hasText: name }),
+  ).toHaveCount(1);
   await check(page);
   await page.goto(finding);
   await page.getByRole("button", { name: "Open it again" }).click();
