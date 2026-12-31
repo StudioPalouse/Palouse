@@ -84,7 +84,7 @@ export async function answerAgent(request: Request, deps: Deps): Promise<Respons
     if (sent.startsWith("palouse_") || !signedIn) {
       const opened = await deps.openToken(sent);
       const scope = opened.ctx.token?.scope;
-      if (scope !== "read" && scope !== "write") {
+      if (scope !== "read" && scope !== "write" && scope !== "build-context") {
         return refuse({ status: 403, message: `A token with the scope "${scope}" can't do this` });
       }
       await deps.check(opened, `token:${opened.ctx.token?.id}`);

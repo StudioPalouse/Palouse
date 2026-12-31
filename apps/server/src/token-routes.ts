@@ -1,7 +1,7 @@
 import type { TokenScope } from "@palouse/schemas";
 
 /** Enough to learn how apps are built here, with no app, finding or person in it. */
-const BUILD_CONTEXT = ["GET /standards"];
+const BUILD_CONTEXT = ["GET /standards", "GET /build-context"];
 const READ = [
   ...BUILD_CONTEXT,
   "GET /apps",

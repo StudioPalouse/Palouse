@@ -582,6 +582,16 @@ const cases: Record<string, () => Promise<void>> = {
     expect((await b.call("GET", `/standards/${ids.standard}/versions/1`)).status).toBe(200);
     expect((await a.call("GET", `/standards/${ids.standard}/versions/1`)).status).toBe(404);
   },
+  "GET /build-context": async () => {
+    const { text } = (await b.call("GET", `/build-context?app=${ids.app}`)).body;
+    expect(text).toContain("Secret B policy");
+    expect((await a.call("GET", `/build-context?app=${ids.app}`)).status).toBe(404);
+    expect((await a.call("GET", "/build-context?app=Secret%20B%20app")).status).toBe(404);
+    expect((await a.call("GET", `/build-context?riskTier=team&team=${ids.team}`)).status).toBe(404);
+    const mine = await a.call("GET", "/build-context?riskTier=team&system=Secret%20B%20system");
+    expect(mine.body.about.unknownSystems).toEqual(["Secret B system"]);
+    expect(mine.body.text).not.toContain("Secret B");
+  },
   "GET /standard-proposals": async () => {
     expect((await b.call("GET", "/standard-proposals")).body).toHaveLength(1);
     await seesNothing("/standard-proposals");

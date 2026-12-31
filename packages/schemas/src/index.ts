@@ -32,6 +32,7 @@ import type {
 import { vendorKey } from "./vendor-match.ts";
 
 export * from "./ai.ts";
+export * from "./build-context.ts";
 export * from "./csv.ts";
 export * from "./money.ts";
 export * from "./outside.ts";
@@ -774,6 +775,21 @@ export const proposeStandardInput = z
   });
 export type ProposeStandardInput = z.input<typeof proposeStandardInput>;
 export type NewProposal = z.output<typeof proposeStandardInput>;
+/** An app that's here, or what's known about one that isn't yet. */
+export const buildContextInput = z
+  .strictObject({
+    /** Its id, or its whole name. */
+    app: z.string().trim().min(1).max(300).optional(),
+    riskTier: z.enum(RISK_TIERS).optional(),
+    /** The id or the name. */
+    team: z.string().trim().min(1).max(300).optional(),
+    builderTool: builderTool.optional(),
+    /** By name. */
+    systems: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
+  })
+  .refine((v) => !v.app !== !v.riskTier, "Name an app, or say which risk tier it will have, and not both")
+  .refine((v) => !v.app || !(v.team || v.builderTool || v.systems), "Palouse knows the rest about an app that's here");
+export type BuildContextInput = z.output<typeof buildContextInput>;
 export const declineProposalInput = z.strictObject({
   note: z.string().trim().min(1, "Say why, so they know what to change").max(1_000, "Use 1,000 characters or fewer"),
 });
@@ -1790,7 +1806,11 @@ export type StandardVersion = StandardContent &
   Names & { version: number; note: string; publishedBy: string | null; publishedAt: string };
 export type StandardVersionRef = Pick<StandardVersion, "version" | "title" | "note" | "publishedBy" | "publishedAt">;
 /** Newest version first. */
-export type StandardPage = Standard & { versions: StandardVersionRef[] };
+export type StandardPage = Standard & {
+  versions: StandardVersionRef[];
+  /** For admins, when the required ones are too long for an agent. */
+  warning: string | null;
+};
 export type StandardProposal = {
   id: string;
   /** The title is what it's called now, or what was suggested for a new one. */

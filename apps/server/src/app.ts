@@ -16,6 +16,7 @@ import {
   askSystemApprovalInput,
   askWaiverInput,
   auditQuery,
+  buildContextInput,
   type Connections,
   clearResultsInput,
   commentInput,
@@ -1114,6 +1115,13 @@ export function createServer(deps: {
   api.delete("/standards/:id", async (c) => {
     await core.deleteStandard(c.get("ctx"), idParam(c));
     return c.body(null, 204);
+  });
+  api.get("/build-context", async (c) => {
+    // Several systems come as several parameters of that name.
+    const { system, ...asked } = c.req.queries();
+    const one = Object.fromEntries(Object.entries(asked).map(([key, values]) => [key, values?.[0]]));
+    const input = buildContextInput.parse({ ...one, ...(system ? { systems: system } : {}) });
+    return c.json(await core.getBuildContext(c.get("ctx"), input));
   });
   api.get("/standard-proposals", async (c) => c.json(await core.listProposals(c.get("ctx"))));
   api.post("/standard-proposals", async (c) =>

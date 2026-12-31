@@ -7,6 +7,7 @@ import {
   type NewStandard,
   type NewStandardVersion,
   PROPOSALS_MAX,
+  requiredTooLong,
   STARTER_STANDARDS,
   type Standard,
   type StandardContent,
@@ -25,8 +26,9 @@ import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { refuseSecrets } from "./secrets.ts";
 import { shownSystems } from "./system-access.ts";
+import { usesOf } from "./system-needs.ts";
 
-const { app, appSystem, person, standard, standardProposal, standardVersion, system, team, user } = schema;
+const { app, person, standard, standardProposal, standardVersion, system, team, user } = schema;
 type Published = typeof standardVersion.$inferSelect;
 type Proposal = typeof standardProposal.$inferSelect;
 const MAX = 100;
@@ -164,24 +166,24 @@ export async function standardsThatApply(
   ctx: Context,
   about: { appId: string } | BuildTarget,
 ): Promise<{ applies: Standard[]; unsure: Standard[] }> {
-  const target = "appId" in about ? await targetOf(tx, ctx, about.appId) : about;
+  const target = "appId" in about ? await appToBuild(tx, ctx, about.appId) : about;
   const all = (await live(tx, ctx)).map((s) => ({ s, answer: standardApplies(s, target) }));
   const those = (wanted: "yes" | "unsure") => all.flatMap(({ s, answer }) => (answer === wanted ? [s] : []));
   return { applies: those("yes"), unsure: those("unsure") };
 }
 
-async function targetOf(tx: Tx, ctx: Context, appId: string): Promise<BuildTarget> {
+/** What Palouse knows about an app that can decide which standards are for it. */
+export async function appToBuild(tx: Tx, ctx: Context, appId: string): Promise<BuildTarget> {
   const [found] = await tx
     .select({ riskTier: app.riskTier, teamId: app.teamId, builderTool: app.builderTool })
     .from(app)
     .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, appId)));
   if (!found) throw notFound("App");
-  const systems = await tx
-    .select({ id: appSystem.systemId, classification: appSystem.classification })
-    .from(appSystem)
-    .where(
-      and(eq(appSystem.organizationId, ctx.organizationId), eq(appSystem.appId, appId), eq(appSystem.missing, false)),
-    );
+  // Also what a scan found in the code and nobody has answered yet. How sensitive that is isn't known.
+  const systems = (await usesOf(tx, ctx.organizationId, { appIds: [appId] })).map((u) => ({
+    id: u.systemId,
+    classification: u.classification ?? undefined,
+  }));
   return { ...found, builderTool: found.builderTool as BuildTarget["builderTool"], systems };
 }
 
@@ -209,6 +211,7 @@ async function page(tx: Tx, ctx: Context, id: string): Promise<StandardPage> {
   const found = await liveOne(tx, ctx, id);
   const versions = await versionsOf(tx, ctx, id);
   return {
+    warning: ctx.role === "admin" ? requiredTooLong(await live(tx, ctx)) : null,
     ...view(id, found, await namesOf(tx, ctx, [read(found)])),
     versions: versions.map(({ row, by }) => ({
       version: row.version,
