@@ -15,6 +15,7 @@ import { AppError, notFound } from "./errors.ts";
 import { notify } from "./notifications.ts";
 import { approvalsOf, lastEvaluation, recordPullApproval, recordRelease, releasesByApp, sameCode } from "./release.ts";
 import { refuseSecrets } from "./secrets.ts";
+import { isOpen } from "./standing.ts";
 import { ownerJoin, visibleTo } from "./visible.ts";
 
 const { app, appSource, finding, approvalDecision, approvalRequest, member, organizationSettings, person, scan, user } =
@@ -23,7 +24,7 @@ type ScanRow = typeof scan.$inferSelect;
 const LIST = 200;
 const GONE = "someone who has left";
 
-const personOnly = (ctx: Context) => {
+export const personOnly = (ctx: Context) => {
   // Tokens have no route here either. An agent could otherwise ask for, or give, approval of its own code.
   if (ctx.token) throw new AppError(403, "A person has to do this in Palouse");
 };
@@ -93,14 +94,14 @@ async function releaseOf(tx: Tx, row: ScanRow, riskTier: RiskTier) {
     : null;
 }
 
-const selfAllowed = async (tx: Tx, organizationId: string) => {
+export const selfAllowed = async (tx: Tx, organizationId: string) => {
   const [row] = await tx
     .select({ on: organizationSettings.selfApproval })
     .from(organizationSettings)
     .where(eq(organizationSettings.organizationId, organizationId));
   return row?.on ?? false;
 };
-const deciders = (tx: Tx, organizationId: string, except: string) =>
+export const deciders = (tx: Tx, organizationId: string, except: string) =>
   tx
     .select({ id: member.userId })
     .from(member)
@@ -235,7 +236,7 @@ async function detail(tx: Tx, ctx: Context, id: string): Promise<ApprovalDetail>
             and(
               eq(finding.organizationId, ctx.organizationId),
               eq(finding.appId, request.appId),
-              eq(finding.state, "open"),
+              isOpen,
               gt(finding.firstSeenAt, previous.at),
             ),
           ),

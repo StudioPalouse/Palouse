@@ -433,6 +433,44 @@ test("a release is asked for, and approved on this screen size", async ({ page, 
   await expect(page.getByText("A person approved this version of the pull request.")).toBeVisible();
   await check(page);
   await setTier("Team");
+
+  // A finding in the same app: asked about, accepted for a while, and opened again.
+  const first = page.locator('a[href*="/findings/"]').filter({ visible: true }).first();
+  await expect(first).toBeVisible();
+  await first.click();
+  await expect(page.getByRole("heading", { name: "Can't fix it now?" })).toBeVisible();
+  await check(page);
+  await page.getByRole("button", { name: "Ask to accept it for now" }).click();
+  await page.getByLabel("Reason").fill("Only staff can reach it");
+  await page.getByLabel("For how long").selectOption("30 days");
+  await check(page);
+  await shot("ask-waiver");
+  await page.getByRole("button", { name: "Ask a reviewer" }).click();
+  await expect(page.getByRole("heading", { name: "Asked to accept this for 30 days" })).toBeVisible();
+  await check(page);
+  await shot("waiver-decide");
+  const finding = page.url();
+  await page.goto("/approvals");
+  await expect(page.getByRole("list", { name: "Findings waiting for you" }).getByRole("link")).toBeVisible();
+  await check(page);
+  await shot("approvals-findings");
+  await page.goto(finding);
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(page.getByText("Say why, so they know what to do")).toBeVisible();
+  await page.getByRole("button", { name: "Accept for 30 days" }).click();
+  await expect(page.getByRole("heading", { name: /^Accepted until/ })).toBeVisible();
+  await expect(page.getByText("Accepted for now", { exact: true })).toBeVisible();
+  await check(page);
+  await shot("waived");
+  await page.goto("/findings");
+  await page.getByRole("button", { name: "Accepted for now" }).click();
+  await expect(page.getByRole("region", { name: "Accepted for now findings" }).getByRole("link")).toHaveCount(1);
+  await check(page);
+  await page.goto(finding);
+  await page.getByRole("button", { name: "Open it again" }).click();
+  await expect(page.getByRole("heading", { name: "Earlier requests" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Can't fix it now?" })).toBeVisible();
+  await check(page);
 });
 
 test("combine a system that was entered twice", async ({ page }, info) => {
@@ -698,6 +736,7 @@ test("move between organizations", async ({ page }, info) => {
   );
   await page.route("**/api/v1/requests", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/v1/approvals", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/v1/waivers", (route) => route.fulfill({ json: [] }));
   const asked: (string | null)[] = [];
   await page.route("**/api/v1/apps", async (route) => {
     asked.push(await route.request().headerValue("palouse-organization"));

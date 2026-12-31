@@ -18,7 +18,14 @@ import {
 } from "./ai.ts";
 import { IMPORT_MAX_CHARS } from "./csv.ts";
 import { COST_MAX, COST_PERIODS, CURRENCIES } from "./money.ts";
-import type { ApprovalRef, ApprovalState, Release, RuledOutDecision } from "./release-rules.ts";
+import type {
+  ApprovalRef,
+  ApprovalState,
+  Release,
+  RuledOutDecision,
+  WaiverKind,
+  WaiverState,
+} from "./release-rules.ts";
 import { vendorKey } from "./vendor-match.ts";
 
 export * from "./ai.ts";
@@ -799,7 +806,7 @@ export type AddStaffInput = z.infer<typeof addStaffInput>;
 
 export const findingsQuery = z.strictObject({
   appId: z.uuid().optional(),
-  state: z.enum(["open", "ruled_out", "resolved", "cleared"]).default("open"),
+  state: z.enum(["open", "ruled_out", "waived", "false_positive", "resolved", "cleared"]).default("open"),
 });
 
 export const packagesQuery = z.strictObject({
@@ -1091,7 +1098,8 @@ export type Finding = {
  * Cleared means that a person put it away because it can't be checked anymore, or that it was a guess from the code
  * about headers and the live address has the answer now. Nobody knows if it was fixed.
  */
-export type FindingState = "open" | "ruled_out" | "resolved" | "cleared";
+/** `waived` and `false_positive` are what a reviewer said, for as long as that stands. The code still has the problem. */
+export type FindingState = "open" | "ruled_out" | "waived" | "false_positive" | "resolved" | "cleared";
 export type FindingEventType = "opened" | "resolved" | "reopened" | "ruled_out" | "cleared" | RuledOutDecision;
 export type FindingDetail = Finding & {
   review: FindingReview | null;
@@ -1099,6 +1107,11 @@ export type FindingDetail = Finding & {
   decision: { answer: RuledOutDecision; by: string; at: string } | null;
   /** Whether this person may answer that now. */
   canDecide: boolean;
+  /** Every request to accept it, or to say that it's not a problem, newest first. */
+  waivers: Waiver[];
+  canAsk: boolean;
+  /** In days, from the release rules. */
+  longestWaiver: number;
   ruleId: string;
   message: string;
   snippet: { startLine: number; text: string } | null;
@@ -1135,13 +1148,17 @@ export type Notification = {
     | "connection_removed"
     | "release_requested"
     | "release_approved"
-    | "release_declined";
+    | "release_declined"
+    | "waiver_requested"
+    | "waiver_approved"
+    | "waiver_declined";
   app: PersonRef | null;
   request: PersonRef | null;
   useCase: PersonRef | null;
   artifact: PersonRef | null;
   aiRequest: PersonRef | null;
   approvalId: string | null;
+  findingId: string | null;
   scanId: string | null;
   scanKind: ScanKind | null;
   /** For a finished scan. */
@@ -1806,4 +1823,25 @@ export type ApprovalDetail = Approval & {
   alone: boolean;
   /** What was approved before this, to compare with. */
   previous: { code: string; at: string /** Open findings that are newer than it. */; found: number } | null;
+};
+
+export type Waiver = {
+  id: string;
+  kind: WaiverKind;
+  state: WaiverState;
+  finding: { id: string; title: string; severity: Severity };
+  app: PersonRef;
+  riskTier: RiskTier;
+  reason: string;
+  /** Null when it has no end. */
+  days: number | null;
+  requestedBy: string;
+  isYours: boolean;
+  /** Whether this person can answer it now. */
+  waitsForYou: boolean;
+  /** Whether this person can take it back, or open the finding again. */
+  canEnd: boolean;
+  decision: { by: string; note: string; self: boolean; at: string } | null;
+  expiresAt: string | null;
+  createdAt: string;
 };

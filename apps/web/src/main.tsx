@@ -325,7 +325,7 @@ const router = createRouter({
         EditIncident,
         inModule(({ id }) => [queries.incident(id), ...(modulesOn("vendors") ? [queries.vendors] : [])], "incidents"),
       ),
-      page("/approvals", Approvals, () => [queries.approvals]),
+      page("/approvals", Approvals, () => [queries.approvals, queries.waivers]),
       page("/approvals/$id", ApprovalPage, ({ id }) => [queries.approval(id)]),
       page("/requests", Requests, () => [...(modulesOn("ai") ? [queries.aiRequests] : []), queries.requests]),
       page(

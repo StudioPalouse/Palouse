@@ -14,6 +14,7 @@ import {
   SEVERITIES,
   type SeverityCounts,
   TOOL_LABEL,
+  type WaiverKind,
 } from "@palouse/schemas";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
@@ -34,7 +35,9 @@ import {
   sameCode,
 } from "./release.ts";
 import { recordSeen } from "./seen-systems.ts";
+import { isOpen, standing } from "./standing.ts";
 import { ownerJoin, visibleTo } from "./visible.ts";
+import { longestWaiver, waiversOf } from "./waivers.ts";
 
 const {
   app,
@@ -49,6 +52,7 @@ const {
   scanRun,
   sourceConnection,
   user,
+  waiver,
 } = schema;
 type ScanRow = typeof scan.$inferSelect;
 type FindingRow = typeof finding.$inferSelect;
@@ -662,9 +666,7 @@ async function openCounts(tx: Tx, organizationId: string, appIds: string[]) {
     ? await tx
         .select({ appId: finding.appId, severity: finding.severity, reach: finding.reach, n: count() })
         .from(finding)
-        .where(
-          and(eq(finding.organizationId, organizationId), inArray(finding.appId, appIds), eq(finding.state, "open")),
-        )
+        .where(and(eq(finding.organizationId, organizationId), inArray(finding.appId, appIds), isOpen))
         .groupBy(finding.appId, finding.severity, finding.reach)
     : [];
   const sum = (appId: string, matches: (r: (typeof rows)[number]) => boolean) =>
@@ -1170,7 +1172,8 @@ export const mostUrgent = [
   sql`array_position(array['critical', 'high', 'medium', 'low'], ${finding.severity})`,
 ];
 
-const findingOf = (row: FindingRow, name: string): Finding => ({
+/** `waived` is what a reviewer said about it, when that still stands. */
+const findingOf = (row: FindingRow, name: string, waived: WaiverKind | null): Finding => ({
   id: row.id,
   app: { id: row.appId, name },
   category: row.category,
@@ -1183,11 +1186,22 @@ const findingOf = (row: FindingRow, name: string): Finding => ({
   // Scans before this was recorded don't have it.
   package: row.package && { ...row.package, via: row.package.via ?? null },
   priority: row.review?.priority ?? null,
-  state: row.state,
-  undecided: row.state === "ruled_out" && !row.decision,
+  state: waived === "accepted" ? "waived" : waived === "not_a_problem" ? "false_positive" : row.state,
+  undecided: row.state === "ruled_out" && !row.decision && !waived,
   firstSeenAt: row.firstSeenAt.toISOString(),
   lastSeenAt: row.lastSeenAt.toISOString(),
 });
+
+/** Needs the join with `standing`. */
+function inState(state: FindingState) {
+  if (state === "waived" || state === "false_positive") {
+    // Once it's fixed, it's listed there and nowhere else.
+    const kind = state === "waived" ? "accepted" : "not_a_problem";
+    return and(inArray(finding.state, ["open", "ruled_out"]), eq(waiver.kind, kind));
+  }
+  if (state === "open" || state === "ruled_out") return and(eq(finding.state, state), isNull(waiver.id));
+  return eq(finding.state, state);
+}
 
 export function listFindings(
   ctx: Context,
@@ -1195,14 +1209,15 @@ export function listFindings(
 ): Promise<{ findings: Finding[]; more: boolean }> {
   return inTenant(ctx, async (tx) => {
     const rows = await tx
-      .select({ finding, name: app.name })
+      .select({ finding, name: app.name, waived: waiver.kind })
       .from(finding)
       .innerJoin(app, and(eq(app.organizationId, finding.organizationId), eq(app.id, finding.appId)))
       .leftJoin(person, ownerJoin)
+      .leftJoin(waiver, standing)
       .where(
         and(
           eq(finding.organizationId, ctx.organizationId),
-          eq(finding.state, by.state),
+          inState(by.state),
           // Across all apps, leave out the ones nobody uses anymore.
           by.appId ? eq(finding.appId, by.appId) : isNull(app.retiredAt),
           visibleTo(ctx),
@@ -1210,7 +1225,10 @@ export function listFindings(
       )
       .orderBy(...mostUrgent, asc(app.name), asc(finding.path), asc(finding.line), asc(finding.id))
       .limit(LIST + 1);
-    return { findings: rows.slice(0, LIST).map((r) => findingOf(r.finding, r.name)), more: rows.length > LIST };
+    return {
+      findings: rows.slice(0, LIST).map((r) => findingOf(r.finding, r.name, r.waived)),
+      more: rows.length > LIST,
+    };
   });
 }
 
@@ -1266,7 +1284,7 @@ export const getFinding = (ctx: Context, id: string): Promise<FindingDetail> =>
   inTenant(ctx, (tx) => detailOf(tx, ctx, id));
 async function detailOf(tx: Tx, ctx: Context, id: string): Promise<FindingDetail> {
   const [found] = await tx
-    .select({ finding, name: app.name, scan, decidedBy: user.name })
+    .select({ finding, name: app.name, retired: app.retiredAt, scan, decidedBy: user.name })
     .from(finding)
     .innerJoin(app, and(eq(app.organizationId, finding.organizationId), eq(app.id, finding.appId)))
     .innerJoin(scan, and(eq(scan.organizationId, finding.organizationId), eq(scan.id, finding.lastScanId)))
@@ -1282,9 +1300,16 @@ async function detailOf(tx: Tx, ctx: Context, id: string): Promise<FindingDetail
     .where(and(eq(findingEvent.organizationId, ctx.organizationId), eq(findingEvent.findingId, id)))
     .orderBy(desc(findingEvent.at))
     .limit(100);
+  const waivers = await waiversOf(tx, ctx, { findingId: id });
+  const inCode = row.state === "open" || row.state === "ruled_out";
+  const stands = inCode ? waivers.find((w) => w.state === "approved")?.kind : undefined;
   const path = row.path.split("/").map(encodeURIComponent).join("/");
   return {
-    ...findingOf(row, found.name),
+    ...findingOf(row, found.name, stands ?? null),
+    waivers,
+    canAsk:
+      !ctx.token && !found.retired && inCode && !waivers.some((w) => w.state === "waiting" || w.state === "approved"),
+    longestWaiver: await longestWaiver(tx, ctx.organizationId),
     ruleId: row.ruleId,
     message: row.message,
     snippet: row.snippet,
@@ -1295,7 +1320,7 @@ async function detailOf(tx: Tx, ctx: Context, id: string): Promise<FindingDetail
       row.decision && row.decidedAt
         ? { answer: row.decision, by: found.decidedBy ?? "Someone who left", at: row.decidedAt.toISOString() }
         : null,
-    canDecide: mayDecide(ctx) && answerable(row),
+    canDecide: mayDecide(ctx) && answerable(row) && !stands,
     sourceUrl:
       last.kind === "url"
         ? row.path

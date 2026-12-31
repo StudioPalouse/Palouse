@@ -23,7 +23,22 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
   const approval: LinkProps = n.approvalId
     ? { to: "/approvals/$id", params: { id: n.approvalId } }
     : { to: "/approvals" };
+  const finding: LinkProps = n.findingId ? { to: "/findings/$id", params: { id: n.findingId } } : { to: "/approvals" };
   switch (n.type) {
+    case "waiver_requested":
+      return {
+        title: `A finding in ${app} needs your answer`,
+        about: "Read why, then approve or decline.",
+        to: finding,
+      };
+    case "waiver_approved":
+      return { title: `A request about a finding in ${app} was approved`, about: "See until when.", to: finding };
+    case "waiver_declined":
+      return {
+        title: `A request about a finding in ${app} was declined`,
+        about: "Read why, then fix it.",
+        to: finding,
+      };
     case "release_requested":
       return {
         title: `A release of ${app} needs approval`,

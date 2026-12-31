@@ -14,6 +14,7 @@ import { seenAiRequests } from "./ai-access.ts";
 import { type Context, inTenant, requireAnyModule } from "./context.ts";
 import { visible as visibleRequests } from "./requests.ts";
 import { mostUrgent } from "./scans.ts";
+import { isOpen } from "./standing.ts";
 import { seenArtifacts, seenIncidents, seenUseCases } from "./submission-access.ts";
 import { listedSystems } from "./system-access.ts";
 import { ownerJoin, visibleTo } from "./visible.ts";
@@ -123,7 +124,7 @@ export async function search(ctx: Context, q: string): Promise<SearchHit[]> {
       .where(
         and(
           eq(finding.organizationId, org),
-          eq(finding.state, "open"),
+          isOpen,
           isNull(app.retiredAt),
           visibleTo(ctx),
           has(finding.title, finding.path),

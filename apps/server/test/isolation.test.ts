@@ -373,6 +373,39 @@ const cases: Record<string, () => Promise<void>> = {
     expect((await a.call("POST", `/approvals/${ids.approval}/decisions`, { decision: "approve" })).status).toBe(404);
     expect((await b.call("GET", `/approvals/${ids.approval}`)).body.decisions).toHaveLength(1);
   },
+  "GET /waivers": async () => {
+    const [made] = await ownerDb
+      .insert(schema.waiver)
+      .values({
+        organizationId: b.id,
+        findingId: ids.finding ?? "",
+        kind: "not_a_problem",
+        severity: "high",
+        reason: "Secret B reason",
+        requestedBy: "x",
+      })
+      .returning({ id: schema.waiver.id });
+    ids.waiver = made?.id ?? "";
+    expect((await b.call("GET", "/waivers")).body).toMatchObject([{ id: ids.waiver, reason: "Secret B reason" }]);
+    await seesNothing("/waivers");
+    await withScope(db, { organizationId: a.id }, async (tx) => {
+      expect(await tx.select().from(schema.waiver)).toEqual([]);
+    });
+  },
+  "POST /findings/:id/waivers": async () => {
+    const input = { kind: "not_a_problem", reason: "x" };
+    expect((await a.call("POST", `/findings/${ids.finding}/waivers`, input)).status).toBe(404);
+    expect((await b.call("GET", "/waivers")).body).toHaveLength(1);
+  },
+  "POST /waivers/:id/decisions": async () => {
+    const input = { decision: "decline", note: "x" };
+    expect((await a.call("POST", `/waivers/${ids.waiver}/decisions`, input)).status).toBe(404);
+    expect((await a.call("POST", `/waivers/${ids.waiver}/decisions`, { decision: "approve" })).status).toBe(404);
+  },
+  "POST /waivers/:id/end": async () => {
+    expect((await a.call("POST", `/waivers/${ids.waiver}/end`)).status).toBe(404);
+    expect((await b.call("GET", "/waivers")).body[0].state).toBe("waiting");
+  },
   "POST /approvals/:id/withdraw": async () => {
     expect((await a.call("POST", `/approvals/${ids.approval}/withdraw`)).status).toBe(404);
   },

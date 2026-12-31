@@ -27,6 +27,7 @@ import { api, queries, queryClient } from "../api.ts";
 import { formatMoment, plural } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { AskApproval } from "./approvals.tsx";
+import { Waivers } from "./waivers.tsx";
 
 const CATEGORY: Record<FindingCategory, string> = {
   secrets: "Secret in the code",
@@ -65,7 +66,14 @@ const STATUS = {
   unverified: "Unverified. Not every step could be followed, so check it first.",
 } as const;
 
-const FILTERS = { open: "Open", ruled_out: "Ruled out", resolved: "Fixed", cleared: "Cleared" } as const;
+const FILTERS = {
+  open: "Open",
+  ruled_out: "Ruled out",
+  waived: "Accepted for now",
+  false_positive: "Not a problem",
+  resolved: "Fixed",
+  cleared: "Cleared",
+} as const;
 
 export const countsText = (counts: SeverityCounts) =>
   SEVERITIES.filter((s) => counts[s])
@@ -132,13 +140,17 @@ export function Findings() {
               ? "No findings match that search."
               : state === "ruled_out"
                 ? "Nothing ruled out. When the AI review finds code that makes a finding harmless, it moves here with the reason."
-                : state === "resolved"
-                  ? "Nothing fixed yet. When a scan stops finding a problem, it moves here."
-                  : state === "cleared"
-                    ? "Nothing cleared. When an app's web address is removed, its owner can clear what was found there. What the code suggests about security headers is cleared once the live address was checked."
-                    : unscanned
-                      ? "Nothing open. Scan your other apps to check them too."
-                      : "Nothing open."}
+                : state === "waived"
+                  ? "Nothing accepted. When a reviewer accepts a problem for a while, it waits here until the time is over."
+                  : state === "false_positive"
+                    ? "Nothing here. When a reviewer agrees that a finding isn't a problem, it moves here with the reason."
+                    : state === "resolved"
+                      ? "Nothing fixed yet. When a scan stops finding a problem, it moves here."
+                      : state === "cleared"
+                        ? "Nothing cleared. When an app's web address is removed, its owner can clear what was found there. What the code suggests about security headers is cleared once the live address was checked."
+                        : unscanned
+                          ? "Nothing open. Scan your other apps to check them too."
+                          : "Nothing open."}
           </p>
         ))}
     </>
@@ -268,11 +280,13 @@ export function FindingDetail() {
         <div className="flex min-w-0 flex-col gap-4">
           <section className="card flex flex-col gap-3 p-5">
             <div className="flex flex-wrap items-center gap-3">
-              <h2>What to do</h2>
+              <h2>{f.state === "false_positive" ? "What was found" : "What to do"}</h2>
               <Severity level={f.severity} />
               {f.state === "resolved" && <State icon="ok" tone="ok" label="Fixed" />}
               {f.state === "cleared" && <State icon="none" tone="muted" label="Cleared" />}
               {f.state === "ruled_out" && <State icon="none" tone="muted" label="Ruled out" />}
+              {f.state === "waived" && <State icon="wait" tone="muted" label="Accepted for now" />}
+              {f.state === "false_positive" && <State icon="none" tone="muted" label="Not a problem" />}
               {f.state === "open" && f.review && <strong>{PRIORITY[f.review.priority]}</strong>}
             </div>
             {f.review?.ruledOut ? (
@@ -290,6 +304,7 @@ export function FindingDetail() {
             )}
             {f.state === "open" && <CopyPrompt appId={f.app.id} findingId={f.id} />}
           </section>
+          <Waivers finding={f} />
           {f.review && !f.review.ruledOut && <Reasoning review={f.review} />}
           {f.snippet && (
             <section className="card overflow-hidden">

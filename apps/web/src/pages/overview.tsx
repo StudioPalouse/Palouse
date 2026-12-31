@@ -5,13 +5,14 @@ import { Link, type LinkProps } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { formatMoment, formatPlainDay, KIND_PATH, noticeBy, plural, SYSTEM_STATUS_LABEL, today } from "../format.ts";
-import { moreGroups, PageHeader, useMe, useWaitingApprovals } from "../layout.tsx";
+import { moreGroups, PageHeader, useMe, useWaitingApprovals, useWaitingWaivers } from "../layout.tsx";
 import { ActivityEntries } from "./activity.tsx";
 import { Apps } from "./apps.tsx";
 import { LinkGroup, Row } from "./directory.tsx";
 import { incidentRow } from "./incidents.tsx";
 import { SwitchOrganization } from "./organization.tsx";
 import { phoneLink } from "./vendors.tsx";
+import { WAIVER_ASKS } from "./waivers.tsx";
 
 /** The first page. Without modules that's the apps, as it was before there were any. */
 export const Home = () => (modulesOn() ? <Overview /> : <Apps />);
@@ -47,7 +48,8 @@ function Overview() {
   ];
   const shown = parts.filter(([, , n]) => n !== null);
   const approvals = useWaitingApprovals();
-  const waitingFor = approvals.length + waiting.length + submissions.length + aiRequests.length;
+  const waivers = useWaitingWaivers();
+  const waitingFor = approvals.length + waivers.length + waiting.length + submissions.length + aiRequests.length;
   const quiet =
     !problems.length &&
     !incidents?.length &&
@@ -101,6 +103,15 @@ function Overview() {
               params={{ id: a.id }}
               name={a.app.name}
               about={`A release that ${a.isYours ? "you" : a.requestedBy} asked to approve`}
+            />
+          ))}
+          {waivers.map((w) => (
+            <Row
+              key={w.id}
+              to="/findings/$id"
+              params={{ id: w.finding.id }}
+              name={w.finding.title}
+              about={`${WAIVER_ASKS[w.kind]}, in ${w.app.name}`}
             />
           ))}
           {submissions.map((s) => (

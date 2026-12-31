@@ -19,6 +19,7 @@ import type {
   ApprovalDetail,
   Artifact,
   AskApprovalInput,
+  AskWaiverInput,
   AuditCheck,
   AuditEvent,
   ConnectedAgent,
@@ -103,6 +104,7 @@ import type {
   UseCase,
   Vendor,
   VendorPage,
+  Waiver,
 } from "@palouse/schemas";
 import { anyModuleOn, moduleOn } from "@palouse/schemas";
 import { QueryClient, queryOptions } from "@tanstack/react-query";
@@ -216,6 +218,7 @@ export const queries = {
   app: (id: string) => get<App>(["apps", id], `/v1/apps/${encodeURIComponent(id)}`),
   requests: get<AppRequest[]>(["requests"], "/v1/requests"),
   approvals: get<Approval[]>(["approvals"], "/v1/approvals"),
+  waivers: get<Waiver[]>(["waivers"], "/v1/waivers"),
   approval: (id: string) => get<ApprovalDetail>(["approvals", id], `/v1/approvals/${encodeURIComponent(id)}`),
   request: (id: string) => get<AppRequestDetail>(["requests", id], `/v1/requests/${encodeURIComponent(id)}`),
   people: get<Person[]>(["people"], "/v1/people"),
@@ -337,6 +340,10 @@ export const api = {
     call<ApprovalDetail>("POST", `/v1/apps/${appId}/approvals`, input),
   decideApproval: (id: string, input: DecideApprovalInput) =>
     call<ApprovalDetail>("POST", `/v1/approvals/${id}/decisions`, input),
+  askWaiver: (findingId: string, input: AskWaiverInput) =>
+    call<Waiver>("POST", `/v1/findings/${findingId}/waivers`, input),
+  decideWaiver: (id: string, input: DecideApprovalInput) => call<Waiver>("POST", `/v1/waivers/${id}/decisions`, input),
+  endWaiver: (id: string) => call<Waiver>("POST", `/v1/waivers/${id}/end`),
   withdrawApproval: (id: string) => call<ApprovalDetail>("POST", `/v1/approvals/${id}/withdraw`),
   scan: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/scans`),
   checkAddress: (id: string) => call<ScanSummary>("POST", `/v1/apps/${id}/checks`),
