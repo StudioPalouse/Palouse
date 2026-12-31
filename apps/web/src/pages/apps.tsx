@@ -5,7 +5,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { formatDay, formatPlainDay, plural, TIER_LABEL } from "../format.ts";
-import { Back, PageHeader, useMe, useWaitingApprovals } from "../layout.tsx";
+import { Back, PageHeader, useMe, useWaitingApprovals, useWaitingWaivers } from "../layout.tsx";
 import { AppSystems, Evidence } from "./app-systems.tsx";
 import { WaitingApprovals } from "./approvals.tsx";
 import {
@@ -36,6 +36,7 @@ export function Apps() {
   const wanted = search.trim().toLowerCase();
   // Once there's an app, the request is on the app's page.
   const toApprove = useWaitingApprovals().length;
+  const toAnswer = useWaitingWaivers().length;
   const pending = requests.filter((r) => !r.app);
   const yours = pending.filter((r) =>
     r.status === "asked" ? r.isYours : r.status === "waiting" && org.role !== "member",
@@ -72,7 +73,7 @@ export function Apps() {
           Add app
         </Link>
       </PageHeader>
-      {!modulesOn() && <WaitingApprovals n={toApprove} />}
+      {!modulesOn() && <WaitingApprovals releases={toApprove} findings={toAnswer} />}
       {yours > 0 && (
         <section className="card flex flex-wrap items-center gap-3 p-4">
           <p className="flex-[1_1_200px]">

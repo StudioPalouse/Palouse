@@ -6,6 +6,7 @@ import { loadTools } from "./ai-tools.ts";
 import { listAudit } from "./audit.ts";
 import { type Context, inTenant, requireAnyModule } from "./context.ts";
 import { incidentRefs } from "./incidents.ts";
+import { isOpen } from "./standing.ts";
 import { seenArtifacts, seenUseCases } from "./submission-access.ts";
 import { awaitingReview } from "./submissions.ts";
 import { listedSystems, withoutOwner } from "./system-access.ts";
@@ -52,14 +53,7 @@ export async function getOverview(ctx: Context): Promise<Overview> {
             .from(finding)
             .innerJoin(app, and(eq(app.organizationId, finding.organizationId), eq(app.id, finding.appId)))
             .leftJoin(person, ownerJoin)
-            .where(
-              and(
-                eq(finding.organizationId, ctx.organizationId),
-                eq(finding.state, "open"),
-                isNull(app.retiredAt),
-                visibleTo(ctx),
-              ),
-            ),
+            .where(and(eq(finding.organizationId, ctx.organizationId), isOpen, isNull(app.retiredAt), visibleTo(ctx))),
         ),
         systems: moduleOn(ctx.modules, "systems") ? await systems(eq(system.kind, "system")) : null,
         services: moduleOn(ctx.modules, "services") ? await systems(eq(system.kind, "service")) : null,

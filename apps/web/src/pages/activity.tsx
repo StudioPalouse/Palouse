@@ -67,6 +67,11 @@ const ACTIONS: Record<string, string> = {
   "incident.deleted": "deleted an incident:",
   "incident.impact_set": "recorded the impact of the incident",
   "incident.impact_removed": "took a system off the incident",
+  "waiver.requested": "asked about a finding in",
+  "waiver.approved": "approved a request about a finding in",
+  "waiver.declined": "declined a request about a finding in",
+  "waiver.withdrawn": "took back a request about a finding in",
+  "waiver.ended": "opened a finding again in",
   "release.requested": "asked to release",
   "release.approved": "approved a release of",
   "release.declined": "declined a release of",
@@ -158,7 +163,7 @@ const FIELDS: Record<string, string> = {
   pull: "Pull request",
   aiReviewPushes: "Also for new code",
   baseImages: "Base images",
-  selfApproval: "Approving your own releases",
+  selfApproval: "Approving your own requests",
   title: "Job title",
   businessValue: "Why it matters",
   externalId: "ID in the system",
@@ -331,6 +336,14 @@ function Entry({ event }: { event: AuditEvent }) {
           {event.after.needed && Number(event.after.needed) > 1
             ? `, approval ${show(event.after.approvals)} of ${show(event.after.needed)}`
             : ""}
+          {event.after.recentSignIn === true && ", with a recent sign-in"}
+        </p>
+      )}
+      {event.action.startsWith("waiver.") && event.after && (
+        <p className="small [overflow-wrap:anywhere]">
+          {show(event.after.rule)}, {show(event.after.severity)}.{" "}
+          {event.after.kind === "accepted" ? "Accepted for now" : "Not a problem"}
+          {event.after.days ? `, for ${show(event.after.days)} days` : ""}
           {event.after.recentSignIn === true && ", with a recent sign-in"}
         </p>
       )}

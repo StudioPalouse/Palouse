@@ -273,7 +273,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `scan_finding` | what a pull request adds, apart from the app's findings. Insert-only |
 | `finding` | app, fingerprint, rule, tool, severity, category, location, redacted snippet, first seen, last seen, state, and what a reviewer said about the AI review ruling it out |
 | `finding_event` | finding, scan, whether it opened, resolved or came back. Changes made by people add an actor and reason |
-| `waiver` | finding, reason, approved by, expires_at (required) |
+| `waiver` | finding, kind (accepted for now, or not a problem), how serious it was then, reason, days, requested by, state, who decided, when and why, and expires_at, which the database requires for a problem that was accepted |
 | `policy`, `policy_version` | which version counts now, and each one's YAML, parsed rules, note, author and published_at. Versions are immutable. No row means the default rules |
 | `policy_evaluation` | app, scan, what made us look, policy version, the tier's rules, the facts as counts, outcome, results per check. Insert-only |
 | `approval_request` | app, scan, commit or upload digest, risk tier, policy version, requested by, note, state, when it was decided and runs out |
@@ -474,6 +474,7 @@ settings:
 - Any reviewer or admin can approve. Naming a team waits until teams have members.
 - Nobody can approve their own release, accept a known problem for themselves, or override a block on their own deployment, unless an admin allows it for the organization. It's off to start with, and each time it happens the activity log says so. Reviewers and admins can decide on their own request for a new app either way.
 - A finding that the AI review ruled out still blocks a release until a reviewer agrees that it's not a problem. That answer lasts while the finding stays the same, also when a scan skips the AI review. It ends when a later AI review no longer rules the finding out. If the reviewer disagrees, the finding stays open whatever later reviews say.
+- Anyone who can see a finding can ask to accept it for a while, or say that it's not a problem. A reviewer or an admin decides, with a recent sign-in for a business-critical app. Accepting it ends by itself, no later than `waiver_max_age`. Saying that it's not a problem lasts while the finding stays the same. Neither covers a finding that got more serious since, and both can be ended early. The finding itself stays as the scans left it, and whether an answer still stands is worked out when it's read.
 - Approval applies to one commit, or one upload, and to the risk tier the app had. A new commit needs a new evaluation, and a new approval if the policy requires one. That it's out of date or ran out is worked out when it's read. The rules are always applied as they are now, so an approval never gets past a block, and stricter rules can ask for another.
 - Whoever can edit an app can ask. A pull request is approved apart from its branch, because merging makes a new commit.
 - Nobody approves their own request. Lowering an app's risk tier needs a reviewer.
@@ -622,7 +623,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Scans | `POST /apps/:id/scans`, `GET /scans/:id`. `POST /apps/:id/checks` checks the live address, and `POST /apps/:id/findings/clear` puts away what was found at a removed one. Both are closed to tokens |
 | Notifications | `GET /notifications`, `POST /notifications/read` |
 | Fix prompt | `GET /apps/:id/fix-prompt`: open findings, or one of them, as text for a coding agent. Holds no secret values and no code |
-| Findings | `GET /findings`, `GET /findings/:id`, `POST /findings/:id/waivers`, `POST /findings/:id/state` |
+| Findings | `GET /findings`, `GET /findings/:id`, `GET /waivers`. `POST /findings/:id/waivers` asks, and `POST /waivers/:id/decisions` and `POST /waivers/:id/end` answer it and end it. All four about waivers are closed to tokens |
 | Policies | `GET, POST /policies`, `POST /policies/:id/preview`, `POST /policies/:id/publish` |
 | Approvals | `GET /approvals`, `GET /approvals/:id`, `POST /apps/:id/approvals` (asks), `POST /approvals/:id/decisions`, `POST /approvals/:id/withdraw`. Closed to tokens |
 | Design systems | `GET, POST /design-systems`, `GET /design-systems/:id/export/:format` |

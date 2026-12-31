@@ -7,6 +7,7 @@ import { ApiError, api, queries, queryClient } from "../api.ts";
 import { formatMoment, plural, TIER_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { RuleResults } from "./findings.tsx";
+import { WaiverList } from "./waivers.tsx";
 
 /** The app, its scans and the counts in the menu all depend on what was decided. */
 const refresh = () => queryClient.invalidateQueries();
@@ -63,8 +64,15 @@ function List({ title, approvals }: { title: string; approvals: Approval[] }) {
   );
 }
 
+/** "2 releases and 1 finding are" */
+const waitingText = (releases: number, findings: number) =>
+  `${[releases && plural(releases, "release"), findings && plural(findings, "finding")].filter(Boolean).join(" and ")} ${releases + findings === 1 ? "is" : "are"}`;
+
 export function Approvals() {
   const { data } = useSuspenseQuery(queries.approvals);
+  const { data: waivers } = useSuspenseQuery(queries.waivers);
+  const about = waivers.filter((w) => w.state === "waiting").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const count = about.filter((w) => w.waitsForYou).length;
   const { org } = useMe();
   // Whoever waited longest comes first.
   const waiting = data.filter((a) => a.state === "waiting").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -75,20 +83,22 @@ export function Approvals() {
         title="Approvals"
         sub={
           org.role === "member"
-            ? "Releases that you asked a reviewer to approve."
-            : yours.length
-              ? `${plural(yours.length, "release")} ${yours.length === 1 ? "is" : "are"} waiting for you.`
-              : "No release is waiting for you."
+            ? "What you asked a reviewer to approve."
+            : yours.length + count
+              ? `${waitingText(yours.length, count)} waiting for you.`
+              : "Nothing is waiting for you."
         }
       />
-      {data.length === 0 && (
+      {data.length === 0 && about.length === 0 && (
         <p className="card max-w-[70ch] p-5">
           Nobody has asked for an approval yet. When the release rules want a person to look at an app, its owner asks
           for one on the app's page.
         </p>
       )}
       <List title="Waiting for you" approvals={yours} />
+      <WaiverList title="Findings waiting for you" waivers={about.filter((w) => w.waitsForYou)} />
       <List title="Waiting for someone else" approvals={waiting.filter((a) => !a.waitsForYou)} />
+      <WaiverList title="Findings waiting for someone else" waivers={about.filter((w) => !w.waitsForYou)} />
       <List
         title="Earlier"
         approvals={data.filter((a) => a.state !== "waiting").sort((a, b) => b.createdAt.localeCompare(a.createdAt))}
@@ -405,13 +415,11 @@ export function AskApproval({
 }
 
 /** For the apps page, when there are no modules and so no home page that lists what waits. */
-export function WaitingApprovals({ n }: { n: number }) {
-  if (!n) return null;
+export function WaitingApprovals({ releases, findings }: { releases: number; findings: number }) {
+  if (!releases && !findings) return null;
   return (
     <section className="card flex flex-wrap items-center gap-3 p-4">
-      <p className="flex-[1_1_200px]">
-        {plural(n, "release")} {n === 1 ? "needs" : "need"} your approval.
-      </p>
+      <p className="flex-[1_1_200px]">{waitingText(releases, findings)} waiting for you.</p>
       <Link to="/approvals" className="btn">
         See approvals
       </Link>

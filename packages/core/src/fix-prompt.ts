@@ -4,6 +4,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { mostUrgent } from "./scans.ts";
+import { isOpen } from "./standing.ts";
 import { visibleTo } from "./visible.ts";
 
 const { app, appSource, finding, person, scan } = schema;
@@ -193,7 +194,7 @@ export function getFixPrompt(ctx: Context, appId: string, findingId?: string): P
         and(
           eq(finding.organizationId, ctx.organizationId),
           eq(finding.appId, appId),
-          eq(finding.state, "open"),
+          isOpen,
           findingId ? eq(finding.id, findingId) : undefined,
         ),
       )

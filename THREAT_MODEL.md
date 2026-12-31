@@ -123,6 +123,7 @@ The [release rules](packages/policy) decide whether an app is blocked, so changi
 - Decisions hold a lock on the request, so two reviewers can't leave a mixed result, and each one counts once. What they said is insert-only.
 - Approving a business-critical release needs a sign-in from the last 15 minutes. The API checks it for every role, and again that the tier didn't change on the way.
 - Notes are untrusted text. Show them as text, and keep them out of the activity log.
+- Accepting a finding, or agreeing that it's not a problem, takes the same care: [another person decides](packages/core/src/waivers.ts), no tokens or MCP tools, a recent sign-in when it's business-critical. Accepting one has to have an end, which the database enforces. [One place](packages/core/src/standing.ts) says whether an answer still stands. Use it wherever open findings are counted or listed, or a page and the release rules could disagree.
 
 ### Stored records to people and services
 

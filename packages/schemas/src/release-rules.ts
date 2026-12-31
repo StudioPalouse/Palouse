@@ -70,6 +70,18 @@ export const decideApprovalInput = z
   .refine((v) => v.decision === "approve" || v.note, { path: ["note"], error: "Say why, so they know what to change" });
 export type DecideApprovalInput = z.input<typeof decideApprovalInput>;
 
+export const WAIVER_DAYS = [7, 30, 60, 90] as const;
+const reason = z.string().trim().min(1, "Say why").max(1_000, "Use 1,000 characters or fewer");
+/** Accepting a problem always ends. Saying that it isn't one lasts as long as the finding stays the same. */
+export const askWaiverInput = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("accepted"), reason, days: z.int().min(1).max(3_650) }),
+  z.strictObject({ kind: z.literal("not_a_problem"), reason, days: z.undefined().optional() }),
+]);
+export type AskWaiverInput = z.output<typeof askWaiverInput>;
+export type WaiverKind = AskWaiverInput["kind"];
+/** `outdated` is when the finding is more serious than what was asked about, or was fixed before anyone answered. */
+export type WaiverState = "waiting" | "approved" | "declined" | "withdrawn" | "ended" | "expired" | "outdated";
+
 /** `outdated` is for code that isn't the newest anymore, and `expired` for an approval that lasted long enough. */
 export type ApprovalState = "waiting" | "approved" | "declined" | "withdrawn" | "outdated" | "expired";
 /** What an app or a pull request shows about the approval of its newest code. */

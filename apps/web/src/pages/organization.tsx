@@ -254,12 +254,12 @@ function SelfApprovalSetting({ on }: { on: boolean }) {
   const deciders = members?.filter((m) => m.role !== "member").length;
   return (
     <section id="approvals" className="card flex max-w-[560px] flex-col gap-4 p-5">
-      <h2>Approving your own releases</h2>
+      <h2>Approving your own requests</h2>
       <p>
         <strong>{on ? "It's allowed." : "It's not allowed."}</strong>{" "}
         {on
-          ? "A reviewer or an admin can approve a release that they asked for. The activity log says when someone does."
-          : "Whoever asks for a release needs another reviewer or admin to approve it."}
+          ? "A reviewer or an admin can approve a release, or accept a finding, that they asked about. The activity log says when someone does."
+          : "Whoever asks to approve a release or accept a finding needs another reviewer or admin to decide."}
       </p>
       {!on && deciders === 1 && (
         <p>You have only one person who can approve. Invite a second reviewer or admin, or allow it here.</p>

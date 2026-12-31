@@ -13,6 +13,7 @@ import {
   answerAgentInput,
   answerRequestInput,
   askApprovalInput,
+  askWaiverInput,
   auditQuery,
   type Connections,
   commentInput,
@@ -631,6 +632,27 @@ export function createServer(deps: {
   });
   api.post("/approvals/:id/withdraw", async (c) => {
     const saved = await core.withdrawApproval(c.get("ctx"), idParam(c));
+    deps.onJob?.();
+    return c.json(saved);
+  });
+  api.get("/waivers", async (c) => c.json(await core.listWaivers(c.get("ctx"))));
+  api.post("/findings/:id/waivers", async (c) =>
+    c.json(await core.askWaiver(c.get("ctx"), idParam(c), await body(c, askWaiverInput)), 201),
+  );
+  api.post("/waivers/:id/decisions", async (c) => {
+    const ctx = c.get("ctx");
+    const input = await body(c, decideApprovalInput);
+    const confirm =
+      input.decision === "approve" &&
+      ctx.role !== "member" &&
+      (await core.tierOfWaiver(ctx, idParam(c))) === "business-critical";
+    if (confirm) await checkConfirmed(c.get("signedIn"));
+    const saved = await core.decideWaiver(ctx, idParam(c), input, { confirmed: confirm });
+    deps.onJob?.();
+    return c.json(saved);
+  });
+  api.post("/waivers/:id/end", async (c) => {
+    const saved = await core.endWaiver(c.get("ctx"), idParam(c));
     deps.onJob?.();
     return c.json(saved);
   });

@@ -12,9 +12,20 @@ import type { ApprovalRef, PolicyView, Release, RiskTier } from "@palouse/schema
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { type Context, inTenant } from "./context.ts";
 import { addJob } from "./jobs.ts";
+import { standing } from "./standing.ts";
 
-const { app, appSource, approvalDecision, approvalRequest, finding, policy, policyEvaluation, policyVersion, scan } =
-  schema;
+const {
+  app,
+  appSource,
+  approvalDecision,
+  approvalRequest,
+  finding,
+  policy,
+  policyEvaluation,
+  policyVersion,
+  scan,
+  waiver,
+} = schema;
 
 type Source = { repoId: string; folder: string; branch: string } | null;
 /** Whether a scan was of what the app is linked to now. Without a repo, that's whatever was uploaded last. */
@@ -35,6 +46,9 @@ export const addReport = (tx: Tx, organizationId: string, scanId: string) =>
 /** Leaves out a nightly scan that's still waiting, because until it starts nothing about the app has changed. */
 export const begun = sql`not (${scan.kind} = 'code' and ${scan.trigger} = 'schedule' and ${scan.status} = 'queued')`;
 
+/** The rules that count now, without who published them and when. */
+export const rulesOf = async (tx: Tx, organizationId: string): Promise<Policy> =>
+  (await currentRules(tx, organizationId))?.rules ?? DEFAULT_POLICY;
 /** The rules that count now. Nothing published means the ones that Palouse comes with. */
 async function currentRules(tx: Tx, organizationId: string) {
   const [row] = await tx
@@ -111,6 +125,16 @@ export async function approvalsOf(tx: Tx, organizationId: string, appIds: string
   };
 }
 
+/** What a person said about a finding comes before what a scan or the AI review did. */
+const policyState = (f: {
+  state: (typeof finding.$inferSelect)["state"];
+  decision: (typeof finding.$inferSelect)["decision"];
+  waived: (typeof waiver.$inferSelect)["kind"] | null;
+}): PolicyFinding["state"] => {
+  if (f.waived) return f.waived === "accepted" ? "waived" : "agreed";
+  return f.state === "open" ? "open" : f.decision === "agreed" ? "agreed" : "ruled_out";
+};
+
 /** What the release rules say about each app now. Worked out every time, so a scan that got too old shows by itself. */
 export async function releasesByApp(
   tx: Tx,
@@ -147,9 +171,11 @@ export async function releasesByApp(
           confidence: finding.confidence,
           state: finding.state,
           decision: finding.decision,
+          waived: waiver.kind,
           count: count(),
         })
         .from(finding)
+        .leftJoin(waiver, standing)
         .where(
           and(
             eq(finding.organizationId, organizationId),
@@ -157,7 +183,15 @@ export async function releasesByApp(
             inArray(finding.state, ["open", "ruled_out"]),
           ),
         )
-        .groupBy(finding.appId, finding.category, finding.severity, finding.confidence, finding.state, finding.decision)
+        .groupBy(
+          finding.appId,
+          finding.category,
+          finding.severity,
+          finding.confidence,
+          finding.state,
+          finding.decision,
+          waiver.kind,
+        )
     : [];
   const approvalFor = await approvalsOf(tx, organizationId, ids, now);
   const all = new Map(
@@ -174,11 +208,11 @@ export async function releasesByApp(
         findings: found
           .filter((f) => f.appId === id)
           .map(
-            ({ category, severity, confidence, state, decision, count }): PolicyFinding => ({
+            ({ category, severity, confidence, state, decision, waived, count }): PolicyFinding => ({
               category,
               severity,
               confidence,
-              state: state === "open" ? "open" : decision === "agreed" ? "agreed" : "ruled_out",
+              state: policyState({ state, decision, waived }),
               count,
             }),
           ),

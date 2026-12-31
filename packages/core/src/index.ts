@@ -176,4 +176,5 @@ export {
   updateUseCase,
 } from "./use-cases.ts";
 export { createVendor, deleteVendor, getVendor, listVendors, updateVendor } from "./vendors.ts";
+export { askWaiver, decideWaiver, endWaiver, listWaivers, tierOfWaiver } from "./waivers.ts";
 export { isWorkEmail, WORK_EMAIL } from "./work-email.ts";

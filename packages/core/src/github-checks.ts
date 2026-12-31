@@ -4,6 +4,7 @@ import { type CheckResult, POLICY_CHECK_LABEL, type ReleaseOutcome } from "@palo
 import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import type { Job } from "./jobs.ts";
 import { addReport, sameCode } from "./release.ts";
+import { isOpen } from "./standing.ts";
 
 const { app, appSource, finding, policyEvaluation, scan, scanFinding, sourceConnection } = schema;
 type ScanRow = typeof scan.$inferSelect;
@@ -106,7 +107,7 @@ async function worst(tx: Tx, row: ScanRow): Promise<Listed[]> {
         eq(finding.organizationId, row.organizationId),
         eq(finding.appId, row.appId),
         eq(finding.lastScanId, row.id),
-        eq(finding.state, "open"),
+        isOpen,
       ),
     )
     .orderBy(bySeverity(finding.severity), asc(finding.path), asc(finding.line))

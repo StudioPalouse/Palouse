@@ -1639,6 +1639,51 @@ export const approvalDecision = pgTable(
   ],
 );
 
+/**
+ * Someone asks to accept a finding for a while, or says that it's not a problem, and a reviewer decides. The finding
+ * itself stays as the scans left it. Whether an answer still stands is worked out in packages/core/src/standing.ts.
+ */
+export const waiver = pgTable(
+  "waiver",
+  {
+    id: id(),
+    organizationId: org(),
+    findingId: uuid("finding_id").notNull(),
+    kind: text("kind", { enum: ["accepted", "not_a_problem"] }).notNull(),
+    /** How serious it was then. If it gets worse, the answer doesn't count anymore. */
+    severity: text("severity", { enum: ["critical", "high", "medium", "low"] }).notNull(),
+    reason: text("reason").notNull(),
+    /** How long it was asked for. Counts from the decision. */
+    days: integer("days"),
+    requestedBy: text("requested_by").notNull(),
+    state: text("state", { enum: ["waiting", "approved", "declined", "withdrawn", "ended"] })
+      .notNull()
+      .default("waiting"),
+    decidedBy: text("decided_by"),
+    decidedAt: at("decided_at"),
+    note: text("note").notNull().default(""),
+    /** They asked for it themselves, which an admin allowed. */
+    self: boolean("self").notNull().default(false),
+    expiresAt: at("expires_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    index().on(t.organizationId, t.findingId),
+    uniqueIndex("waiver_one_waiting").on(t.organizationId, t.findingId).where(sql`state = 'waiting'`),
+    uniqueIndex("waiver_one_approved").on(t.organizationId, t.findingId).where(sql`state = 'approved'`),
+    // Accepting a problem without an end isn't possible, whatever the code does.
+    check(
+      "waiver_ends",
+      sql`(kind = 'accepted') = (days is not null) and (kind <> 'accepted' or state <> 'approved' or expires_at is not null)`,
+    ),
+    foreignKey({
+      columns: [t.organizationId, t.findingId],
+      foreignColumns: [finding.organizationId, finding.id],
+    }).onDelete("cascade"),
+  ],
+);
+
 /** Something one person should know about. The words are put together when it's shown. */
 export const notification = pgTable(
   "notification",
@@ -1673,6 +1718,9 @@ export const notification = pgTable(
         "release_requested",
         "release_approved",
         "release_declined",
+        "waiver_requested",
+        "waiver_approved",
+        "waiver_declined",
       ],
     }).notNull(),
     appId: uuid("app_id"),
@@ -1682,6 +1730,7 @@ export const notification = pgTable(
     artifactId: uuid("artifact_id"),
     aiRequestId: uuid("ai_request_id"),
     approvalId: uuid("approval_id"),
+    findingId: uuid("finding_id"),
     /** Who joined or asked to, the new role, or the GitHub account. */
     detail: text("detail"),
     readAt: at("read_at"),
@@ -1692,6 +1741,10 @@ export const notification = pgTable(
     foreignKey({
       columns: [t.organizationId, t.approvalId],
       foreignColumns: [approvalRequest.organizationId, approvalRequest.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.findingId],
+      foreignColumns: [finding.organizationId, finding.id],
     }).onDelete("cascade"),
     foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
       "cascade",
