@@ -25,7 +25,7 @@ const scanner =
   config.scan && ("folder" in config.scan ? folderScanner(config.scan.folder) : flyScanner(config.scan.fly));
 const reviewer = config.review && { model: config.review.model, ask: claude(config.review) };
 const uploads = createUploads(config.uploadsDir);
-const worker = scanner ? createWorker({ db, github, scanner, uploads, reviewer }) : null;
+const worker = scanner ? createWorker({ db, github, scanner, uploads, reviewer, onReport: () => jobs.wake() }) : null;
 const checks = createCheckWorker({ db, check: checkInProcess() });
 const jobs = createJobs({
   db,

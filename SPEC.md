@@ -343,7 +343,7 @@ They all exist now. The number is the phase that added each one, from [docs/mile
 
 Pointing at the repository is the main way to add an app. Palouse reads a few files and fills in the details, and a person confirms them.
 
-1. **GitHub** (GitLab later in v1). Paste a link to a public repository, or connect the GitHub App for private ones. The app asks only to read contents, metadata, pull requests and organization membership. Permission to write checks is asked for when status checks arrive. An admin or reviewer picks which private repositories become apps, and nothing is read or scanned until then.
+1. **GitHub** (GitLab later in v1). Paste a link to a public repository, or connect the GitHub App for private ones. The app asks only to read contents, metadata, pull requests and organization membership. It also asks to write checks, which only the job that shows results on a commit uses. An account that hasn't approved that yet is still scanned. An admin or reviewer picks which private repositories become apps, and nothing is read or scanned until then.
 2. **CLI or zip.** For code that isn't on GitHub. `palouse push` packs the working tree, respects `.gitignore` and prints what it will send. An app's page takes a zip too. `.env` files are excluded, but their presence is reported. The zip waits on disk until its scan has read it, then goes. Its SHA-256 stays on the scan. An app with a repo is scanned from there and takes no uploads.
 3. **Manual registration.** For apps with no exportable source, such as Power Apps, Retool or ServiceNow. Takes a URL, a builder, an owner and the systems it uses. These apps get the external check and a policy questionnaire, and the UI always labels them "URL only", so nobody mistakes that for a source scan.
 
@@ -480,7 +480,7 @@ settings:
 
 **Pull requests** are judged by the problems they add, compared with the last scan of the branch they go into. What the app already had doesn't count, or a pull request that fixes one of ten problems could never pass.
 
-**Enforcement.** Palouse posts a "Palouse release rules" check on each commit. It only stops a merge if the repository requires that check, so Palouse shows whether it is required and links to the setting. For apps with no repository, enforcement is the approval queue and events.
+**Enforcement.** Palouse posts a "Palouse release rules" check on each commit it scans. An app in a folder of a repo has its own, with the folder in the name, because GitHub only looks at the newest check with a name. A public repo gets counts and a link, because anyone can read them. It only stops a merge if the repository requires that check, so Palouse shows whether it is required and links to the setting. For apps with no repository, enforcement is the approval queue and events.
 
 ### Asking for a new app
 

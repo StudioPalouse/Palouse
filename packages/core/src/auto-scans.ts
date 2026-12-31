@@ -12,6 +12,8 @@ type Job = { organizationId: string | null; payload: Record<string, string> };
 export const SCAN_PUSH = "scan_push";
 /** New code in a pull request into a branch that an app is linked to. */
 export const SCAN_PULL = "scan_pull";
+/** Someone pressed Re-run on GitHub. */
+export const SCAN_AGAIN = "scan_again";
 /** Looks again each night, because a flaw can become known without anyone changing the app. */
 export const SCAN_NIGHTLY = "scan_nightly";
 
@@ -128,6 +130,20 @@ export function scanPull(db: Db, { organizationId, payload }: Job): Promise<bool
     if (!source) return false;
     await tx.update(pullRequest).set({ pushedAt: new Date() }).where(mine);
     return !(await retired(tx, organizationId, about.appId)) && queuePull(tx, source, about.number);
+  });
+}
+
+/** Scans the newest code of the same branch or pull request. It works like new code there, with the same limits. */
+export function scanAgain(db: Db, { organizationId, payload }: Job): Promise<boolean> {
+  if (!organizationId) return Promise.resolve(false);
+  return withScope(db, { organizationId }, async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(scan)
+      .where(and(eq(scan.organizationId, organizationId), eq(scan.id, payload.scanId ?? "")));
+    const source = row && (await lockSource(tx, organizationId, row.appId));
+    if (!source || !sameCode(row, source) || (await retired(tx, organizationId, row.appId))) return false;
+    return row.pull === null ? queueScan(tx, source, "push") : queuePull(tx, source, row.pull);
   });
 }
 

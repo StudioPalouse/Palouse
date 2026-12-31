@@ -13,12 +13,16 @@ import {
   finishJob,
   type Job,
   nextJobAt,
+  REPORT_CHECK,
   releaseJob,
   repeatCheck,
+  reportCheck,
+  SCAN_AGAIN,
   SCAN_NIGHTLY,
   SCAN_PULL,
   SCAN_PUSH,
   SUBMISSION_EMAIL,
+  scanAgain,
   scanNightly,
   scanPull,
   scanPushed,
@@ -62,6 +66,7 @@ export const handlers = (
 ): Record<string, Handler> => ({
   [CHECK_CONNECTION]: (job) => checkConnection(db, github, job).catch(askAgain),
   [CHECK_REPO]: (job) => checkRepo(db, github, job).catch(askAgain),
+  [REPORT_CHECK]: (job) => reportCheck(db, github, config.baseUrl, job).catch(askAgain),
   // Saves by itself, so that the check is there when the worker looks. Running twice adds nothing.
   [CHECK_ADDRESS]: async (job) => {
     if (await repeatCheck(db, job)) onCheck();
@@ -75,6 +80,10 @@ export const handlers = (
     },
     [SCAN_PULL]: async (job: Job) => {
       if (await scanPull(db, job)) onScan();
+      return undefined;
+    },
+    [SCAN_AGAIN]: async (job: Job) => {
+      if (await scanAgain(db, job)) onScan();
       return undefined;
     },
     [SCAN_NIGHTLY]: async (job: Job) => {

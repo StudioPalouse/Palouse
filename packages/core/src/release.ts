@@ -11,6 +11,7 @@ import {
 import type { PolicyView, Release, RiskTier } from "@palouse/schemas";
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { type Context, inTenant } from "./context.ts";
+import { addJob } from "./jobs.ts";
 
 const { app, appSource, finding, policy, policyEvaluation, policyVersion, scan } = schema;
 
@@ -23,6 +24,12 @@ export const sameCode = (
   row.repoId === (source?.repoId ?? null) &&
   row.folder === (source?.folder ?? "") &&
   row.branch === (source?.branch ?? null);
+
+/** Shows on GitHub what the release rules say about the commit that a scan read. */
+export const REPORT_CHECK = "report_github_check";
+/** The job looks up what to say when it runs, so adding one too many does no harm. */
+export const addReport = (tx: Tx, organizationId: string, scanId: string) =>
+  addJob(tx, { organizationId, type: REPORT_CHECK, payload: { scanId } });
 
 /** Leaves out a nightly scan that's still waiting, because until it starts nothing about the app has changed. */
 export const begun = sql`not (${scan.kind} = 'code' and ${scan.trigger} = 'schedule' and ${scan.status} = 'queued')`;
@@ -180,6 +187,7 @@ export async function recordPullRelease(
     checks,
     at: now,
   });
+  await addReport(tx, organizationId, row.id);
 }
 
 /** Keeps what the rules say about an app right now. Call after the change, in the same transaction. */
@@ -210,4 +218,5 @@ export async function recordRelease(
     checks: release.checks,
     at: new Date(facts.at),
   });
+  if (scanId && row.source) await addReport(tx, organizationId, scanId);
 }

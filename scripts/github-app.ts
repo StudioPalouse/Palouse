@@ -88,7 +88,7 @@ const updatePage = () => {
     <li>Webhook URL: <code>${escapeHtml(`${base}/api/v1/hooks/github`)}</code></li>
     <li>Secret: <code>${hookSecret}</code></li>
     <li>Choose Save changes.</li>
-    <li>Open ${link("/permissions", "its permissions and events")}. Under Subscribe to events, tick Repository, Push and Pull request, and save. Pull request only shows once Pull requests is set to Read-only under Repository permissions.</li>
+    <li>Open ${link("/permissions", "its permissions and events")}. Under Subscribe to events, tick Repository, Push, Pull request, Check run and Check suite, and save. The last three only show once Pull requests is set to Read-only and Checks to Read and write under Repository permissions.</li>
     </ol><form method="post" action="/updated?state=${state}">
     <button style="font:inherit;padding:.6rem 1rem">I've done this. Save the secret</button></form>`);
 };
@@ -120,7 +120,8 @@ const server = createServer(async (req, res) => {
     const manifest = {
       name: `Palouse ${new URL(base).hostname}`.slice(0, 34),
       url: base,
-      description: "Reads the repositories you choose, so Palouse can describe and check the apps in them.",
+      description:
+        "Reads the repositories you choose, so Palouse can check the apps in them and show the results on commits.",
       redirect_url: `http://localhost:${port}/created`,
       callback_urls: [`${base}/api/v1/connections/github/callback`],
       request_oauth_on_install: true,
@@ -129,11 +130,17 @@ const server = createServer(async (req, res) => {
       ...(reachable
         ? {
             hook_attributes: { url: `${base}/api/v1/hooks/github`, active: true },
-            default_events: ["repository", "push", "pull_request"],
+            default_events: ["repository", "push", "pull_request", "check_run", "check_suite"],
           }
         : {}),
       // Members is only used to check that whoever connects an organization is one of its owners.
-      default_permissions: { contents: "read", metadata: "read", members: "read", pull_requests: "read" },
+      default_permissions: {
+        contents: "read",
+        metadata: "read",
+        members: "read",
+        pull_requests: "read",
+        checks: "write",
+      },
     };
     const owner = values.org ? `organizations/${encodeURIComponent(values.org)}/` : "";
     return reply(

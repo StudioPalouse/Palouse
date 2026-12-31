@@ -1,5 +1,14 @@
 import { Readable } from "node:stream";
-import { claimScan, failScan, finishScan, releaseScan, reviewedBefore, type ScanJob, setScanStep } from "@palouse/core";
+import {
+  claimScan,
+  failScan,
+  finishScan,
+  releaseScan,
+  reviewedBefore,
+  type ScanJob,
+  saveCommit,
+  setScanStep,
+} from "@palouse/core";
 import type { Db } from "@palouse/db";
 import { type GitHub, GitHubError } from "@palouse/ingest";
 import { type Ask, ReviewError, review, withoutReview } from "@palouse/review";
@@ -22,8 +31,10 @@ export function createWorker(deps: {
   uploads: Uploads;
   /** Only when whoever runs Palouse has set it up. */
   reviewer?: { model: string; ask: Ask } | null;
+  /** Called when there's something to show on GitHub. */
+  onReport?: () => void;
 }) {
-  const { db, github, scanner, uploads, reviewer } = deps;
+  const { db, github, scanner, uploads, reviewer, onReport = () => {} } = deps;
 
   /** Asks a model to go over the results. If that fails, what the scanners found is kept and the scan says so. */
   async function reviewed(
@@ -81,7 +92,12 @@ export function createWorker(deps: {
     };
     try {
       const { download, code } = await codeOf(job, signal);
-      // The server may have been told to stop while GitHub was answering.
+      if (code.commit && !signal.aborted) {
+        await saveCommit(db, job, code.commit);
+        onReport();
+      }
+      // The server may have been told to stop while GitHub or the database was answering. A scanner that starts after
+      // that would never hear about it.
       signal.throwIfAborted();
       const archive = async () => {
         body = await download();
@@ -109,6 +125,7 @@ export function createWorker(deps: {
           : "The scan stopped before it finished. Try again.";
       await failScan(db, job, message);
     } finally {
+      onReport();
       await uploads.drop(job.id).catch((error) => logError("upload", error));
     }
   }

@@ -5,7 +5,17 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join as path } from "node:path";
-import { claimScan, finishScan, nextNight, SCAN_NIGHTLY, SCAN_PULL, SCAN_PUSH } from "@palouse/core";
+import {
+  CHECK_CONNECTION,
+  claimScan,
+  finishScan,
+  nextNight,
+  REPORT_CHECK,
+  SCAN_AGAIN,
+  SCAN_NIGHTLY,
+  SCAN_PULL,
+  SCAN_PUSH,
+} from "@palouse/core";
 import { schema } from "@palouse/db";
 import { evaluate } from "@palouse/policy";
 import { type Ask, ReviewError } from "@palouse/review";
@@ -20,7 +30,7 @@ import { folderScanner } from "../src/scan-folder.ts";
 import { capped, MAX_ARCHIVE, ScanError, type Scanner } from "../src/scanner.ts";
 import { createUploads } from "../src/uploads.ts";
 import { createWorker } from "../src/worker.ts";
-import { repos } from "./fake-github.ts";
+import { repos, unapproved } from "./fake-github.ts";
 import {
   type Client,
   client,
@@ -635,8 +645,8 @@ describe("the AI review", () => {
 
 describe("scans that nobody asked for", () => {
   const every = handlers(db, config, githubClient, undefined, () => worker.wake());
-  const { [SCAN_PUSH]: pushed, [SCAN_PULL]: pulled, [SCAN_NIGHTLY]: nightly } = every;
-  const mine = { [SCAN_PUSH]: pushed, [SCAN_PULL]: pulled, [SCAN_NIGHTLY]: nightly };
+  const types = [SCAN_PUSH, SCAN_PULL, SCAN_AGAIN, SCAN_NIGHTLY, REPORT_CHECK, CHECK_CONNECTION];
+  const mine = Object.fromEntries(types.map((type) => [type, every[type]]));
   const jobs = createJobs({ db, handlers: mine as never });
   const work = async () => {
     jobs.wake();
@@ -851,6 +861,185 @@ describe("scans that nobody asked for", () => {
       expect((await admin("GET", `/scans/${one.id}`)).body.adds.release.outcome).toBe("unknown");
     }
     expect((await admin("GET", `/apps/${id}`)).body.status).toBe(status);
+  });
+
+  describe("the check on GitHub", () => {
+    let boss: Client;
+    let reviewerCall: Client;
+    let org: string;
+    beforeAll(async () => {
+      org = (await newOrganization("Checks")).id;
+      boss = (await join(org, "admin")).call;
+      reviewerCall = (await join(org, "reviewer")).call;
+      await ownerDb.insert(schema.sourceConnection).values({
+        organizationId: org,
+        provider: "github",
+        installationId: "7002",
+        accountLogin: "acme",
+        accountType: "Organization",
+      });
+    });
+    afterEach(() => unapproved.clear());
+    const settle = async () => {
+      await work();
+      jobs.wake();
+      await jobs.idle();
+    };
+    const files = { "src/a.ts": "x" };
+    const leak = { gitleaks: [{ rule: "aws-access-token", path: "src/key.ts" }] };
+
+    it("fails for a pull request that adds a leaked key, and passes once the key is gone", async () => {
+      const { repo } = await linked(boss);
+      repo.pulls = { 7: { head: "aaaa01", files } };
+      gives(leak);
+      await pull(repo.id, 7, {}, 7002);
+      await settle();
+      expect(repo.checks).toMatchObject([
+        { name: "Palouse release rules", head_sha: "aaaa01", status: "completed", conclusion: "failure" },
+      ]);
+      expect(repo.checks?.[0]?.output.title).toBe("Blocked: Leaked secrets (1)");
+      repo.pulls = { 7: { head: "aaaa02", files } };
+      gives({});
+      await pull(repo.id, 7, {}, 7002);
+      await settle();
+      expect(repo.checks).toMatchObject([
+        { head_sha: "aaaa01", conclusion: "failure" },
+        { head_sha: "aaaa02", conclusion: "success" },
+      ]);
+    });
+
+    it("is in progress during the scan, and fails when the scan is partial", async () => {
+      const { id, repo } = await linked(boss);
+      let during: unknown;
+      run = async ({ archive }) => {
+        for await (const _ of await archive());
+        jobs.wake();
+        await jobs.idle();
+        during = structuredClone(repo.checks);
+        return answer({}, ["gitleaks"]);
+      };
+      await scan(id, boss);
+      await settle();
+      expect(during).toMatchObject([{ head_sha: "c0ffee", status: "in_progress" }]);
+      expect((during as object[])[0]).not.toHaveProperty("conclusion");
+      expect(repo.checks).toMatchObject([{ status: "completed", conclusion: "failure" }]);
+      expect(repo.checks?.[0]?.output.title).toMatch(/^The scan didn't finish/);
+    });
+
+    it("only names findings in a private repo, and never shows code", async () => {
+      const { id, repo } = await linked(boss);
+      gives({ gitleaks: [{ rule: "aws-access-token", path: "src/[x](http:evil)`.ts", code: "SHOWN-CODE" }] });
+      await scan(id, boss);
+      await settle();
+      const open = repo.checks?.at(-1)?.output.summary ?? "";
+      expect(open).toContain("Leaked secrets (1)");
+      expect(open).toMatch(/\/scans\/[0-9a-f-]{36}\)/);
+      expect(open).not.toMatch(/evil|src\/|SHOWN-CODE|Scanned/);
+
+      repo.private = true;
+      await ownerDb.update(schema.appSource).set({ private: true }).where(eq(schema.appSource.appId, id));
+      await scan(id, boss);
+      await settle();
+      const closed = repo.checks?.at(-1)?.output.summary ?? "";
+      expect(closed).toContain("`src/[x](http:evil) .ts:3`");
+      expect(closed).not.toContain("SHOWN-CODE");
+    });
+
+    it("asks for approval when the rules do, and follows a change of tier", async () => {
+      const { id, repo } = await linked(boss);
+      gives({});
+      await scan(id, boss);
+      await settle();
+      expect(repo.checks).toMatchObject([{ conclusion: "success" }]);
+      expect((await reviewerCall("PATCH", `/apps/${id}`, { riskTier: "business-critical" })).status).toBe(200);
+      await settle();
+      expect(repo.checks).toMatchObject([{ conclusion: "action_required" }]);
+    });
+
+    it("keeps apps in one repo apart, so one that passes can't hide one that's blocked", async () => {
+      const { id, repo } = await linked(boss);
+      await ownerDb.update(schema.appSource).set({ folder: "apps/one" }).where(eq(schema.appSource.appId, id));
+      gives({});
+      await scan(id, boss);
+      await settle();
+      expect(repo.checks).toMatchObject([{ name: "Palouse release rules: apps/one" }]);
+    });
+
+    it("still scans when nobody approved the new permissions, says so, and catches up after", async () => {
+      unapproved.add("7002");
+      const { id, repo } = await linked(boss);
+      gives({});
+      expect((await scan(id, boss)).status).toBe("done");
+      await settle();
+      expect(repo.checks).toBeUndefined();
+      expect((await app(id, boss)).source.check).toMatchObject({ state: "not_allowed" });
+      const connected = async () => (await boss("GET", "/connections")).body.connections[0].missingPermissions;
+      expect(await connected()).toEqual(["checks", "pull_requests"]);
+      unapproved.clear();
+      await message("installation", { action: "new_permissions_accepted", installation: { id: 7002 } });
+      await settle();
+      expect(await connected()).toEqual([]);
+      expect(repo.checks).toMatchObject([{ conclusion: "success" }]);
+      expect((await app(id, boss)).source.check).toMatchObject({ state: "shown", required: false });
+    });
+
+    it("tells whether GitHub waits for it", async () => {
+      const { id, repo } = await linked(boss);
+      const rule = (context: string, integration_id?: number) => [
+        { type: "required_status_checks", parameters: { required_status_checks: [{ context, integration_id }] } },
+      ];
+      gives({});
+      for (const [rules, required] of [
+        [rule("Another check"), false],
+        [rule("Palouse release rules", 12), false],
+        [rule("Palouse release rules", 77), true],
+        [rule("Palouse release rules"), true],
+      ] as const) {
+        repo.rules = rules;
+        await scan(id, boss);
+        await settle();
+        expect((await app(id, boss)).source.check).toMatchObject({ required });
+      }
+    });
+
+    it("scans again when someone asks on GitHub, for that check only", async () => {
+      const { id, repo } = await linked(boss);
+      gives(leak);
+      await scan(id, boss);
+      await settle();
+      const [first] = repo.checks ?? [];
+      const again = (change: object = {}, installation = 7002) =>
+        message("check_run", {
+          action: "rerequested",
+          check_run: { head_sha: "c0ffee", external_id: first?.external_id },
+          installation: { id: installation },
+          repository: { id: repo.id },
+          ...change,
+        });
+      await again({ action: "created" });
+      await again({ check_run: { head_sha: "c0ffee", external_id: randomUUID() } });
+      await again({}, 7001);
+      await settle();
+      expect(await scansOf(id, boss)).toHaveLength(1);
+      gives({});
+      await again();
+      await settle();
+      expect(await scansOf(id, boss)).toHaveLength(2);
+      // The newest one with the name is what counts on GitHub.
+      expect(repo.checks?.at(-1)).toMatchObject({ head_sha: "c0ffee", conclusion: "success" });
+    });
+
+    it("gives the job that writes checks no way to read code", async () => {
+      const { id, repo } = await linked(boss);
+      gives({});
+      github.requests.length = 0;
+      await scan(id, boss);
+      await settle();
+      const writes = github.requests.filter((r) => r.authorization?.startsWith("Bearer checks-"));
+      expect(writes.length).toBeGreaterThan(0);
+      for (const { url } of writes) expect(url).toMatch(/^\/(repositories\/\d+|repos\/acme\/[^/]+\/check-runs.*)$/);
+      expect(repo.checks).toHaveLength(1);
+    });
   });
 
   it("says so when there's no scan of the branch to compare a pull request with", async () => {
@@ -1344,6 +1533,34 @@ describe("a worker that disappears", () => {
     worker.wake();
     await worker.idle();
     expect(await status()).toBe("done");
+  });
+
+  it("doesn't start the scanner when it's told to stop just before", async () => {
+    const id = await addApp(admin);
+    let started = false;
+    let stopped: Promise<unknown> | undefined;
+    const leaving = createWorker({
+      db,
+      github: githubClient,
+      uploads,
+      scanner: async () => {
+        started = true;
+        return answer();
+      },
+      // Runs right after the commit is saved.
+      onReport: () => {
+        stopped ??= leaving.stop();
+      },
+    });
+    scans.onScan = leaving.wake;
+    const scanId = (await admin("POST", `/apps/${id}/scans`)).body.id;
+    scans.onScan = worker.wake;
+    await expect.poll(() => stopped !== undefined).toBe(true);
+    await stopped;
+    expect(started).toBe(false);
+    expect((await admin("GET", `/scans/${scanId}`)).body.status).toBe("queued");
+    worker.wake();
+    await worker.idle();
   });
 
   it("isn't replaced forever", async () => {

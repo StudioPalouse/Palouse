@@ -44,7 +44,17 @@ export {
   updateArtifact,
 } from "./artifacts.ts";
 export { listAudit, verifyAudit } from "./audit.ts";
-export { nextNight, SCAN_NIGHTLY, SCAN_PULL, SCAN_PUSH, scanNightly, scanPull, scanPushed } from "./auto-scans.ts";
+export {
+  nextNight,
+  SCAN_AGAIN,
+  SCAN_NIGHTLY,
+  SCAN_PULL,
+  SCAN_PUSH,
+  scanAgain,
+  scanNightly,
+  scanPull,
+  scanPushed,
+} from "./auto-scans.ts";
 export type { Context } from "./context.ts";
 export {
   createPerson,
@@ -62,6 +72,7 @@ export { AppError } from "./errors.ts";
 export { exportCsv, templateCsv } from "./export.ts";
 export { getFixPrompt } from "./fix-prompt.ts";
 export { dismissGettingStarted, getGettingStarted } from "./getting-started.ts";
+export { checkName, checkText, conclusionOf, reportCheck } from "./github-checks.ts";
 export {
   CHECK_CONNECTION,
   CHECK_REPO,
@@ -88,7 +99,7 @@ export { listNotifications, readNotifications } from "./notifications.ts";
 export { deleteOrganization, finishOnboarding, updateOrganization } from "./organizations.ts";
 export { getOverview } from "./overview.ts";
 export { exportPackages, getAppPackages, searchPackages } from "./packages.ts";
-export { getPolicy } from "./release.ts";
+export { getPolicy, REPORT_CHECK } from "./release.ts";
 export {
   answerRequest,
   createRequest,
@@ -118,6 +129,7 @@ export {
   requestUploadScan,
   reviewedBefore,
   type ScanJob,
+  saveCommit,
   setScanStep,
 } from "./scans.ts";
 export { search } from "./search.ts";
