@@ -86,7 +86,11 @@ export function Organization() {
             onOpen={setModulesOpen}
           />
           {(aiReviewAvailable || org.aiReview) && (
-            <AiReviewSetting key={`ai${org.id}${org.aiReview}`} on={org.aiReview} />
+            <AiReviewSetting
+              key={`ai${org.id}${org.aiReview}${org.aiReviewPushes}`}
+              on={org.aiReview}
+              pushes={org.aiReviewPushes}
+            />
           )}
           <BaseImages key={`images${org.id}${org.baseImages}`} list={org.baseImages} />
           <AllAgents />
@@ -356,9 +360,9 @@ function BaseImages({ list }: { list: string[] }) {
 }
 
 /** Off until an admin turns it on, because it sends code to another company. */
-function AiReviewSetting({ on }: { on: boolean }) {
+function AiReviewSetting({ on, pushes }: { on: boolean; pushes: boolean }) {
   const save = useMutation({
-    mutationFn: () => api.updateOrganization({ aiReview: !on }),
+    mutationFn: api.updateOrganization,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queries.me.queryKey }),
   });
   return (
@@ -377,9 +381,17 @@ function AiReviewSetting({ on }: { on: boolean }) {
         <li>
           Anthropic keeps them for up to 30 days, or longer if its safety checks flag them. It doesn't train on them.
         </li>
-        <li>Scans take a few minutes longer.</li>
+        <li>Those scans take a few minutes longer.</li>
+        <li>It reads the scans that people start. Nightly scans never use it.</li>
         <li>It can miss things and get things wrong. A person still decides what's safe.</li>
       </ul>
+      {on && (
+        <p>
+          {pushes
+            ? "It also reads new code each time someone pushes to a branch that an app is linked to."
+            : "It doesn't read new code by itself. You can have it read each push to a branch that an app is linked to."}
+        </p>
+      )}
       {on && (
         <p>If you turn it off, what it already found stays open, because only another AI review can say it's fixed.</p>
       )}
@@ -389,9 +401,21 @@ function AiReviewSetting({ on }: { on: boolean }) {
         </Link>
       </p>
       {save.error && <Alert>{save.error.message}</Alert>}
-      <button type="button" className="btn self-start" disabled={save.isPending} onClick={() => save.mutate()}>
-        {on ? "Turn off AI review" : "Turn on AI review"}
-      </button>
+      <div className="flex flex-wrap gap-2">
+        {on && (
+          <button
+            type="button"
+            className="btn"
+            disabled={save.isPending}
+            onClick={() => save.mutate({ aiReviewPushes: !pushes })}
+          >
+            {pushes ? "Stop reading new code" : "Read new code too"}
+          </button>
+        )}
+        <button type="button" className="btn" disabled={save.isPending} onClick={() => save.mutate({ aiReview: !on })}>
+          {on ? "Turn off AI review" : "Turn on AI review"}
+        </button>
+      </div>
     </section>
   );
 }

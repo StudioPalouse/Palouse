@@ -184,7 +184,9 @@ export function createServer(deps: {
       Buffer.from(sent).toString("utf8"),
     );
     // Only notes what to look at. GitHub waits 10 seconds for an answer, and asking it things can take longer.
-    if (news && (await core.takeGitHubNews(db, news))) deps.onJob?.();
+    // Without a scanner, nothing would ever take the scan of a push.
+    const useful = news && (news.branch === undefined || deps.onScan);
+    if (useful && (await core.takeGitHubNews(db, news))) deps.onJob?.();
     return c.json({ ok: true }, 202);
   });
 

@@ -154,6 +154,31 @@ export function createGitHub(config: GitHubConfig = {}) {
     }
   }
 
+  type Target = { repoId: string; branch: string; private: boolean };
+  const gone = (message: string) => (error: unknown) => {
+    if (error instanceof GitHubError && error.reason === "not_found") throw new GitHubError("not_found", message);
+    throw error;
+  };
+  /** The newest commit on a branch. The repo is found by id, so a renamed one still works. */
+  async function newest(target: Target, installationId: string | null) {
+    const token = installationId ? await installationToken(installationId) : undefined;
+    const repo = await json<ApiRepo>(`/repositories/${encodeURIComponent(target.repoId)}`, { token }).catch(
+      gone("Palouse can't see this app's repo anymore. Check that it still exists and that Palouse has access to it."),
+    );
+    if (repo.private && !target.private) {
+      throw new GitHubError("not_found", "This repo is private now. An admin or reviewer has to link it again.");
+    }
+    const [owner = "", name = ""] = repo.full_name.split("/");
+    if (!OWNER.test(owner) || !REPO.test(name)) throw new GitHubError("not_found", "GitHub can't find that");
+    const base = `/repos/${owner}/${name}`;
+    const head = await json<{ sha: string; commit: { tree: { sha: string } } }>(
+      `${base}/commits/${encodeURIComponent(target.branch)}`,
+      { token },
+    ).catch(gone(`There's no branch called "${target.branch.slice(0, 100)}" anymore. Link the repo again.`));
+    if (!/^[0-9a-f]{6,64}$/.test(head.sha)) throw new GitHubError("unavailable", "GitHub sent something unexpected.");
+    return { token, base, head };
+  }
+
   type ApiRepo = {
     id: number;
     name: string;
@@ -258,36 +283,20 @@ export function createGitHub(config: GitHubConfig = {}) {
       return { repositories, more: true };
     },
 
+    /** To tell whether there's anything new, without reading the code. */
+    newestCommit: async (target: Target, installationId: string | null): Promise<string> =>
+      (await newest(target, installationId)).head.sha,
+
     /**
-     * The newest code on a branch, packed by GitHub. Found by id, so a renamed repo still works.
+     * The newest code on a branch, packed by GitHub.
      * The download starts when it's asked for, and then has to be read right away or canceled.
      */
     async archive(
-      target: { repoId: string; branch: string; folder: string; private: boolean },
+      target: Target & { folder: string },
       installationId: string | null,
       signal: AbortSignal,
     ): Promise<{ commit: string; files: number; download: () => Promise<ReadableStream<Uint8Array>> }> {
-      const token = installationId ? await installationToken(installationId) : undefined;
-      const gone = (message: string) => (error: unknown) => {
-        if (error instanceof GitHubError && error.reason === "not_found") throw new GitHubError("not_found", message);
-        throw error;
-      };
-      const repo = await json<ApiRepo>(`/repositories/${encodeURIComponent(target.repoId)}`, { token }).catch(
-        gone(
-          "Palouse can't see this app's repo anymore. Check that it still exists and that Palouse has access to it.",
-        ),
-      );
-      if (repo.private && !target.private) {
-        throw new GitHubError("not_found", "This repo is private now. An admin or reviewer has to link it again.");
-      }
-      const [owner = "", name = ""] = repo.full_name.split("/");
-      if (!OWNER.test(owner) || !REPO.test(name)) throw new GitHubError("not_found", "GitHub can't find that");
-      const base = `/repos/${owner}/${name}`;
-      const head = await json<{ sha: string; commit: { tree: { sha: string } } }>(
-        `${base}/commits/${encodeURIComponent(target.branch)}`,
-        { token },
-      ).catch(gone(`There's no branch called "${target.branch.slice(0, 100)}" anymore. Link the repo again.`));
-      if (!/^[0-9a-f]{6,64}$/.test(head.sha)) throw new GitHubError("unavailable", "GitHub sent something unexpected.");
+      const { token, base, head } = await newest(target, installationId);
       // A repo can tell git to leave files out of downloads, so count what should be there.
       const { tree, truncated } = await json<{
         tree: { path: string; type: string; mode: string }[];

@@ -17,13 +17,14 @@ import {
 } from "@palouse/schemas";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
+import { afterScan, lockSource } from "./auto-scans.ts";
 import { chunks } from "./chunks.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { addJob } from "./jobs.ts";
 import { notify } from "./notifications.ts";
 import { recordPackages } from "./packages.ts";
-import { recordRelease, sameCode } from "./release.ts";
+import { begun, recordRelease, sameCode } from "./release.ts";
 import { recordSeen } from "./seen-systems.ts";
 import { ownerJoin, visibleTo } from "./visible.ts";
 
@@ -54,6 +55,7 @@ const summaryOf = (row: ScanRow, requestedBy: string | null): ScanSummary => ({
   kind: row.kind,
   url: row.url,
   scheduled: row.trigger === "schedule",
+  trigger: row.trigger,
   status: row.status,
   step: row.status === "running" ? row.step : null,
   requestedBy,
@@ -169,6 +171,24 @@ export function requestScan(ctx: Context, appId: string): Promise<ScanSummary> {
     if (row) {
       await audit(tx, ctx, { action: "scan.requested", entity: { type: "app", id: appId, name: found.app.name } });
       return summaryOf(row, ctx.user.name);
+    }
+    // One that Palouse started by itself is waiting. Now it's this person's, with their place in the queue.
+    const [taken] = await tx
+      .update(scan)
+      .set({ trigger: "manual", requestedBy: ctx.user.id })
+      .where(
+        and(
+          eq(scan.organizationId, ctx.organizationId),
+          eq(scan.appId, appId),
+          eq(scan.kind, "code"),
+          eq(scan.status, "queued"),
+          ne(scan.trigger, "manual"),
+        ),
+      )
+      .returning();
+    if (taken) {
+      await audit(tx, ctx, { action: "scan.requested", entity: { type: "app", id: appId, name: found.app.name } });
+      return summaryOf(taken, ctx.user.name);
     }
     const [active] = await tx
       .select({ scan, name: user.name })
@@ -309,13 +329,15 @@ export type ScanJob = {
     /** The customer's connection to the account that owns the repo, if they have one. */
     installationId: string | null;
   } | null;
-  /** Whether an admin turned the AI review on. Read again for every scan, so turning it off works right away. */
+  /** Whether an admin turned the AI review on for a scan like this. Read again for every scan, so turning it off works right away. */
   aiReview: boolean;
   /** Base images an admin approved. Read again for every scan too. */
   baseImages: string[];
 };
 
-/** Takes the scan of this kind that has waited longest, or one whose worker disappeared. */
+/** What someone asked for goes first, then new code, then the nightly scans. */
+const turn = sql`array_position(array['manual', 'push', 'schedule'], ${scan.trigger})`;
+/** Takes the scan of this kind whose turn it is, or one whose worker disappeared. */
 export async function claimScan(db: Db, kind: ScanKind = "code"): Promise<ScanJob | null> {
   const free = and(
     eq(scan.kind, kind),
@@ -326,7 +348,7 @@ export async function claimScan(db: Db, kind: ScanKind = "code"): Promise<ScanJo
       .select({ id: scan.id, organizationId: scan.organizationId })
       .from(scan)
       .where(free)
-      .orderBy(asc(scan.createdAt))
+      .orderBy(turn, asc(scan.createdAt))
       .limit(10),
   );
   for (const { id, organizationId } of waiting) {
@@ -361,7 +383,11 @@ export async function claimScan(db: Db, kind: ScanKind = "code"): Promise<ScanJo
         .from(appSource)
         .where(and(eq(appSource.organizationId, organizationId), eq(appSource.appId, row.appId)));
       const [org] = await tx
-        .select({ aiReview: organization.aiReview, baseImages: organizationSettings.baseImages })
+        .select({
+          aiReview: organization.aiReview,
+          aiReviewPushes: organizationSettings.aiReviewPushes,
+          baseImages: organizationSettings.baseImages,
+        })
         .from(organization)
         .leftJoin(organizationSettings, eq(organizationSettings.organizationId, organization.id))
         .where(eq(organization.id, organizationId));
@@ -392,7 +418,7 @@ export async function claimScan(db: Db, kind: ScanKind = "code"): Promise<ScanJo
                 private: source?.private ?? false,
                 installationId: connection?.id ?? null,
               },
-        aiReview: org?.aiReview ?? false,
+        aiReview: !!org?.aiReview && (row.trigger === "manual" || (row.trigger === "push" && !!org.aiReviewPushes)),
         baseImages: org?.baseImages ?? [],
       };
     });
@@ -502,9 +528,9 @@ export function repeatCheck(
   });
 }
 
-/** Nobody asked for a weekly check, so it's only news when something changed. */
+/** Nobody asked for an automatic scan or a weekly check, so it's only news when something changed. */
 async function isNews(tx: Tx, row: ScanRow, after: Record<string, unknown>) {
-  if (row.trigger !== "schedule") return true;
+  if (row.trigger === "manual") return true;
   if (after.result === "done") return Number(after.opened) > 0;
   const [before] = await tx
     .select({ status: scan.status })
@@ -554,8 +580,12 @@ async function record(tx: Tx, row: ScanRow, after: Record<string, unknown>) {
       after,
     },
   );
+  // Last, because it can add another scan, and what's recorded above is about this one.
+  if (row.kind === "code") await afterScan(tx, row);
 }
 async function fail(tx: Tx, row: ScanRow, error: string) {
+  // Before the scan ends, or a push at this moment would see it as still running.
+  await lockSource(tx, row.organizationId, row.appId);
   await tx
     .update(scan)
     .set({ status: "failed", error, finishedAt: new Date(), leaseUntil: null })
@@ -631,16 +661,23 @@ async function headersKnown(tx: Tx, organizationId: string, appId: string): Prom
 type Judged = Pick<FindingRow, "review" | "decision" | "decidedBy" | "decidedAt">;
 /**
  * Where a finding stands after a scan, given what a reviewer said about it before. A reviewer who agreed that it's not
- * a problem is only overruled by a later AI review that looked at it and no longer says so. A scan without one changes
- * nothing. Once a reviewer rejected that, the AI review can't rule it out again.
+ * a problem is only overruled by a later AI review that looked at it and no longer says so. Once a reviewer rejected
+ * that, the AI review can't rule it out again. A scan that wasn't meant to have an AI review changes neither answer,
+ * or every nightly scan would open again what the last review ruled out.
  */
-function judged(f: ScanFinding, before: Judged | undefined): Judged & { state: "open" | "ruled_out" } {
+function judged(
+  f: ScanFinding,
+  before: (Judged & { state: FindingRow["state"] }) | undefined,
+  asked: boolean,
+): Judged & { state: "open" | "ruled_out" } {
   const { decision = null, decidedBy = null, decidedAt = null } = before ?? {};
   const answer = { decision, decidedBy, decidedAt };
-  if (decision === "rejected") return { state: "open", review: f.review, ...answer };
-  if (f.review?.ruledOut) return { state: "ruled_out", review: f.review, ...answer };
+  const current = before?.state === "open" || before?.state === "ruled_out";
+  const review = f.review ?? (!asked && current ? before.review : null);
+  if (decision === "rejected") return { state: "open", review, ...answer };
+  if (review?.ruledOut) return { state: "ruled_out", review, ...answer };
   if (decision === "agreed" && !f.review) return { state: "ruled_out", review: before?.review ?? null, ...answer };
-  return { state: "open", review: f.review, decision: null, decidedBy: null, decidedAt: null };
+  return { state: "open", review, decision: null, decidedBy: null, decidedAt: null };
 }
 
 /**
@@ -662,13 +699,10 @@ export function finishScan(
     const [row] = await tx.select().from(scan).where(held(job)).for("update");
     if (!row) return;
     const { organizationId, appId } = row;
-    const [source] = await tx
-      .select()
-      .from(appSource)
-      .where(and(eq(appSource.organizationId, organizationId), eq(appSource.appId, appId)));
+    const source = await lockSource(tx, organizationId, appId);
     if (row.kind === "url") {
       if (!(await mayCheck(tx, row))) return fail(tx, row, MOVED);
-    } else if (!sameCode(row, source ?? null)) {
+    } else if (!sameCode(row, source)) {
       return fail(tx, row, "The app was linked to another repo or branch during the scan. Scan it again.");
     }
     // It was read just now, so whatever GitHub said about it before is over.
@@ -707,9 +741,11 @@ export function finishScan(
     );
     const finished = new Set(hidden ? [] : report.runs.filter((r) => r.ok && r.complete).map((r) => r.tool));
     const skipped = new Set(report.skipped);
+    // One that was asked for and failed is there too.
+    const asked = report.runs.some((r) => r.tool === "review");
     const values = (f: ScanFinding) => ({
       ...f,
-      ...judged(f, before.get(f.fingerprint)),
+      ...judged(f, before.get(f.fingerprint), asked),
       organizationId,
       appId,
       // A tool that failed this time still counts as one that reported it.
@@ -755,7 +791,7 @@ export function finishScan(
         if (state === "ruled_out") {
           if (old !== "ruled_out") event(id, "ruled_out");
         } else if (!old) event(id, "opened");
-        // Also when a review ruled it out earlier and this scan had none, so it needs a person again.
+        // Also when a review ruled it out earlier and the one in this scan failed, so it needs a person again.
         else if (old !== "open") event(id, "reopened");
       }
     }
@@ -856,7 +892,7 @@ export async function scansByApp(tx: Tx, organizationId: string, appIds: string[
         .selectDistinctOn([scan.appId, scan.kind], { scan, name: user.name })
         .from(scan)
         .leftJoin(user, eq(user.id, scan.requestedBy))
-        .where(and(eq(scan.organizationId, organizationId), inArray(scan.appId, appIds)))
+        .where(and(eq(scan.organizationId, organizationId), inArray(scan.appId, appIds), begun))
         .orderBy(scan.appId, scan.kind, desc(scan.createdAt))
     : [];
   const counts = await openCounts(tx, organizationId, appIds);

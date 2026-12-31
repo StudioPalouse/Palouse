@@ -543,7 +543,8 @@ function Progress({ scan }: { scan: ScanSummary }) {
     return () => clearInterval(timer);
   }, []);
   if (scan.status === "queued") return <p>Waiting for another scan to finish. This one starts by itself.</p>;
-  const steps = STEPS.filter((s) => org.aiReview || scan.step === "reviewing" || !s.is.includes("reviewing"));
+  const reviewed = org.aiReview && (scan.trigger === "manual" || (scan.trigger === "push" && org.aiReviewPushes));
+  const steps = STEPS.filter((s) => reviewed || scan.step === "reviewing" || !s.is.includes("reviewing"));
   const current = steps.findIndex((s) => scan.step && s.is.includes(scan.step));
   return (
     <div className="flex flex-col gap-2">
@@ -954,7 +955,13 @@ const scanLine = (s: ScanSummary) =>
     s.counts && `${s.counts.opened} new, ${s.counts.resolved} fixed`,
     s.commit && `commit ${s.commit.slice(0, 7)}`,
     s.uploadHash && "uploaded",
-    s.scheduled ? "weekly" : s.requestedBy && `by ${s.requestedBy}`,
+    s.trigger === "manual"
+      ? s.requestedBy && `by ${s.requestedBy}`
+      : s.trigger === "push"
+        ? "new code"
+        : s.kind === "url"
+          ? "weekly"
+          : "nightly",
   ]
     .filter(Boolean)
     .join(", ");
@@ -975,11 +982,13 @@ export function ScanDetail() {
         }
         title={`${s.url === null ? "Scan" : "Address check"} from ${formatMoment(s.createdAt)}`}
         sub={
-          s.scheduled
-            ? "Palouse does this every week"
-            : s.requestedBy
-              ? `Started by ${s.requestedBy}`
-              : "Started by someone who has left"
+          s.trigger === "push"
+            ? `Started by new code on ${s.branch}`
+            : s.trigger === "schedule"
+              ? `Palouse does this every ${s.kind === "url" ? "week" : "night"}`
+              : s.requestedBy
+                ? `Started by ${s.requestedBy}`
+                : "Started by someone who has left"
         }
       />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">

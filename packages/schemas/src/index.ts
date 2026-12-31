@@ -676,6 +676,7 @@ export const updateOrganizationInput = z
     name,
     requireTwoStep: z.boolean(),
     aiReview: z.boolean(),
+    aiReviewPushes: z.boolean(),
     /** The whole list. An empty one turns the check off. */
     baseImages: z.array(baseImage).max(MAX_BASE_IMAGES, `List ${MAX_BASE_IMAGES} images at most`),
     /** Only the ones to change. */
@@ -897,6 +898,9 @@ export const TOOL_LABEL: Record<string, string> = {
 };
 export type ScanStatus = "queued" | "running" | "done" | "failed";
 /** In the order they happen. "updating" downloads the lists of known flaws, about once a day. "reviewing" is optional. */
+/** What started a scan. `schedule` is each night for code, and each week for a live address. */
+export const SCAN_TRIGGERS = ["manual", "push", "schedule"] as const;
+export type ScanTrigger = (typeof SCAN_TRIGGERS)[number];
 export const SCAN_STEPS = ["preparing", "updating", "reading", "checking", "reviewing", "saving"] as const;
 export type ScanStep = (typeof SCAN_STEPS)[number];
 /** A scan reads the code. A check of the address only sees what any visitor gets. */
@@ -906,8 +910,9 @@ export type ScanSummary = {
   kind: ScanKind;
   /** The address that was checked. Null for a scan of the code. */
   url: string | null;
-  /** Whether Palouse started it by itself, as it does each week for an address. */
+  /** Whether Palouse started it by itself on a schedule: each night for code, each week for an address. */
   scheduled: boolean;
+  trigger: ScanTrigger;
   status: ScanStatus;
   /** What a running scan is doing. */
   step: ScanStep | null;
@@ -1548,6 +1553,8 @@ export type Organization = {
   onCouncil: boolean;
   /** Whether scans may send code to Anthropic for the AI review. */
   aiReview: boolean;
+  /** Whether it also reads each push. Otherwise only scans that a person starts. */
+  aiReviewPushes: boolean;
   /** Base images that apps may be built on. Empty means that nobody checks. */
   baseImages: string[];
   /** The ones an admin chose. Use moduleOn to ask whether one is on. */

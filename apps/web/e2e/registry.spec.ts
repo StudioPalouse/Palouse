@@ -1,3 +1,4 @@
+import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Locator } from "@playwright/test";
 
@@ -255,6 +256,48 @@ test("a reviewer answers what the AI review ruled out, and the release status fo
   await expect(waiting).toBeHidden();
 
   await setTier("Team");
+});
+
+test("new code on GitHub starts a scan by itself", async ({ page, playwright, baseURL }, info) => {
+  const { name } = REPO[info.project.name as keyof typeof REPO];
+  await page.goto("/");
+  await page
+    .getByRole("link", { name: new RegExp(`^${name}`) })
+    .filter({ visible: true })
+    .click();
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+
+  // The message that GitHub sends, signed the way it does. See scripts/e2e.yml for the secret.
+  const message = JSON.stringify({
+    ref: "refs/heads/main",
+    deleted: false,
+    installation: { id: 7001 },
+    repository: { id: info.project.name === "desktop" ? 101 : 102 },
+  });
+  const github = await playwright.request.newContext({ baseURL: baseURL ?? "" });
+  const sent = await github.post("/api/v1/hooks/github", {
+    headers: {
+      "content-type": "application/json",
+      "x-github-event": "push",
+      "x-github-delivery": randomUUID(),
+      "x-hub-signature-256": `sha256=${createHmac("sha256", "only-for-the-browser-tests").update(message).digest("hex")}`,
+    },
+    data: message,
+  });
+  expect(sent.status()).toBe(202);
+  await github.dispose();
+
+  const scans = page.getByRole("region", { name: "Scans" });
+  await expect(async () => {
+    await page.reload();
+    await expect(scans.getByRole("link", { name: /new code/ })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+  await check(page);
+  await scans.getByRole("link", { name: /new code/ }).click();
+  await expect(page.getByText("Started by new code on main")).toBeVisible();
+  await expect(page.getByText(/new and \d+ fixed\. After this scan/)).toBeVisible({ timeout: 20_000 });
+  await check(page);
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-push-scan.png`, fullPage: true });
 });
 
 test("combine a system that was entered twice", async ({ page }, info) => {

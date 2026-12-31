@@ -36,6 +36,8 @@ type Repo = {
   private?: boolean;
   files: Record<string, string>;
   symlinks?: string[];
+  /** The newest commit on main. */
+  head?: string;
   /** What protects its branch. */
   rules?: { type: string }[];
   commits?: { name: string; email: string; login?: string; message?: string }[];
@@ -186,13 +188,14 @@ export async function startFakeGitHub(options: { port?: number; privateKey?: str
         })),
       );
     }
-    if (rest === "tarball/c0ffee") {
+    const head = repo.head ?? "c0ffee";
+    if (rest === `tarball/${head}`) {
       res.writeHead(200, { "content-type": "application/x-gzip" });
       return res.end(tarball(repo.files));
     }
     if (rest === "branches/main") return send(200, { protected: false });
     if (rest === "rules/branches/main") return send(200, repo.rules ?? []);
-    if (rest === "commits/main") return send(200, { sha: "c0ffee", commit: { tree: { sha: "7ree" } } });
+    if (rest === "commits/main") return send(200, { sha: head, commit: { tree: { sha: "7ree" } } });
     if (rest === "git/trees/7ree") {
       return send(200, {
         tree: [

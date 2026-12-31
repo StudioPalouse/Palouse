@@ -30,6 +30,10 @@ export function SecurityPolicy() {
       <h2>Your code</h2>
       <ul>
         <li>We read your code to scan it, and never run it, install it or build it.</li>
+        <li>
+          We scan an app when someone asks, when its linked branch gets new code, and at night, because new flaws become
+          known every day.
+        </li>
         <li>Each scan gets its own machine with no internet access. The machine is destroyed when the scan ends.</li>
         <li>We don't keep your code. A finding keeps a few lines around the problem, so you can see it.</li>
         <li>
@@ -55,9 +59,9 @@ export function SecurityPolicy() {
         </li>
         <li>Palouse can only read the GitHub repos you choose. It can't change them.</li>
         <li>
-          GitHub tells us when Palouse is uninstalled, and when a repo you chose is renamed, moved, deleted, made
-          private or taken away. We use that to keep your connection and your apps' repo names right, and don't keep the
-          message.
+          GitHub tells us when Palouse is uninstalled, when a linked branch gets new code, and when a repo you chose is
+          renamed, moved, deleted, made private or taken away. We use that to scan new code and to keep your connection
+          and your apps' repo names right, and don't keep the message.
         </li>
       </ul>
       <h2>Your live apps</h2>
@@ -274,8 +278,12 @@ export function AiPolicy() {
       <h2>If you turn on AI review</h2>
       <ul>
         <li>
-          Each scan sends the app's code and findings to Anthropic, the company that makes Claude. Test files and
-          installed packages are left out. We don't send names or account details, but your code may contain some.
+          It reads the scans that people start. An admin can have it read new code on a linked branch too. Nightly scans
+          never use it.
+        </li>
+        <li>
+          Each of those scans sends the app's code and findings to Anthropic, the company that makes Claude. Test files
+          and installed packages are left out. We don't send names or account details, but your code may contain some.
         </li>
         <li>
           Secrets that our scanners find are taken out first, and so are the values in settings files. A secret that

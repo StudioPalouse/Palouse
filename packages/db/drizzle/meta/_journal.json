@@ -232,6 +232,13 @@
       "when": 1798732258371,
       "tag": "0032_release_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798734445217,
+      "tag": "0033_automatic_scans",
+      "breakpoints": true
     }
   ]
 }

@@ -2,6 +2,7 @@ import { type Db, schema, type Tx, withScope } from "@palouse/db";
 import type { GitHub, RepoSummary } from "@palouse/ingest";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
+import { SCAN_PUSH } from "./auto-scans.ts";
 import { addJob, type Job } from "./jobs.ts";
 import { notify } from "./notifications.ts";
 
@@ -17,6 +18,8 @@ export type GitHubNews = {
   installationId: string;
   /** The repos it's about. Null when it's about the whole account. */
   repoIds: string[] | null;
+  /** For new code: the branch it's on. Only compared with the ones that apps are linked to, never kept. */
+  branch?: string;
 };
 export const CHECK_CONNECTION = "check_github_connection";
 export const CHECK_REPO = "check_github_repo";
@@ -25,7 +28,10 @@ export const CHECK_REPO = "check_github_repo";
  * Adds a check for each customer that connected this account, and says how many. The jobs are kept for a week, and
  * GitHub lets one be sent again for 3 days at most, so the key is enough to do each one once.
  */
-export async function takeGitHubNews(db: Db, { delivery, installationId, repoIds }: GitHubNews): Promise<number> {
+export async function takeGitHubNews(
+  db: Db,
+  { delivery, installationId, repoIds, branch }: GitHubNews,
+): Promise<number> {
   const connections = await withScope(db, { installationId }, (tx) =>
     tx
       .select({ id: sourceConnection.id, organizationId: sourceConnection.organizationId })
@@ -41,11 +47,13 @@ export async function takeGitHubNews(db: Db, { delivery, installationId, repoIds
       if (!repoIds) return add(CHECK_CONNECTION, { connectionId: id }, id);
       const wanted = new Set(repoIds);
       const linked = await tx
-        .select({ appId: appSource.appId, repoId: appSource.repoId })
+        .select({ appId: appSource.appId, repoId: appSource.repoId, branch: appSource.branch })
         .from(appSource)
         .where(and(eq(appSource.organizationId, organizationId), eq(appSource.provider, "github")));
-      for (const { appId, repoId } of linked) {
-        if (wanted.has(repoId)) await add(CHECK_REPO, { connectionId: id, appId }, appId);
+      for (const { appId, ...source } of linked) {
+        if (!wanted.has(source.repoId)) continue;
+        if (branch === undefined) await add(CHECK_REPO, { connectionId: id, appId }, appId);
+        else if (branch === source.branch) await add(SCAN_PUSH, { appId }, appId);
       }
     });
   }

@@ -1,6 +1,6 @@
 import { schema } from "@palouse/db";
 import { compareVersions, type FixPrompt, PRIORITIES, type ScanReview, SEVERITIES, updateFor } from "@palouse/schemas";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { mostUrgent } from "./scans.ts";
@@ -208,6 +208,9 @@ export function getFixPrompt(ctx: Context, appId: string, findingId?: string): P
           eq(scan.appId, appId),
           eq(scan.kind, "code"),
           inArray(scan.status, ["done", "failed"]),
+          // Automatic scans can go without one. What the last review said about this repo still helps then.
+          isNotNull(scan.review),
+          found.source ? eq(scan.repoId, found.source.repoId) : isNull(scan.repoId),
         ),
       )
       .orderBy(desc(scan.createdAt))

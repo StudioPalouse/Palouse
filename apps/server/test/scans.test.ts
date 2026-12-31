@@ -1,18 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join as path } from "node:path";
-import { claimScan, finishScan } from "@palouse/core";
+import { claimScan, finishScan, nextNight, SCAN_NIGHTLY, SCAN_PUSH } from "@palouse/core";
 import { schema } from "@palouse/db";
 import { evaluate } from "@palouse/policy";
 import { type Ask, ReviewError } from "@palouse/review";
 import { readScan, readUrlCheck, TOOLS } from "@palouse/sarif";
 import type { ScanStep } from "@palouse/schemas";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { config } from "../src/config.ts";
+import { createJobs, handlers } from "../src/jobs.ts";
 import { flyScanner } from "../src/scan-fly.ts";
 import { folderScanner } from "../src/scan-folder.ts";
 import { capped, MAX_ARCHIVE, ScanError, type Scanner } from "../src/scanner.ts";
@@ -25,6 +27,7 @@ import {
   db,
   github,
   githubClient,
+  HOOK_SECRET,
   join,
   newOrganization,
   ownerDb,
@@ -627,6 +630,308 @@ describe("the AI review", () => {
     expect((await admin("GET", `/scans/${done.id}`)).status).toBe(404);
     expect((await admin("GET", `/findings/${found.id}`)).status).toBe(404);
     expect((await admin("GET", "/me")).body.organizations[0].aiReview).toBe(false);
+  });
+});
+
+describe("scans that nobody asked for", () => {
+  const every = handlers(db, config, githubClient, undefined, () => worker.wake());
+  const { [SCAN_PUSH]: pushed, [SCAN_NIGHTLY]: nightly } = every;
+  const jobs = createJobs({ db, handlers: { [SCAN_PUSH]: pushed, [SCAN_NIGHTLY]: nightly } as never });
+  const work = async () => {
+    jobs.wake();
+    await jobs.idle();
+    await worker.idle();
+  };
+  const linked = async (call = admin) => {
+    const name = newRepo();
+    return { id: await addApp(call, name), repo: repos[name] ?? { id: 0, files: {} } };
+  };
+  const push = async (repoId: number, change: object = {}, installation = 7001) => {
+    const text = JSON.stringify({
+      ref: "refs/heads/main",
+      deleted: false,
+      installation: { id: installation },
+      repository: { id: repoId },
+      ...change,
+    });
+    const res = await server.request("/api/v1/hooks/github", {
+      method: "POST",
+      headers: {
+        "x-github-event": "push",
+        "x-github-delivery": randomUUID(),
+        "x-hub-signature-256": `sha256=${createHmac("sha256", HOOK_SECRET).update(text).digest("hex")}`,
+      },
+      body: text,
+    });
+    expect(res.status).toBe(202);
+  };
+  const scansOf = async (id: string, call = admin) => (await call("GET", `/apps/${id}/scans`)).body;
+  const plans = (id: string) =>
+    ownerDb
+      .select()
+      .from(schema.job)
+      .where(and(eq(schema.job.type, SCAN_NIGHTLY), sql`${schema.job.payload}->>'appId' = ${id}`))
+      .orderBy(asc(schema.job.createdAt));
+  /** Makes it night for one app. */
+  const night = async (id: string) => {
+    await ownerDb
+      .update(schema.job)
+      // By then the next night is another date, which the key has to show.
+      .set({ runAt: new Date(Date.now() - 1_000), key: sql`gen_random_uuid()` })
+      .where(and(eq(schema.job.status, "queued"), sql`${schema.job.payload}->>'appId' = ${id}`));
+    await work();
+  };
+  const newsOf = async (id: string, call = admin) =>
+    (await call("GET", "/notifications")).body.notifications.filter(
+      (n: { app: { id: string } | null }) => n.app?.id === id,
+    );
+
+  it("scans new code on the linked branch, and nothing else", async () => {
+    const { id, repo } = await linked();
+    repo.head = "beef01";
+    await push(repo.id, { ref: "refs/heads/feature" });
+    await push(repo.id, { ref: "refs/tags/main" });
+    await push(repo.id, { deleted: true });
+    await push(repo.id, {}, 7002);
+    await push(424242);
+    await work();
+    expect(await scansOf(id)).toEqual([]);
+    await push(repo.id);
+    await work();
+    expect(await scansOf(id)).toMatchObject([
+      { trigger: "push", scheduled: false, commit: "beef01", status: "done", requestedBy: null },
+    ]);
+    // Only ids are kept from the message.
+    const kept = await ownerDb
+      .select()
+      .from(schema.job)
+      .where(and(eq(schema.job.type, SCAN_PUSH), eq(schema.job.organizationId, orgId)));
+    for (const j of kept) expect(Object.keys(j.payload)).toEqual(["appId"]);
+  });
+
+  it("makes one more scan of several pushes during a scan, so the newest code always gets one", async () => {
+    const { id, repo } = await linked();
+    let times = 0;
+    run = async ({ archive }) => {
+      for await (const _ of await archive());
+      if (++times === 1) {
+        repo.head = "beef02";
+        for (let n = 0; n < 3; n++) await push(repo.id);
+        jobs.wake();
+        await jobs.idle();
+      }
+      return answer();
+    };
+    await scan(id);
+    expect(times).toBe(2);
+    expect(await scansOf(id)).toMatchObject([
+      { trigger: "push", commit: "beef02" },
+      { trigger: "manual", commit: "c0ffee" },
+    ]);
+    // What the first one led to is about the first one.
+    const said = await ownerDb
+      .select({ outcome: schema.policyEvaluation.outcome })
+      .from(schema.policyEvaluation)
+      .where(eq(schema.policyEvaluation.appId, id));
+    expect(said.map((e) => e.outcome)).toEqual(["passed", "passed"]);
+  });
+
+  it("limits scans of new code, without using up what people get", async () => {
+    const { id, repo } = await linked();
+    for (let n = 0; n < 12; n++) {
+      await push(repo.id);
+      await work();
+    }
+    expect(await scansOf(id)).toHaveLength(10);
+    expect((await scan(id)).status).toBe("done");
+  });
+
+  it("leaves a retired app alone", async () => {
+    const { id, repo } = await linked();
+    await scan(id);
+    await admin("PATCH", `/apps/${id}`, { retired: true });
+    await push(repo.id);
+    await work();
+    repo.head = "beef03";
+    await night(id);
+    expect(await scansOf(id)).toHaveLength(1);
+    // It keeps looking, because the app can come back.
+    expect((await plans(id)).at(-1)).toMatchObject({ status: "queued" });
+  });
+
+  it("finds a newly announced flaw at night in an app nobody touched, and tells people only then", async () => {
+    const { id } = await linked();
+    const me = (await admin("GET", "/me")).body.user;
+    const [mine] = await ownerDb.select().from(schema.person).where(eq(schema.person.userId, me.id));
+    await admin("PATCH", `/apps/${id}`, { ownerId: mine?.id });
+    await scan(id);
+    const told = (await newsOf(id)).length;
+    expect(await plans(id)).toMatchObject([{ status: "queued", runAt: nextNight(new Date()) }]);
+
+    // The same code and the same list of flaws, so there's nothing to find.
+    await night(id);
+    expect(await scansOf(id)).toHaveLength(1);
+    expect(await plans(id)).toHaveLength(2);
+
+    const older = () =>
+      ownerDb
+        .update(schema.scan)
+        .set({ vulnerabilityDataAt: new Date(Date.now() - 25 * 3_600_000) })
+        .where(eq(schema.scan.appId, id));
+    await older();
+    await night(id);
+    expect((await scansOf(id))[0]).toMatchObject({ trigger: "schedule", scheduled: true, status: "done" });
+    expect(await newsOf(id)).toHaveLength(told);
+
+    await older();
+    gives({ trivy: [{ rule: "CVE-2026-1" }] });
+    await night(id);
+    expect(await scansOf(id)).toHaveLength(3);
+    expect(await findings(id)).toHaveLength(1);
+    expect(await newsOf(id)).toHaveLength(told + 1);
+    // One plan at a time, however many scans there were.
+    expect((await plans(id)).filter((p) => p.status === "queued")).toHaveLength(1);
+  });
+
+  it("catches up at night on code that no message came for", async () => {
+    const { id, repo } = await linked();
+    await scan(id);
+    repo.head = "beef04";
+    await night(id);
+    expect(await scansOf(id)).toMatchObject([{ trigger: "schedule", commit: "beef04" }, { trigger: "manual" }]);
+  });
+
+  it("puts people first, then new code, then the nightly scans", async () => {
+    const apps = [await linked(), await linked(), await linked()];
+    const values = (n: number, trigger: "push" | "schedule") => ({
+      organizationId: orgId,
+      appId: apps[n]?.id ?? "",
+      trigger,
+      repoId: String(apps[n]?.repo.id),
+      fullName: "acme/waiting",
+      branch: "main",
+      folder: "",
+    });
+    await ownerDb.insert(schema.scan).values(values(0, "schedule"));
+    await ownerDb.insert(schema.scan).values(values(1, "push"));
+    // Until it starts, a nightly scan doesn't change what the app's page says.
+    expect((await app(apps[0]?.id ?? "")).status).toBe("not_scanned");
+    expect((await app(apps[1]?.id ?? "")).status).toBe("scanning");
+    const hold = scans.onScan;
+    scans.onScan = () => {};
+    await admin("POST", `/apps/${apps[2]?.id}/scans`);
+    const order: string[] = [];
+    for (let n = 0; n < 3; n++) {
+      const job = await claimScan(db);
+      if (job) order.push(job.appId);
+    }
+    scans.onScan = hold;
+    expect(order).toEqual([apps[2]?.id, apps[1]?.id, apps[0]?.id]);
+    await ownerDb.update(schema.scan).set({ status: "done" }).where(eq(schema.scan.status, "running"));
+  });
+
+  it("becomes a person's scan when they ask while it waits", async () => {
+    const { id, repo } = await linked();
+    await ownerDb.insert(schema.scan).values({
+      organizationId: orgId,
+      appId: id,
+      trigger: "schedule",
+      repoId: String(repo.id),
+      fullName: "acme/waiting",
+      branch: "main",
+      folder: "",
+    });
+    await scan(id);
+    expect(await scansOf(id)).toMatchObject([{ trigger: "manual", requestedBy: "Test Person", status: "done" }]);
+  });
+
+  describe("and the AI review", () => {
+    let boss: Client;
+    let company: string;
+    const source = {
+      files: [{ path: "src/a.ts", text: "const safe = true;\nshow(safe);\n", cut: false }],
+      left: [],
+      leftCount: 0,
+      imports: [],
+    };
+    const profile = { exposure: "public", signIn: null, secrets: [], canChange: [], hosting: null };
+    const same = { solid: true, severity: "high", priority: "now", priorityReason: "Anyone can" };
+    const proof = { path: "src/a.ts", line: 1, code: "const safe = true;" };
+    let asked = 0;
+    beforeAll(async () => {
+      company = (await newOrganization("Pushes")).id;
+      boss = (await join(company, "admin")).call;
+      await ownerDb.insert(schema.sourceConnection).values({
+        organizationId: company,
+        provider: "github",
+        installationId: "7001",
+        accountLogin: "ridgeline",
+        accountType: "Organization",
+      });
+      await boss("PATCH", "/organization", { aiReview: true });
+    });
+    beforeEach(() => {
+      asked = 0;
+      run = async ({ archive, settings }) => {
+        for await (const _ of await archive());
+        return { ...answer({ opengrep: [{ rule: "html" }] }), ...(settings.review ? { source } : {}) };
+      };
+      answers = (question) => {
+        asked++;
+        return question.task.includes("The claims.")
+          ? { verdicts: [{ id: "s1", verdict: "disproved", reason: "It's safe", proof, ...same }] }
+          : { profile, inputs: [], problems: [], packages: [], advice: [], knownRisks: [], notCovered: [] };
+      };
+    });
+    const states = async (id: string) =>
+      Promise.all(
+        ["open", "ruled_out"].map(
+          async (s) => (await boss("GET", `/findings?appId=${id}&state=${s}`)).body.findings.length,
+        ),
+      );
+
+    it("doesn't happen unless an admin chose it, and what it ruled out stays that way", async () => {
+      const { id, repo } = await linked(boss);
+      await scan(id, boss);
+      expect(asked).toBeGreaterThan(0);
+      expect(await states(id)).toEqual([0, 1]);
+      asked = 0;
+      await push(repo.id);
+      await work();
+      repo.head = "beef05";
+      await night(id);
+      expect((await scansOf(id, boss)).map((s: { trigger: string }) => s.trigger)).toEqual([
+        "schedule",
+        "push",
+        "manual",
+      ]);
+      expect(asked).toBe(0);
+      expect(await states(id)).toEqual([0, 1]);
+    });
+
+    it("reads new code once an admin chose that, and never at night", async () => {
+      const reviewer = (await join(company, "reviewer")).call;
+      expect((await reviewer("PATCH", "/organization", { aiReviewPushes: true })).status).toBe(403);
+      expect((await boss("PATCH", "/organization", { aiReviewPushes: true })).status).toBe(204);
+      expect((await boss("GET", "/audit")).body[0]).toMatchObject({
+        action: "organization.ai_review_changed",
+        after: { aiReviewPushes: true },
+      });
+      const { id, repo } = await linked(boss);
+      await push(repo.id);
+      await work();
+      expect(asked).toBeGreaterThan(0);
+      asked = 0;
+      repo.head = "beef06";
+      await night(id);
+      expect(await scansOf(id, boss)).toHaveLength(2);
+      expect(asked).toBe(0);
+
+      // Turning the review off takes the choice along.
+      await boss("PATCH", "/organization", { aiReview: false });
+      await boss("PATCH", "/organization", { aiReview: true });
+      expect((await boss("GET", "/me")).body.organizations[0]).toMatchObject({ aiReview: true, aiReviewPushes: false });
+    });
   });
 });
 

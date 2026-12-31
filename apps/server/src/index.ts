@@ -27,7 +27,11 @@ const reviewer = config.review && { model: config.review.model, ask: claude(conf
 const uploads = createUploads(config.uploadsDir);
 const worker = scanner ? createWorker({ db, github, scanner, uploads, reviewer }) : null;
 const checks = createCheckWorker({ db, check: checkInProcess() });
-const jobs = createJobs({ db, handlers: handlers(db, config, github, checks.wake), schedules: SCHEDULES });
+const jobs = createJobs({
+  db,
+  handlers: handlers(db, config, github, checks.wake, worker?.wake),
+  schedules: SCHEDULES,
+});
 const app = createServer({
   db,
   auth: createAuth(db, config, { readPublic: safeGet }),

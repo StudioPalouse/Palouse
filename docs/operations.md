@@ -91,7 +91,7 @@ You need to be an owner of the GitHub organization. The app can read contents, m
 
 ### What GitHub tells Palouse
 
-GitHub sends a message to `/api/v1/hooks/github` when Palouse is uninstalled or paused, when a repo is added or taken away, and when a repo is renamed, moved, deleted or made private. Palouse checks the signature, notes which connection or app it's about, and asks GitHub how things are now. It uses and keeps nothing else from the message. Without a secret the address answers 404, and a scan finds out instead.
+GitHub sends a message to `/api/v1/hooks/github` when Palouse is uninstalled or paused, when a repo is added or taken away, when a repo is renamed, moved, deleted or made private, and when a branch gets new code. Palouse checks the signature, notes which connection or app it's about, and asks GitHub how things are now. It uses and keeps nothing else from the message. Without a secret the address answers 404, and the nightly scan finds out instead.
 
 A new app is set up for this. One made earlier isn't, and doesn't have to be made again:
 
@@ -101,7 +101,15 @@ node scripts/github-app.ts --update --app <name> --url https://test.palouse.ai -
 
 The name is the last part of the address of the app's page on GitHub. The script opens a page with an address and a secret to paste into the app's settings, and saves the secret to Fly. Nobody who installed the app has to approve anything.
 
+An app that already sends messages, but not about new code, only needs one more tick: **Permissions & events**, then **Push** under **Subscribe to events**. Until then, new code is scanned at night.
+
 GitHub lists what it sent under **Advanced** in the app's settings, and can send one again for 3 days. A message that was already handled does nothing the second time. To change the secret, run the same command again. Messages sent between the two steps are refused, so send those again.
+
+### Automatic scans
+
+- **New code:** a push to a branch that an app is linked to starts a scan of the newest commit. Several quick pushes become one scan. An app gets 10 of these an hour and an organization 200 a day, apart from the limits on people. The nightly scan catches up on the rest.
+- **Every night at 09:00 UTC:** each app that was scanned from a repo before. It's skipped when neither its code nor the list of known flaws has changed.
+- Scans run one at a time. The ones that people ask for go first, then new code, then the nightly ones.
 
 ## Microsoft Entra
 

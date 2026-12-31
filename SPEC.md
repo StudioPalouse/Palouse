@@ -266,8 +266,8 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `system_alias` | system, a host it answers on or a name it had before, so code that uses either is recognized |
 | `source_connection` | provider (github, gitlab), installation id, account. GitHub tokens are made when needed and never stored |
 | `repo_inspection` | What reading a repository found, kept for a day until someone confirms it. Only the person who asked can use it |
-| `app_source` | app, provider's repository id, name, branch, folder, commit, what was detected. Several apps can share a repository, and one place can't be registered twice |
-| `scan` | app, kind (code or url), trigger, commit, upload digest or address, status, scanner versions, database versions, timings, error |
+| `app_source` | app, provider's repository id, name, branch, folder, commit, what was detected, when it last got new code. Several apps can share a repository, and one place can't be registered twice |
+| `scan` | app, kind (code or url), trigger (a person, new code or the schedule), commit, upload digest or address, status, scanner versions, database versions, timings, error |
 | `scan_run` | scan, tool, version, status, duration, error. The SARIF itself is read once and not kept: it is large, and could hold more of the customer's code than we need |
 | `finding` | app, fingerprint, rule, tool, severity, category, location, redacted snippet, first seen, last seen, state, and what a reviewer said about the AI review ruling it out |
 | `finding_event` | finding, scan, whether it opened, resolved or came back. Changes made by people add an actor and reason |
@@ -793,7 +793,7 @@ Change any of these by commenting on this file.
 1. English-only UI in v1. Light and dark themes.
 2. Core has three fixed roles. Owning a system and sitting on the AI council give extra access without being roles. Custom roles are `/ee`.
 3. Source is never stored after a scan. Findings keep at most a few redacted lines.
-4. Scans run on push to the default branch, on pull requests, on demand and nightly for dependency data. Automatic scans leave out the AI review unless an admin turns it on for pushes to the default branch.
+4. Scans run on push to the default branch, on pull requests, on demand and nightly for dependency data. Automatic scans leave out the AI review unless an admin turns it on for pushes to the linked branch. What an earlier AI review ruled out stays ruled out when a scan leaves it out.
 5. Default policy is the YAML in section 8.
 6. The hosted version is not multi-region, and carries no compliance claims in v1.
 7. No telemetry from self-hosted installs.

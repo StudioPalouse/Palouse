@@ -88,7 +88,7 @@ const updatePage = () => {
     <li>Webhook URL: <code>${escapeHtml(`${base}/api/v1/hooks/github`)}</code></li>
     <li>Secret: <code>${hookSecret}</code></li>
     <li>Choose Save changes.</li>
-    <li>Open ${link("/permissions", "its permissions and events")}. Under Subscribe to events, tick Repository, and save.</li>
+    <li>Open ${link("/permissions", "its permissions and events")}. Under Subscribe to events, tick Repository and Push, and save.</li>
     </ol><form method="post" action="/updated?state=${state}">
     <button style="font:inherit;padding:.6rem 1rem">I've done this. Save the secret</button></form>`);
 };
@@ -127,7 +127,10 @@ const server = createServer(async (req, res) => {
       public: values.public,
       // GitHub only sends messages to an address it can reach. Those about the installation always come.
       ...(reachable
-        ? { hook_attributes: { url: `${base}/api/v1/hooks/github`, active: true }, default_events: ["repository"] }
+        ? {
+            hook_attributes: { url: `${base}/api/v1/hooks/github`, active: true },
+            default_events: ["repository", "push"],
+          }
         : {}),
       // Members is only used to check that whoever connects an organization is one of its owners.
       default_permissions: { contents: "read", metadata: "read", members: "read" },

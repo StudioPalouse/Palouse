@@ -15,7 +15,11 @@ import {
   nextJobAt,
   releaseJob,
   repeatCheck,
+  SCAN_NIGHTLY,
+  SCAN_PUSH,
   SUBMISSION_EMAIL,
+  scanNightly,
+  scanPushed,
   submissionEmail,
 } from "@palouse/core";
 import type { Db, Tx } from "@palouse/db";
@@ -51,6 +55,8 @@ export const handlers = (
   github: GitHub,
   /** Called when a check of an address is waiting. */
   onCheck: () => void = () => {},
+  /** Called when a scan is waiting. Without a scanner, this server leaves those jobs alone. */
+  onScan?: () => void,
 ): Record<string, Handler> => ({
   [CHECK_CONNECTION]: (job) => checkConnection(db, github, job).catch(askAgain),
   [CHECK_REPO]: (job) => checkRepo(db, github, job).catch(askAgain),
@@ -59,6 +65,17 @@ export const handlers = (
     if (await repeatCheck(db, job)) onCheck();
     return undefined;
   },
+  // These save by themselves too. Running twice gives one extra scan at most.
+  ...(onScan && {
+    [SCAN_PUSH]: async (job: Job) => {
+      if (await scanPushed(db, job)) onScan();
+      return undefined;
+    },
+    [SCAN_NIGHTLY]: async (job: Job) => {
+      if (await scanNightly(db, github, job).catch(askAgain)) onScan();
+      return undefined;
+    },
+  }),
   clean_up: async () => {
     await deleteExpired(db);
     return undefined;
