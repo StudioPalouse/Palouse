@@ -558,7 +558,7 @@ Published versions are immutable. Teams can follow the latest version or pin one
 
 ## 10. Building standards
 
-The app shows standards as **Policies**, because that is what companies call them. Each one has versions. The page shows a title and a text, which admins edit, everyone reads and anyone can copy for a coding agent. The other fields and suggestions are in the API, and get their screens with [#52](https://github.com/StudioPalouse/Palouse/issues/52). New organizations start by choosing from a few examples. Checks come with [#54](https://github.com/StudioPalouse/Palouse/issues/54).
+The app shows standards as **Policies**, because that is what companies call them. Each one has versions. The list is grouped by topic, and each policy has a page with what to use and avoid, who it is for, its owner, what a coding agent gets and its versions. Admins edit it in a form with fields. Everyone else can suggest a change in the same form. New organizations start by choosing from a few examples. Checks come with [#54](https://github.com/StudioPalouse/Palouse/issues/54).
 
 Standards tell builders and their agents how things are done here: which sign-in service to use, how to connect to internal systems, how to manage users. Policies decide what can ship. The two work together but are edited separately.
 
@@ -580,11 +580,11 @@ checks:
   - forbid_package: [passport-local, bcrypt]
 ```
 
-- Starter topics: authentication, user management, internal integrations, data storage, secrets, hosting, logging, and email. Companies can add their own.
+- Starter topics: authentication, user management, internal integrations, data storage, secrets, hosting, logging, and email. Companies can add their own. A topic is a few questions and an example beside an empty form, so nothing is stored, shown to others or sent to an agent until someone writes a policy and an admin publishes it.
 - `applies_to` narrows a standard by risk tier, team, builder tool, data classification or system. Each of these that's filled in has to fit, and one of the things it names is enough. When something isn't known, such as the builder tool of an app, the answer is "unsure" and never a silent no. One function, `standardsThatApply`, decides this for files, checks and agents.
 - **Versions** never change once published. Every change makes a new one, and so does going back. An edit names the version it started from, and is refused if someone published since. A deleted standard keeps its versions.
 - **Checks are optional.** A small fixed set (require or forbid a package, import or host) turns a standard into findings with the category `standards`. Policy then decides whether those findings warn or block. Standards without a check are guidance only, and the UI says so.
-- Members can propose a change, and so can a coding agent over MCP when an admin allows it. A proposal has no effect until an admin publishes it, with a diff, and it goes in the audit log. A proposal that was written from an older version is put on top of the live one, so it can't undo what others changed, and parts that both changed are pointed out. A person can have 10 waiting, and an organization 100. A waiting proposal is untrusted text, and is never sent to other agents.
+- Members can propose a change, and so can a coding agent over MCP when an admin allows it. A proposal has no effect until an admin publishes it, with a diff, and it goes in the audit log. A proposal that was written from an older version is put on top of the live one, so it can't undo what others changed, and parts that both changed are pointed out. A person can have 10 waiting, and an organization 100. A waiting proposal is untrusted text, and is never sent to other agents. Admins get a notification about a new one, and the sender about the answer. One from an agent names the agent and the person it worked for.
 - Guidance can name internal systems, but the editor refuses to save anything that looks like a secret.
 
 ### Build context
@@ -601,7 +601,7 @@ Reviewers and builders work together in Palouse, often from a phone.
 
 - Every review task works on a phone from 360px wide: see what needs you, read a finding, comment, approve or decline, and check an app or standard. Tables become lists, and nothing scrolls sideways except code.
 - On a phone the sidebar becomes a dark bar at the bottom, with up to six items and a More page for the rest (see section 2). Touch targets are at least 44px and text inputs are 16px.
-- Policy, standards and design system editing is built for larger screens. Phones can read them and approve changes.
+- Release rules and design system editing is built for larger screens. Phones can read them and approve changes. Standards can be edited on a phone too.
 - Comments on findings, apps and approvals, with mentions. Builders can ask a question or say a fix is ready without leaving the page.
 - Notifications inside Palouse first, then by email, then web push. They're kept for 90 days. Palouse is an installable web app, and there is no native app in v1. Messages say what needs attention and link in, but leave out secrets and code.
 - Approving a business-critical release needs a recent sign-in, on any device. Declining one doesn't.

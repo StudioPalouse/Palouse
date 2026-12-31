@@ -39,6 +39,7 @@ export * from "./outside.ts";
 export * from "./release-rules.ts";
 export * from "./standards.ts";
 export { STARTER_STANDARDS } from "./starters.ts";
+export { STANDARD_TOPICS } from "./topics.ts";
 export { matchVendor, vendorKey } from "./vendor-match.ts";
 export { compareVersions, packageAdvice, updateFor, versionRange } from "./versions.ts";
 
@@ -1278,7 +1279,10 @@ export type Notification = {
     | "system_approval_requested"
     | "system_approval_approved"
     | "system_approval_declined"
-    | "system_approval_withdrawn";
+    | "system_approval_withdrawn"
+    | "standard_proposed"
+    | "standard_published"
+    | "standard_declined";
   app: PersonRef | null;
   request: PersonRef | null;
   useCase: PersonRef | null;
@@ -1287,11 +1291,12 @@ export type Notification = {
   approvalId: string | null;
   findingId: string | null;
   systemApprovalId: string | null;
+  standardProposalId: string | null;
   scanId: string | null;
   scanKind: ScanKind | null;
   /** For a finished scan. */
   counts: ScanCounts | null;
-  /** Who joined or asked to, the new role, the GitHub account, or the system that needs approval. */
+  /** Who joined or asked to, the new role, the GitHub account, the system that needs approval, or the policy. */
   detail: string | null;
   read: boolean;
   createdAt: string;

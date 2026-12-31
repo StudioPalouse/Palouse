@@ -24,11 +24,12 @@ import { alias } from "drizzle-orm/pg-core";
 import { audit, diff } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { notify } from "./notifications.ts";
 import { refuseSecrets } from "./secrets.ts";
 import { shownSystems } from "./system-access.ts";
 import { usesOf } from "./system-needs.ts";
 
-const { app, person, standard, standardProposal, standardVersion, system, team, user } = schema;
+const { app, member, person, standard, standardProposal, standardVersion, system, team, user } = schema;
 type Published = typeof standardVersion.$inferSelect;
 type Proposal = typeof standardProposal.$inferSelect;
 const MAX = 100;
@@ -480,6 +481,16 @@ export function proposeStandard(
       .returning();
     if (!row) throw new Error("The suggestion wasn't saved");
     await logProposal(tx, ctx, row, "standard.proposed", from?.title);
+    const admins = await tx
+      .select({ id: member.userId })
+      .from(member)
+      .where(and(eq(member.organizationId, ctx.organizationId), eq(member.role, "admin")));
+    await notify(
+      tx,
+      ctx.organizationId,
+      admins.map((a) => a.id).filter((id) => id !== ctx.user.id),
+      { type: "standard_proposed", standardProposalId: row.id, detail: from?.title ?? null },
+    );
     return { id: row.id };
   });
 }
@@ -513,11 +524,20 @@ async function waiting(tx: Tx, ctx: Context, id: string, standardId?: string | n
   return row;
 }
 
-const close = (tx: Tx, ctx: Context, id: string, to: Partial<Proposal> & Pick<Proposal, "state">) =>
-  tx
+/** Answers a suggestion, and tells whoever sent it. */
+async function close(tx: Tx, ctx: Context, id: string, to: Partial<Proposal> & Pick<Proposal, "state">) {
+  const [row] = await tx
     .update(standardProposal)
     .set({ ...to, decidedBy: ctx.user.id, decidedAt: new Date() })
-    .where(and(eq(standardProposal.organizationId, ctx.organizationId), eq(standardProposal.id, id)));
+    .where(and(eq(standardProposal.organizationId, ctx.organizationId), eq(standardProposal.id, id)))
+    .returning();
+  if (!row || row.proposedBy === ctx.user.id) return;
+  await notify(tx, ctx.organizationId, [row.proposedBy], {
+    type: row.state === "published" ? "standard_published" : "standard_declined",
+    standardProposalId: id,
+    detail: read(row).title,
+  });
+}
 
 export function declineProposal(ctx: Context, id: string, { note }: { note: string }): Promise<StandardProposalDetail> {
   requireRole(ctx, "admin");

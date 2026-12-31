@@ -1,13 +1,12 @@
 import { requiredTooLong, type Standard, standardText } from "@palouse/schemas";
-import { Alert, Icon, TextArea, TextField } from "@palouse/ui";
+import { Alert, Icon } from "@palouse/ui";
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { api, queries, queryClient } from "../api.ts";
-import { formatDay, plural } from "../format.ts";
+import { queries } from "../api.ts";
+import { plural } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
-
-const refresh = () => queryClient.invalidateQueries({ queryKey: queries.standards.queryKey });
+import { SuggestionList } from "./standard.tsx";
 
 /** Text for a coding agent's instructions, such as CLAUDE.md or AGENTS.md. */
 const forAgents = (organization: string, standards: Standard[]) =>
@@ -41,12 +40,35 @@ export function CopyPolicies() {
   );
 }
 
+const OTHER = "Other";
+/** By topic, in the order of the alphabet, with the ones that have none at the end. */
+function byTopic(standards: Standard[]): [topic: string, list: Standard[]][] {
+  const groups = new Map<string, [string, Standard[]]>();
+  for (const s of standards) {
+    const topic = s.topic || OTHER;
+    const key = topic.toLowerCase();
+    const group = groups.get(key) ?? [topic, []];
+    group[1].push(s);
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort(([a], [b]) => (a === OTHER ? 1 : b === OTHER ? -1 : a.localeCompare(b)));
+}
+
+const finds = (s: Standard, words: string) =>
+  [s.title, s.topic, s.guidance, ...[...s.use, ...s.avoid].flatMap((x) => [x.name, x.package, x.note])].some((t) =>
+    t.toLowerCase().includes(words),
+  );
+
 export function Standards() {
   const { org } = useMe();
   const { data: standards } = useSuspenseQuery(queries.standards);
-  const [adding, setAdding] = useState(false);
+  const { data: suggestions } = useSuspenseQuery(queries.proposals);
+  const [search, setSearch] = useState("");
   const isAdmin = org.role === "admin";
   const copy = useCopy();
+  const tooLong = isAdmin && requiredTooLong(standards);
+  const words = search.trim().toLowerCase();
+  const found = words ? standards.filter((s) => finds(s, words)) : standards;
   return (
     <>
       <PageHeader title="Policies" sub="How apps get built here, for people and their coding agents.">
@@ -55,12 +77,10 @@ export function Standards() {
             Copy for a coding agent
           </button>
         )}
-        {isAdmin && !adding && (
-          <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
-            <Icon name="plus" />
-            Add policy
-          </button>
-        )}
+        <Link to="/policies/new" className={isAdmin ? "btn btn-primary" : "btn"}>
+          <Icon name="plus" />
+          {isAdmin ? "Add policy" : "Suggest a policy"}
+        </Link>
       </PageHeader>
       <div className="px-1">
         <p className="max-w-[70ch]">
@@ -70,7 +90,7 @@ export function Standards() {
           See the release rules
         </Link>
       </div>
-      {isAdmin && requiredTooLong(standards) && <Alert>{requiredTooLong(standards)}</Alert>}
+      {tooLong && <Alert>{tooLong}</Alert>}
       {copy.isSuccess && (
         <p role="status" className="px-1">
           Copied {plural(standards.length, "policy", "policies")}. Paste them into your project's CLAUDE.md, AGENTS.md
@@ -78,147 +98,57 @@ export function Standards() {
         </p>
       )}
       {copy.error && <Alert>Couldn't copy. Let this site use your clipboard, then try again.</Alert>}
-      {adding && (
-        <section className="card p-5">
-          <StandardForm
-            title="Add a policy"
-            action="Add policy"
-            save={api.createStandard}
-            onDone={() => setAdding(false)}
-          />
-        </section>
+      <SuggestionList
+        title={isAdmin ? "Suggestions waiting for you" : "Your suggestions"}
+        suggestions={isAdmin ? suggestions.filter((s) => s.state === "waiting") : suggestions}
+      />
+      {standards.length > 0 && (
+        <input
+          type="search"
+          className="input max-w-[360px]"
+          aria-label="Search policies"
+          placeholder="Search policies"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
       )}
       {standards.length === 0 ? (
-        !adding && (
-          <p className="card p-5">
-            {isAdmin
-              ? "No policies yet. Add one for something you keep telling people or their coding agents."
-              : "No policies yet. Ask an admin to add the ones your team should follow."}
-          </p>
-        )
+        <p className="card p-5">
+          {isAdmin
+            ? "No policies yet. Add one for something you keep telling people or their coding agents."
+            : "No policies yet. Suggest one, and an admin can publish it."}
+        </p>
       ) : (
-        <ul className="card" aria-label="Policies">
-          {standards.map((s) => (
-            <li key={s.id} className="border-b border-(--line) p-5 last:border-0">
-              <Entry standard={s} canEdit={isAdmin} />
-            </li>
-          ))}
-        </ul>
+        <p className="sr-only" role="status">
+          {words && `${plural(found.length, "policy", "policies")} found`}
+        </p>
       )}
+      {words && !found.length && <p className="card p-5">No policy has "{search.trim()}" in it.</p>}
+      {byTopic(found).map(([topic, list]) => (
+        <section key={topic} className="flex flex-col gap-2">
+          <h2 className="px-1 [overflow-wrap:anywhere]">{topic}</h2>
+          <ul className="card overflow-hidden" aria-label={topic}>
+            {list.map((s) => (
+              <li key={s.id} className="border-b border-(--line) last:border-0">
+                <Link to="/policies/$id" params={{ id: s.id }} className="finding-row flex-wrap">
+                  <span className="flex min-w-0 flex-[1_1_220px] flex-col">
+                    <span className="font-semibold [overflow-wrap:anywhere]">{s.title}</span>
+                    <span className="line-clamp-2 [overflow-wrap:anywhere]">{s.guidance}</span>
+                  </span>
+                  <span className="flex flex-wrap gap-2">
+                    {s.required && <span className="pill pill-ok">Required</span>}
+                    <span className="pill pill-muted">Guidance</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
       <p className="small muted px-1">
-        Palouse doesn't check apps against these yet. They're here to be read and followed.
-        {!isAdmin && " Only admins can change them."}
+        Palouse doesn't check apps against these yet. Guidance is there to be read and followed.
+        {!isAdmin && " Anyone can suggest a change, and an admin publishes it."}
       </p>
     </>
-  );
-}
-
-function Entry({ standard: s, canEdit }: { standard: Standard; canEdit: boolean }) {
-  const [doing, setDoing] = useState<"edit" | "delete" | null>(null);
-  const remove = useMutation({ mutationFn: () => api.deleteStandard(s.id), onSuccess: refresh });
-  if (doing === "edit") {
-    return (
-      <StandardForm
-        title={`Change ${s.title}`}
-        action="Save"
-        standard={s}
-        // The rest of what it says stays as it is.
-        save={(input) => {
-          const { id, version, updatedAt, names, ...content } = s;
-          return api.publishStandard(id, { ...content, ...input, basedOn: version });
-        }}
-        onDone={() => setDoing(null)}
-      />
-    );
-  }
-  return (
-    <div className="flex flex-wrap items-start gap-3">
-      <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-1">
-        <h2 className="[overflow-wrap:anywhere]">{s.title}</h2>
-        <p className="max-w-[75ch] whitespace-pre-wrap [overflow-wrap:anywhere]">{s.guidance}</p>
-        <p className="small muted">
-          Version {s.version}, published {formatDay(s.updatedAt)}
-        </p>
-        {remove.error && <Alert>{remove.error.message}</Alert>}
-      </div>
-      {canEdit &&
-        (doing === "delete" ? (
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="btn danger"
-              aria-label={`Delete ${s.title} for everyone`}
-              disabled={remove.isPending}
-              onClick={() => remove.mutate()}
-            >
-              Delete for everyone
-            </button>
-            <button type="button" className="btn" onClick={() => setDoing(null)}>
-              Keep it
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn" aria-label={`Edit ${s.title}`} onClick={() => setDoing("edit")}>
-              Edit
-            </button>
-            <button type="button" className="btn" aria-label={`Delete ${s.title}`} onClick={() => setDoing("delete")}>
-              Delete
-            </button>
-          </div>
-        ))}
-    </div>
-  );
-}
-
-function StandardForm({
-  title,
-  action,
-  standard,
-  save,
-  onDone,
-}: {
-  title: string;
-  action: string;
-  standard?: Standard;
-  save: (input: { title: string; guidance: string }) => Promise<unknown>;
-  onDone: () => void;
-}) {
-  const send = useMutation({
-    mutationFn: (form: FormData) => save({ title: String(form.get("title")), guidance: String(form.get("guidance")) }),
-    onSuccess: async () => {
-      await refresh();
-      onDone();
-    },
-  });
-  return (
-    <form
-      className="flex max-w-[75ch] flex-col gap-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        send.mutate(new FormData(e.currentTarget));
-      }}
-    >
-      <h2>{title}</h2>
-      <TextField label="Policy" name="title" defaultValue={standard?.title} maxLength={120} required />
-      <TextArea
-        label="What builders should do"
-        name="guidance"
-        defaultValue={standard?.guidance}
-        maxLength={4_000}
-        rows={5}
-        hint="Say what to do and how. Don't put passwords or keys here."
-        required
-      />
-      {send.error && <Alert>{send.error.message}</Alert>}
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" className="btn btn-primary" disabled={send.isPending}>
-          {action}
-        </button>
-        <button type="button" className="btn" onClick={onDone}>
-          Cancel
-        </button>
-      </div>
-    </form>
   );
 }

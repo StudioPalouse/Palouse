@@ -1,7 +1,17 @@
+import { createHash } from "node:crypto";
 import type { Browser, Page } from "@playwright/test";
 import { totp } from "../../server/test/totp.ts";
 import { check, expect, watch } from "./check.ts";
 import { emailedLink } from "./mail.ts";
+
+/** Signed out, and at an address of their own. Otherwise the tests together use up one address's sign-ins. */
+function someoneNew(browser: Browser, email: string) {
+  const [a, b, c] = createHash("sha256").update(email).digest();
+  return browser.newContext({
+    storageState: { cookies: [], origins: [] },
+    extraHTTPHeaders: { "x-test-address": `10.${a}.${b}.${c}` },
+  });
+}
 
 /** Signs up for an organization of its own, because modules change the menu for everyone in it. */
 export async function newcomer(
@@ -14,7 +24,7 @@ export async function newcomer(
 ) {
   const phone = size === "phone";
   const email = `cleo@${size}-${slug}.example`;
-  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const context = await someoneNew(browser, email);
   const page = await context.newPage();
   const errors: string[] = [];
   watch(page, errors);
@@ -65,7 +75,7 @@ export async function colleague(browser: Browser, page: Page, name: string, emai
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Send invitation" }).click();
   const link = await page.getByLabel("Invitation link").inputValue();
-  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const context = await someoneNew(browser, email);
   const theirs = await context.newPage();
   watch(theirs, errors);
   await theirs.goto(link);

@@ -185,6 +185,55 @@ describe("suggestions", () => {
   });
 });
 
+describe("news about suggestions", () => {
+  const news = async (call: Client) =>
+    (await call("GET", "/notifications")).body.notifications.filter((n: { type: string }) =>
+      n.type.startsWith("standard_"),
+    );
+
+  it("goes to the admins, then to whoever sent it, and to nobody else", async () => {
+    const { id, admin, member, other, publish, suggest } = await setUp();
+    const reviewer = await join(id, "reviewer");
+    const first = (await suggest()).body.id;
+    expect(await news(admin.call)).toMatchObject([
+      { type: "standard_proposed", standardProposalId: first, detail: "Sign-in", read: false },
+    ]);
+    await publish({ guidance: "Use Okta.", basedOn: 1, proposalId: first });
+    const second = (await suggest({ basedOn: 2, content: { ...text, guidance: "Use Google." } })).body.id;
+    await admin.call("POST", `/standard-proposals/${second}/decline`, { note: "We just moved" });
+    expect(await news(member.call)).toMatchObject([
+      { type: "standard_declined", standardProposalId: second },
+      { type: "standard_published", standardProposalId: first },
+    ]);
+    // The reason is on the page, and not in the notification.
+    expect(JSON.stringify(await news(member.call))).not.toContain("We just moved");
+    expect(await news(other.call)).toEqual([]);
+    expect(await news(reviewer.call)).toEqual([]);
+  });
+
+  it("stays quiet about someone's own suggestion, and about one they took back", async () => {
+    const { admin, member, suggest } = await setUp();
+    const own = (await suggest({}, admin.call)).body.id;
+    await admin.call("POST", `/standard-proposals/${own}/decline`, { note: "Never mind" });
+    const theirs = (await suggest()).body.id;
+    await member.call("POST", `/standard-proposals/${theirs}/withdraw`);
+    expect((await news(admin.call)).map((n: { type: string }) => n.type)).toEqual(["standard_proposed"]);
+    expect(await news(member.call)).toEqual([]);
+  });
+
+  it("goes away for an admin who isn't one anymore", async () => {
+    const { id, admin, suggest } = await setUp();
+    const second = await join(id, "admin");
+    await suggest();
+    expect(await news(second.call)).toHaveLength(1);
+    const { id: theirs } = (await admin.call("GET", "/members")).body.find(
+      (m: { email: string }) => m.email === second.email,
+    );
+    expect((await admin.call("PATCH", `/members/${theirs}`, { role: "member" })).status).toBe(204);
+    expect(await news(second.call)).toEqual([]);
+  });
+});
+
 describe("agents", () => {
   it("can suggest, marked as an agent, and can't publish, decline or read suggestions", async () => {
     const { id, admin, standardId, now } = await setUp();
