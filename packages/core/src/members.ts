@@ -44,6 +44,7 @@ export function listOrganizations(db: Db, userId: string): Promise<Organization[
         aiReview: organization.aiReview,
         modules: sql<Module[]>`coalesce(${organizationSettings.modules}, '{}')`,
         aiReviewPushes: sql<boolean>`coalesce(${organizationSettings.aiReviewPushes}, false)`,
+        selfApproval: sql<boolean>`coalesce(${organizationSettings.selfApproval}, false)`,
         baseImages: sql<string[]>`coalesce(${organizationSettings.baseImages}, '[]'::jsonb)`,
         onCouncil: sql<boolean>`coalesce(${organizationSettings.modules} @> '{systems,ai}', false) and exists (
           select 1 from ${aiCouncilMember} seat

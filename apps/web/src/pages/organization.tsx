@@ -1,6 +1,6 @@
 import { KEEP_DELETED_MONTHS, type Module, READY_MODULES, TWO_STEP_SKIP_DAYS } from "@palouse/schemas";
 import { Alert, Icon, SelectField, TextArea, TextField } from "@palouse/ui";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, currentOrg, modulesOn, queries, queryClient } from "../api.ts";
@@ -79,6 +79,7 @@ export function Organization() {
         <>
           <Rename key={org.id} name={org.name} slug={org.slug} />
           <TwoStepSetting key={`${org.id}${org.requireTwoStep}`} required={org.requireTwoStep} />
+          <SelfApprovalSetting on={org.selfApproval} />
           <ModuleSetting
             key={`modules${org.id}${org.modules}`}
             on={org.modules}
@@ -240,6 +241,34 @@ function TwoStepSetting({ required }: { required: boolean }) {
         Save choice
       </button>
     </form>
+  );
+}
+
+/** Off until an admin allows it. An organization with one reviewer may need it. */
+function SelfApprovalSetting({ on }: { on: boolean }) {
+  const { data: members } = useQuery(queries.members);
+  const save = useMutation({
+    mutationFn: () => api.updateOrganization({ selfApproval: !on }),
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+  const deciders = members?.filter((m) => m.role !== "member").length;
+  return (
+    <section id="approvals" className="card flex max-w-[560px] flex-col gap-4 p-5">
+      <h2>Approving your own releases</h2>
+      <p>
+        <strong>{on ? "It's allowed." : "It's not allowed."}</strong>{" "}
+        {on
+          ? "A reviewer or an admin can approve a release that they asked for. The activity log says when someone does."
+          : "Whoever asks for a release needs another reviewer or admin to approve it."}
+      </p>
+      {!on && deciders === 1 && (
+        <p>You have only one person who can approve. Invite a second reviewer or admin, or allow it here.</p>
+      )}
+      {save.error && <Alert>{save.error.message}</Alert>}
+      <button type="button" className="btn self-start" disabled={save.isPending} onClick={() => save.mutate()}>
+        {on ? "Stop allowing it" : "Allow it"}
+      </button>
+    </section>
   );
 }
 

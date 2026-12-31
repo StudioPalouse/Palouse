@@ -5,7 +5,7 @@ import { Link, type LinkProps } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { formatMoment, formatPlainDay, KIND_PATH, noticeBy, plural, SYSTEM_STATUS_LABEL, today } from "../format.ts";
-import { moreGroups, PageHeader, useMe } from "../layout.tsx";
+import { moreGroups, PageHeader, useMe, useWaitingApprovals } from "../layout.tsx";
 import { ActivityEntries } from "./activity.tsx";
 import { Apps } from "./apps.tsx";
 import { LinkGroup, Row } from "./directory.tsx";
@@ -46,7 +46,8 @@ function Overview() {
     ["/teams", "Teams", counts.teams],
   ];
   const shown = parts.filter(([, , n]) => n !== null);
-  const waitingFor = waiting.length + submissions.length + aiRequests.length;
+  const approvals = useWaitingApprovals();
+  const waitingFor = approvals.length + waiting.length + submissions.length + aiRequests.length;
   const quiet =
     !problems.length &&
     !incidents?.length &&
@@ -93,6 +94,15 @@ function Overview() {
       )}
       {waitingFor > 0 && (
         <LinkGroup title={`Waiting for you (${waitingFor})`}>
+          {approvals.map((a) => (
+            <Row
+              key={a.id}
+              to="/approvals/$id"
+              params={{ id: a.id }}
+              name={a.app.name}
+              about={`A release that ${a.isYours ? "you" : a.requestedBy} asked to approve`}
+            />
+          ))}
           {submissions.map((s) => (
             <Row
               key={s.id}

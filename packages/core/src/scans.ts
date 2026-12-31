@@ -24,7 +24,15 @@ import { AppError, notFound } from "./errors.ts";
 import { addJob } from "./jobs.ts";
 import { notify } from "./notifications.ts";
 import { recordPackages } from "./packages.ts";
-import { addReport, begun, recordPullRelease, recordRelease, sameCode } from "./release.ts";
+import {
+  addReport,
+  approvalsOf,
+  begun,
+  lastEvaluation,
+  recordPullRelease,
+  recordRelease,
+  sameCode,
+} from "./release.ts";
 import { recordSeen } from "./seen-systems.ts";
 import { ownerJoin, visibleTo } from "./visible.ts";
 
@@ -36,7 +44,6 @@ const {
   organization,
   organizationSettings,
   person,
-  policyEvaluation,
   scan,
   scanFinding,
   scanRun,
@@ -1111,10 +1118,8 @@ async function addedBy(tx: Tx, row: ScanRow): Promise<Scan["adds"]> {
       asc(scanFinding.fingerprint),
     )
     .limit(LIST + 1);
-  const [said] = await tx
-    .select()
-    .from(policyEvaluation)
-    .where(and(eq(policyEvaluation.organizationId, row.organizationId), eq(policyEvaluation.scanId, row.id)));
+  const said = await lastEvaluation(tx, row.organizationId, row.id);
+  const approval = (await approvalsOf(tx, row.organizationId, [row.appId]))(row);
   return {
     findings: rows.slice(0, LIST).map(({ organizationId, scanId, fingerprint, ...f }) => f),
     more: rows.length > LIST,
@@ -1126,6 +1131,7 @@ async function addedBy(tx: Tx, row: ScanRow): Promise<Scan["adds"]> {
           rulesVersion: said.policyVersion,
         }
       : null,
+    approval: approval?.ref ?? null,
   };
 }
 

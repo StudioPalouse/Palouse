@@ -18,7 +18,7 @@ import {
 } from "./ai.ts";
 import { IMPORT_MAX_CHARS } from "./csv.ts";
 import { COST_MAX, COST_PERIODS, CURRENCIES } from "./money.ts";
-import type { Release, RuledOutDecision } from "./release-rules.ts";
+import type { ApprovalRef, ApprovalState, Release, RuledOutDecision } from "./release-rules.ts";
 import { vendorKey } from "./vendor-match.ts";
 
 export * from "./ai.ts";
@@ -677,6 +677,8 @@ export const updateOrganizationInput = z
     requireTwoStep: z.boolean(),
     aiReview: z.boolean(),
     aiReviewPushes: z.boolean(),
+    /** Whether people may approve a release they asked for themselves. */
+    selfApproval: z.boolean(),
     /** The whole list. An empty one turns the check off. */
     baseImages: z.array(baseImage).max(MAX_BASE_IMAGES, `List ${MAX_BASE_IMAGES} images at most`),
     /** Only the ones to change. */
@@ -706,7 +708,18 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   ...["sign-in", "sign-up", "forgot-password", "reset-password", "invite", "welcome", "two-step", "no-organization"],
   ...["apps", "findings", "scans", "policies", "systems", "members", "activity", "account", "organization"],
   ...["security", "ai-policy", "api", "assets", "healthz", "mcp", "oauth", "well-known"],
-  ...["requests", "services", "vendors", "use-cases", "artifacts", "incidents", "ai-tools", "people", "teams"],
+  ...[
+    "requests",
+    "approvals",
+    "services",
+    "vendors",
+    "use-cases",
+    "artifacts",
+    "incidents",
+    "ai-tools",
+    "people",
+    "teams",
+  ],
   ...["search", "import", "council", "more"],
   ...["admin", "billing", "design-systems", "docs", "help", "new", "releases", "settings", "status", "support"],
 ]);
@@ -837,6 +850,8 @@ export type App = {
   openReach: ReachCounts | null;
   /** What the release rules say. */
   release: Release | null;
+  /** Someone asked to release the newest code, and maybe got a yes. */
+  approval: ApprovalRef | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -948,7 +963,7 @@ export type Scan = ScanSummary & {
   /** Null when the code was uploaded, and for a check of an address. */
   repo: { fullName: string; url: string; folder: string } | null;
   /** What a pull request adds to the app, and what the release rules say about that. Null for any other scan. */
-  adds: { findings: AddedFinding[]; more: boolean; release: Release | null } | null;
+  adds: { findings: AddedFinding[]; more: boolean; release: Release | null; approval: ApprovalRef | null } | null;
   files: number | null;
   /** Null when the AI review is off or didn't finish. */
   review: ScanReview | null;
@@ -1117,12 +1132,16 @@ export type Notification = {
     | "ai_request_changes"
     | "ai_request_approved"
     | "ai_request_rejected"
-    | "connection_removed";
+    | "connection_removed"
+    | "release_requested"
+    | "release_approved"
+    | "release_declined";
   app: PersonRef | null;
   request: PersonRef | null;
   useCase: PersonRef | null;
   artifact: PersonRef | null;
   aiRequest: PersonRef | null;
+  approvalId: string | null;
   scanId: string | null;
   scanKind: ScanKind | null;
   /** For a finished scan. */
@@ -1578,6 +1597,7 @@ export type Organization = {
   aiReview: boolean;
   /** Whether it also reads each push. Otherwise only scans that a person starts. */
   aiReviewPushes: boolean;
+  selfApproval: boolean;
   /** Base images that apps may be built on. Empty means that nobody checks. */
   baseImages: string[];
   /** The ones an admin chose. Use moduleOn to ask whether one is on. */
@@ -1755,3 +1775,35 @@ export type StaffAction = {
   reason: string;
 };
 export type StaffMember = { id: string; name: string; email: string; twoStep: boolean; isYou: boolean };
+
+export type Approval = {
+  id: string;
+  app: PersonRef;
+  riskTier: RiskTier;
+  state: ApprovalState;
+  /** The commit, or the SHA-256 of an upload. */
+  code: string;
+  uploaded: boolean;
+  /** The number of the pull request, when it's not about the linked branch. */
+  pull: number | null;
+  requestedBy: string;
+  isYours: boolean;
+  /** Whether this person can answer it now. */
+  waitsForYou: boolean;
+  createdAt: string;
+};
+export type ApprovalDetail = Approval & {
+  note: string;
+  scanId: string;
+  repoUrl: string | null;
+  release: Release | null;
+  decisions: { id: string; by: string; decision: "approve" | "decline"; note: string; self: boolean; at: string }[];
+  expiresAt: string | null;
+  canWithdraw: boolean;
+  /** Why this reviewer can't approve it: they asked for it, or already said yes. */
+  cannot: "yours" | "decided" | null;
+  /** Nobody else here could approve it. */
+  alone: boolean;
+  /** What was approved before this, to compare with. */
+  previous: { code: string; at: string /** Open findings that are newer than it. */; found: number } | null;
+};

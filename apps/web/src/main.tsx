@@ -27,6 +27,7 @@ import { AgentProblem, AllowAgent } from "./pages/agents.tsx";
 import { AiRequestPage, EditAiRequest, NewAiRequest, Requests } from "./pages/ai-requests.tsx";
 import { AiTools } from "./pages/ai-tools.tsx";
 import { EditApp, NewAppByHand } from "./pages/app-form.tsx";
+import { ApprovalPage, Approvals } from "./pages/approvals.tsx";
 import { AppDetail, Apps } from "./pages/apps.tsx";
 import { ArtifactDetail, Artifacts, EditArtifact, NewArtifact } from "./pages/artifacts.tsx";
 import { Council } from "./pages/council.tsx";
@@ -324,6 +325,8 @@ const router = createRouter({
         EditIncident,
         inModule(({ id }) => [queries.incident(id), ...(modulesOn("vendors") ? [queries.vendors] : [])], "incidents"),
       ),
+      page("/approvals", Approvals, () => [queries.approvals]),
+      page("/approvals/$id", ApprovalPage, ({ id }) => [queries.approval(id)]),
       page("/requests", Requests, () => [...(modulesOn("ai") ? [queries.aiRequests] : []), queries.requests]),
       page(
         "/requests/ai/new",

@@ -22,6 +22,7 @@ type Item = {
     | "/"
     | "/apps"
     | "/requests"
+    | "/approvals"
     | "/findings"
     | "/policies"
     | "/systems"
@@ -51,6 +52,7 @@ const HOME: Item = { to: "/", icon: "home", label: "Home" };
 const FINDINGS: Item = { to: "/findings", icon: "findings", label: "Findings" };
 const SYSTEMS: Item = { to: "/systems", icon: "systems", label: "Systems" };
 const REQUESTS: Item = { to: "/requests", icon: "requests", label: "Requests" };
+const APPROVALS: Item = { to: "/approvals", icon: "approvals", label: "Approvals" };
 const ACTIVITY: Item = { to: "/activity", icon: "activity", label: "Activity" };
 /** Without modules, Apps is the home page, and the people are the ones who can sign in. */
 const apps = (): Item => ({ to: modulesOn() ? "/apps" : "/", icon: "apps", label: "Apps" });
@@ -80,6 +82,10 @@ function useWaiting() {
   const { data: apps = [] } = useQuery(queries.requests);
   return ai.filter((r) => r.waitsForYou).length + apps.filter((r) => needsYou(r, org.role)).length;
 }
+export function useWaitingApprovals() {
+  const { data = [] } = useQuery(queries.approvals);
+  return data.filter((a) => a.waitsForYou);
+}
 const Count = ({ n }: { n: number }) => (
   <>
     <span className="nav-count" aria-hidden="true">
@@ -99,6 +105,7 @@ const areas = (role: Role): { label: string; items: Item[] }[] => {
       label: "Review",
       items: [
         REQUESTS,
+        APPROVALS,
         ...when(modulesOn("incidents"), { to: "/incidents", icon: "incidents", label: "Incidents" }),
         ...when(role !== "member", ACTIVITY),
       ],
@@ -181,6 +188,9 @@ export function Shell() {
   const { user, org, organizations } = useMe();
   const path = useLocation({ select: (l) => l.pathname });
   const waiting = useWaiting();
+  const toApprove = useWaitingApprovals().length;
+  /** On phones, Approvals is on the last page of the bar. */
+  const badge = (to: string) => (to === "/requests" ? waiting : to === "/approvals" ? toApprove : 0);
   const inMore = path === "/more" || moreGroups(org.role).some((g) => g.items.some((i) => path.startsWith(i.to)));
   /** Pages that belong to an item, though their address doesn't start with its own. */
   const under = (to: string) => {
@@ -198,7 +208,7 @@ export function Shell() {
     const shown = bar.some((i) => under(i.to) || (i.to !== "/" && path.startsWith(i.to)));
     const elsewhere = modulesOn()
       ? inMore || under("/organization") || under("/people")
-      : /^\/policies|^\/organization/.test(path) || under("/organization");
+      : /^\/(policies|approvals|organization)/.test(path) || under("/organization");
     return under(to) || (to === last && !shown && elsewhere) ? here : {};
   };
   return (
@@ -238,13 +248,7 @@ export function Shell() {
                 </p>
               )}
               {a.items.map((item) => (
-                <NavLink
-                  key={item.to}
-                  item={item}
-                  current={under(item.to)}
-                  waiting={item.to === "/requests" ? waiting : 0}
-                  tip={small}
-                />
+                <NavLink key={item.to} item={item} current={under(item.to)} waiting={badge(item.to)} tip={small} />
               ))}
             </div>
           ))}
@@ -278,7 +282,9 @@ export function Shell() {
           <Link key={item.to} to={item.to} className="tab" {...exact(item.to)} {...currentInBar(item.to)}>
             <Icon name={item.icon} size={18} />
             {item.short ?? item.label}
-            {item.to === "/requests" && waiting > 0 && <Count n={waiting} />}
+            {badge(item.to === last ? "/approvals" : item.to) > 0 && (
+              <Count n={badge(item.to === last ? "/approvals" : item.to)} />
+            )}
           </Link>
         ))}
       </nav>

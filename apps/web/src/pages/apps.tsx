@@ -3,10 +3,11 @@ import { Alert, Icon, Status } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
-import { api, queries, queryClient } from "../api.ts";
+import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { formatDay, formatPlainDay, plural, TIER_LABEL } from "../format.ts";
-import { Back, PageHeader, useMe } from "../layout.tsx";
+import { Back, PageHeader, useMe, useWaitingApprovals } from "../layout.tsx";
 import { AppSystems, Evidence } from "./app-systems.tsx";
+import { WaitingApprovals } from "./approvals.tsx";
 import {
   AddressCheck,
   AddressRemoved,
@@ -34,6 +35,7 @@ export function Apps() {
   const critical = active.filter((a) => a.riskTier === "business-critical").length;
   const wanted = search.trim().toLowerCase();
   // Once there's an app, the request is on the app's page.
+  const toApprove = useWaitingApprovals().length;
   const pending = requests.filter((r) => !r.app);
   const yours = pending.filter((r) =>
     r.status === "asked" ? r.isYours : r.status === "waiting" && org.role !== "member",
@@ -70,6 +72,7 @@ export function Apps() {
           Add app
         </Link>
       </PageHeader>
+      {!modulesOn() && <WaitingApprovals n={toApprove} />}
       {yours > 0 && (
         <section className="card flex flex-wrap items-center gap-3 p-4">
           <p className="flex-[1_1_200px]">

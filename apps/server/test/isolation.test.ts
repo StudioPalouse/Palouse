@@ -326,6 +326,56 @@ const cases: Record<string, () => Promise<void>> = {
     expect((await answer(b)).status).toBe(409);
     expect((await answer(a)).status).toBe(404);
   },
+  "GET /approvals": async () => {
+    const [made] = await ownerDb
+      .insert(schema.approvalRequest)
+      .values({
+        organizationId: b.id,
+        appId: ids.app ?? "",
+        scanId: ids.scan ?? "",
+        code: "c0ffee",
+        riskTier: "team",
+        requestedBy: "x",
+        note: "Secret B note",
+      })
+      .returning({ id: schema.approvalRequest.id });
+    ids.approval = made?.id ?? "";
+    await ownerDb.insert(schema.approvalDecision).values({
+      organizationId: b.id,
+      requestId: ids.approval,
+      reviewer: "x",
+      decision: "approve",
+      note: "Secret B answer",
+      self: false,
+      at: new Date(),
+    });
+    expect((await b.call("GET", "/approvals")).body).toHaveLength(1);
+    await seesNothing("/approvals");
+    await withScope(db, { organizationId: a.id }, async (tx) => {
+      expect(await tx.select().from(schema.approvalRequest)).toEqual([]);
+      expect(await tx.select().from(schema.approvalDecision)).toEqual([]);
+    });
+  },
+  "GET /approvals/:id": async () => {
+    expect((await b.call("GET", `/approvals/${ids.approval}`)).body.note).toBe("Secret B note");
+    expect((await a.call("GET", `/approvals/${ids.approval}`)).status).toBe(404);
+  },
+  "POST /apps/:id/approvals": async () => {
+    expect((await a.call("POST", `/apps/${ids.app}/approvals`, { scanId: ids.scan })).status).toBe(404);
+    // A's own app doesn't open B's scan either.
+    const own = (await a.call("POST", "/apps", { name: "Ours", riskTier: "team" })).body.id;
+    expect((await a.call("POST", `/apps/${own}/approvals`, { scanId: ids.scan })).status).toBe(404);
+    await ownerDb.delete(schema.app).where(eq(schema.app.id, own));
+  },
+  "POST /approvals/:id/decisions": async () => {
+    const input = { decision: "decline", note: "x" };
+    expect((await a.call("POST", `/approvals/${ids.approval}/decisions`, input)).status).toBe(404);
+    expect((await a.call("POST", `/approvals/${ids.approval}/decisions`, { decision: "approve" })).status).toBe(404);
+    expect((await b.call("GET", `/approvals/${ids.approval}`)).body.decisions).toHaveLength(1);
+  },
+  "POST /approvals/:id/withdraw": async () => {
+    expect((await a.call("POST", `/approvals/${ids.approval}/withdraw`)).status).toBe(404);
+  },
   "GET /policy": async () => {
     const rules = policySchema.parse(DEFAULT_POLICY);
     const at = new Date();
@@ -1096,7 +1146,7 @@ describe("the database enforces it without the app's help", () => {
       modules: ["systems", "services", "vendors", "use_cases", "artifacts", "incidents", "ai"],
     };
     expect(rows).toEqual([
-      { ...theirs, checklistDismissedAt: expect.any(Date), baseImages: [], aiReviewPushes: false },
+      { ...theirs, checklistDismissedAt: expect.any(Date), selfApproval: false, baseImages: [], aiReviewPushes: false },
     ]);
     expect(await db.select().from(schema.organizationSettings)).toEqual([]);
   });

@@ -43,6 +43,9 @@ export function Account() {
           <Link to="/organization" className="btn">
             Organization settings
           </Link>
+          <Link to="/approvals" className="btn lg:hidden">
+            Approvals
+          </Link>
           <Link to="/policies" className="btn lg:hidden">
             Policies
           </Link>

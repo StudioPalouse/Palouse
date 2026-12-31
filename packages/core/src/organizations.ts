@@ -95,6 +95,25 @@ async function changeReviewOfPushes(tx: Tx, ctx: Context, org: { id: string; nam
   });
 }
 
+async function changeSelfApproval(tx: Tx, ctx: Context, org: { id: string; name: string }, wanted: boolean) {
+  const [settings] = await tx
+    .select({ on: organizationSettings.selfApproval })
+    .from(organizationSettings)
+    .where(eq(organizationSettings.organizationId, ctx.organizationId));
+  const before = settings?.on ?? false;
+  if (wanted === before) return;
+  await tx
+    .insert(organizationSettings)
+    .values({ organizationId: ctx.organizationId, selfApproval: wanted })
+    .onConflictDoUpdate({ target: organizationSettings.organizationId, set: { selfApproval: wanted } });
+  await audit(tx, ctx, {
+    action: "organization.self_approval_changed",
+    entity: { type: "organization", id: org.id, name: org.name },
+    before: { selfApproval: before },
+    after: { selfApproval: wanted },
+  });
+}
+
 type ModuleChanges = NonNullable<UpdateOrganizationInput["modules"]>;
 
 /** The address follows the name, but a change such as capital letters doesn't move it. */
@@ -145,6 +164,9 @@ export function updateOrganization(ctx: Context, input: UpdateOrganizationInput)
     // Turning the review off takes this along, so that turning it on again starts with the least.
     const pushes = aiReview ? input.aiReviewPushes : false;
     if (pushes !== undefined) await changeReviewOfPushes(tx, ctx, { id: org.id, name }, pushes);
+    if (input.selfApproval !== undefined) {
+      await changeSelfApproval(tx, ctx, { id: org.id, name }, input.selfApproval);
+    }
     if (input.baseImages) await changeBaseImages(tx, ctx, { id: org.id, name }, input.baseImages);
     if (input.modules) await changeModules(tx, ctx, { id: org.id, name }, input.modules);
   });
