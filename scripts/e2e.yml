@@ -32,6 +32,7 @@ services:
       GITHUB_API_URL: http://localhost:8090
       GITHUB_RAW_URL: http://localhost:8090
       GITHUB_WEB_URL: http://localhost:8090
+      GITHUB_APP_WEBHOOK_SECRET: only-for-the-browser-tests
       ANTHROPIC_API_KEY: not-real
       PALOUSE_REVIEW_URL: http://localhost:8091
       PALOUSE_ENTRA_CLIENT_ID: fake-entra-app

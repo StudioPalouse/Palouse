@@ -26,6 +26,7 @@ import {
   RISK_LEVELS,
   ROLLOUT_STATUSES,
   SCAN_STEPS,
+  SCAN_TRIGGERS,
   type ScanCounts,
   type ScanReview,
   STAGE_RULES,
@@ -384,6 +385,8 @@ export const organizationSettings = pgTable("organization_settings", {
   checklistDismissedAt: at("checklist_dismissed_at"),
   /** Base images that apps may be built on, such as "node:22-*". Empty means that nobody checks. */
   baseImages: jsonb("base_images").$type<string[]>().notNull().default([]),
+  /** Whether the AI review also reads each push, and not only the scans that a person starts. */
+  aiReviewPushes: boolean("ai_review_pushes").notNull().default(false),
 });
 
 export const member = pgTable(
@@ -1237,6 +1240,8 @@ export const appSource = pgTable(
     readAt: at("read_at").notNull(),
     /** Why the repo can't be read now, as far as GitHub told us. */
     problem: text("problem", { enum: ["gone", "private"] }),
+    /** When GitHub last said that the branch has new code. */
+    pushedAt: at("pushed_at"),
   },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.appId] }),
@@ -1319,7 +1324,7 @@ export const scan = pgTable(
       .default("queued"),
     /** What it's doing now, for the person waiting. Only means something while it runs. */
     step: text("step", { enum: SCAN_STEPS }),
-    trigger: text("trigger", { enum: ["manual", "schedule"] }).notNull(),
+    trigger: text("trigger", { enum: SCAN_TRIGGERS }).notNull(),
     requestedBy: text("requested_by"),
     /** The repo it came from, or null when someone uploaded it. An app can be linked to another repo later. */
     repoId: text("repo_id"),

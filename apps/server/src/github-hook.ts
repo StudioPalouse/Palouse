@@ -18,6 +18,13 @@ const message = z.object({
   repositories_added: repos,
   repositories_removed: repos,
 });
+const push = z.object({
+  ref: z.string().startsWith("refs/heads/"),
+  /** The branch itself was deleted. */
+  deleted: z.boolean(),
+  installation: z.object({ id }),
+  repository: z.object({ id }),
+});
 const DELIVERY = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const ACCOUNT = ["deleted", "suspend", "unsuspend"];
 const REPO = ["renamed", "transferred", "privatized", "publicized", "deleted"];
@@ -30,6 +37,17 @@ export function newsIn(event: string | undefined, delivery: string | undefined, 
     json = JSON.parse(body);
   } catch {
     return null;
+  }
+  if (event === "push") {
+    const read = push.safeParse(json);
+    if (!read.success || read.data.deleted) return null;
+    const { ref, installation, repository } = read.data;
+    return {
+      delivery: delivery.toLowerCase(),
+      installationId: installation.id,
+      repoIds: [repository.id],
+      branch: ref.slice("refs/heads/".length),
+    };
   }
   const read = message.safeParse(json);
   if (!read.success) return null;

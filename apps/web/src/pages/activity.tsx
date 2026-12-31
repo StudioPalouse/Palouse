@@ -149,6 +149,7 @@ const FIELDS: Record<string, string> = {
   requireTwoStep: "Required for everyone",
   domain: "Email domain",
   aiReview: "Send code to Anthropic",
+  aiReviewPushes: "Also for new code",
   baseImages: "Base images",
   title: "Job title",
   businessValue: "Why it matters",

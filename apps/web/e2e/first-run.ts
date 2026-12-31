@@ -61,6 +61,8 @@ test("the first admin joins from the link that setup prints", async ({ page }) =
   await page.goto("/organization");
   await page.getByRole("button", { name: "Turn on AI review" }).click();
   await expect(page.getByRole("button", { name: "Turn off AI review" })).toBeVisible();
+  await page.getByRole("button", { name: "Read new code too" }).click();
+  await expect(page.getByRole("button", { name: "Stop reading new code" })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
   await page.screenshot({ path: "test-results/shots/ai-review-setting.png", fullPage: true });
   await page.context().storageState({ path: "test-results/admin.json" });

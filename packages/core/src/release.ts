@@ -9,7 +9,7 @@ import {
   snapshotOf,
 } from "@palouse/policy";
 import type { PolicyView, Release, RiskTier } from "@palouse/schemas";
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { type Context, inTenant } from "./context.ts";
 
 const { app, appSource, finding, policy, policyEvaluation, policyVersion, scan } = schema;
@@ -23,6 +23,9 @@ export const sameCode = (
   row.repoId === (source?.repoId ?? null) &&
   row.folder === (source?.folder ?? "") &&
   row.branch === (source?.branch ?? null);
+
+/** Leaves out a nightly scan that's still waiting, because until it starts nothing about the app has changed. */
+export const begun = sql`not (${scan.kind} = 'code' and ${scan.trigger} = 'schedule' and ${scan.status} = 'queued')`;
 
 /** The rules that count now. Nothing published means the ones that Palouse comes with. */
 async function currentRules(tx: Tx, organizationId: string) {
@@ -70,7 +73,7 @@ export async function releasesByApp(
           branch: scan.branch,
         })
         .from(scan)
-        .where(and(eq(scan.organizationId, organizationId), inArray(scan.appId, ids), eq(scan.kind, "code")))
+        .where(and(eq(scan.organizationId, organizationId), inArray(scan.appId, ids), eq(scan.kind, "code"), begun))
         .orderBy(scan.appId, desc(scan.createdAt))
     : [];
   const found = ids.length

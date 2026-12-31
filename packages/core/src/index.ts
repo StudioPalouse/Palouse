@@ -44,6 +44,7 @@ export {
   updateArtifact,
 } from "./artifacts.ts";
 export { listAudit, verifyAudit } from "./audit.ts";
+export { nextNight, SCAN_NIGHTLY, SCAN_PUSH, scanNightly, scanPushed } from "./auto-scans.ts";
 export type { Context } from "./context.ts";
 export {
   createPerson,
