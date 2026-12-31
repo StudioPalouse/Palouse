@@ -18,6 +18,7 @@ import {
 } from "./ai.ts";
 import { IMPORT_MAX_CHARS } from "./csv.ts";
 import { COST_MAX, COST_PERIODS, CURRENCIES } from "./money.ts";
+import { type OutsideScanner, outsideLabel, outsideName } from "./outside.ts";
 import type {
   ApprovalRef,
   ApprovalState,
@@ -33,6 +34,7 @@ import { vendorKey } from "./vendor-match.ts";
 export * from "./ai.ts";
 export * from "./csv.ts";
 export * from "./money.ts";
+export * from "./outside.ts";
 export * from "./release-rules.ts";
 export { STARTER_STANDARDS } from "./starters.ts";
 export { matchVendor, vendorKey } from "./vendor-match.ts";
@@ -756,21 +758,28 @@ export const completeSignUpInput = signUpTokenInput.extend({
 });
 
 /** What an API token can reach. Which routes each one opens is listed in apps/server/src/token-routes.ts. */
-export const TOKEN_SCOPES = ["read", "write", "build-context"] as const;
+export const TOKEN_SCOPES = ["read", "write", "build-context", "results:write"] as const;
 export type TokenScope = (typeof TOKEN_SCOPES)[number];
 export const TOKEN_MAX_DAYS = 365;
 /** For each person in an organization. */
 export const TOKENS_MAX = 20;
-export const createTokenInput = z.strictObject({
-  name,
-  scope: z.enum(TOKEN_SCOPES).default("read"),
-  expiresInDays: z
-    .number()
-    .int()
-    .min(1, "Use at least one day")
-    .max(TOKEN_MAX_DAYS, "Tokens last a year at most")
-    .default(90),
-});
+export const createTokenInput = z
+  .strictObject({
+    name,
+    scope: z.enum(TOKEN_SCOPES).default("read"),
+    /** The one app that it can send results for. Only for that scope, which needs it. */
+    appId: z.uuid().optional(),
+    expiresInDays: z
+      .number()
+      .int()
+      .min(1, "Use at least one day")
+      .max(TOKEN_MAX_DAYS, "Tokens last a year at most")
+      .default(90),
+  })
+  .refine((v) => (v.scope === "results:write") === (v.appId !== undefined), {
+    path: ["appId"],
+    error: "Choose an app for a token that sends results, and only for that",
+  });
 export type CreateTokenInput = z.infer<typeof createTokenInput>;
 
 /** What a connected agent can do. Write includes read. */
@@ -860,6 +869,8 @@ export type App = {
   lastCheck: ScanSummary | null;
   /** Open findings from its live address, when that address was removed. Nothing can check them again. */
   leftFindings: { count: number; keys: number } | null;
+  /** The customer's own scanners that sent results. Null for people who can't edit the app. */
+  outsideScanners: OutsideScanner[] | null;
   openFindings: SeverityCounts | null;
   openReach: ReachCounts | null;
   /** What the release rules say. */
@@ -925,16 +936,21 @@ export const TOOL_LABEL: Record<string, string> = {
   "live-page": "Page and headers",
   "live-scripts": "Scripts on the page",
 };
+export function toolLabel(tool: string) {
+  const outside = outsideName(tool);
+  return outside ? outsideLabel(outside) : (TOOL_LABEL[tool] ?? tool);
+}
 export type ScanStatus = "queued" | "running" | "done" | "failed";
 /** In the order they happen. "updating" downloads the lists of known flaws, about once a day. "reviewing" is optional. */
 /** What started a scan. `schedule` is each night for code, and each week for a live address. */
-export const SCAN_TRIGGERS = ["manual", "pull_request", "push", "schedule"] as const;
+export const SCAN_TRIGGERS = ["manual", "pull_request", "push", "schedule", "outside"] as const;
 export type ScanTrigger = (typeof SCAN_TRIGGERS)[number];
 export const SCAN_STEPS = ["preparing", "updating", "reading", "checking", "reviewing", "saving"] as const;
 export type ScanStep = (typeof SCAN_STEPS)[number];
 /** A scan reads the code. A check of the address only sees what any visitor gets. */
 /** `pull` is the code of a pull request. What it finds stays with that scan and never changes the app. */
-export type ScanKind = "code" | "url" | "pull";
+/** `outside` came from a scanner that the customer runs. It can be about a pull request too. */
+export type ScanKind = "code" | "url" | "pull" | "outside";
 export type ScanSummary = {
   id: string;
   kind: ScanKind;
@@ -943,6 +959,8 @@ export type ScanSummary = {
   /** Whether Palouse started it by itself on a schedule: each night for code, each week for an address. */
   scheduled: boolean;
   trigger: ScanTrigger;
+  /** Which of the customer's own scanners sent it. */
+  outside: string | null;
   /** The number of the pull request that was scanned. */
   pull: number | null;
   status: ScanStatus;
@@ -978,6 +996,8 @@ export type Scan = ScanSummary & {
   repo: { fullName: string; url: string; folder: string } | null;
   /** What a pull request adds to the app, and what the release rules say about that. Null for any other scan. */
   adds: { findings: AddedFinding[]; more: boolean; release: Release | null; approval: ApprovalRef | null } | null;
+  /** What the customer's own scanners last sent about the same pull request. */
+  outsideResults: ScanSummary[];
   files: number | null;
   /** Null when the AI review is off or didn't finish. */
   review: ScanReview | null;
@@ -1085,6 +1105,8 @@ export type RepoCheck = { name: string; result: "on" | "off" | "not_checked"; de
 export type Finding = {
   id: string;
   app: PersonRef;
+  /** The customer\'s own scanner that reported it. Null when Palouse found it. */
+  outside: string | null;
   category: FindingCategory;
   severity: Severity;
   confidence: Confidence;
@@ -1641,6 +1663,8 @@ export type ApiToken = {
   id: string;
   name: string;
   scope: TokenScope;
+  /** The only app it's for. Null when it isn't limited to one. */
+  app: PersonRef | null;
   /** The last characters, to tell tokens apart. */
   ending: string;
   owner: string;

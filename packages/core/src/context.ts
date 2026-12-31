@@ -11,7 +11,7 @@ export type Context = {
   /** The ones an admin chose. */
   modules: Module[];
   /** Set when a script or an agent is acting for the person. */
-  token?: { id: string; name: string; scope: TokenScope };
+  token?: { id: string; name: string; scope: TokenScope; appId: string | null };
   /** The database refuses every change. For agents and tokens that may only read, whatever they manage to call. */
   readOnly?: boolean;
 };

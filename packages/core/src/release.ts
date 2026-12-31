@@ -8,8 +8,15 @@ import {
   type PolicyFinding,
   snapshotOf,
 } from "@palouse/policy";
-import type { ApprovalRef, PolicyView, Release, RiskTier } from "@palouse/schemas";
-import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
+import {
+  type ApprovalRef,
+  type OutsideScanner,
+  outsideTool,
+  type PolicyView,
+  type Release,
+  type RiskTier,
+} from "@palouse/schemas";
+import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { detailsByApp } from "./app-details.ts";
 import { type Context, inTenant } from "./context.ts";
 import { addJob } from "./jobs.ts";
@@ -200,6 +207,7 @@ export async function releasesByApp(
     : [];
   const approvalFor = await approvalsOf(tx, organizationId, ids, now);
   const needs = await needsByApp(tx, organizationId, ids);
+  const outside = await outsideByApp(tx, organizationId, ids);
   const lastOf = ({ id, source }: { id: string; source: Source }) =>
     scans.find((s) => s.appId === id && sameCode(s, source));
   // No repo, and nobody uploaded code. A scan that failed or still runs is a scan, so it can't be passed by this way.
@@ -215,6 +223,11 @@ export async function releasesByApp(
         at: now.toISOString(),
         approvals: approval?.given ?? 0,
         sensitiveSystems: [...needs(id).values()].filter((n) => n.state !== "approved").length,
+        scanners: Object.fromEntries(
+          outside(id, source)
+            .filter((o) => o.current)
+            .map((o) => [o.tool, { result: o.status, finishedAt: o.finishedAt }]),
+        ),
         ...(about ? { noSource: true as const } : {}),
         scan: over?.finishedAt
           ? { result: over.status === "done" ? "done" : "failed", finishedAt: over.finishedAt.toISOString() }
@@ -241,6 +254,53 @@ export async function releasesByApp(
     if (!one) throw new Error("That app wasn't asked about");
     return one;
   };
+}
+
+/** The last thing that each of the customer's own scanners sent about an app, leaving out pull requests. */
+export async function outsideByApp(tx: Tx, organizationId: string, appIds: string[]) {
+  const rows = appIds.length
+    ? await tx
+        .selectDistinctOn([scan.appId, scan.outsideTool])
+        .from(scan)
+        .where(
+          and(
+            eq(scan.organizationId, organizationId),
+            inArray(scan.appId, appIds),
+            eq(scan.kind, "outside"),
+            isNull(scan.pull),
+            isNull(scan.droppedAt),
+          ),
+        )
+        .orderBy(scan.appId, scan.outsideTool, desc(scan.createdAt))
+    : [];
+  const open = rows.length
+    ? await tx
+        .select({ appId: finding.appId, tool: sql<string>`${finding.tools}->>0`, n: count() })
+        .from(finding)
+        .where(
+          and(
+            eq(finding.organizationId, organizationId),
+            inArray(finding.appId, appIds),
+            inArray(finding.state, ["open", "ruled_out"]),
+            sql`${finding.tools}->>0 like 'outside:%'`,
+          ),
+        )
+        .groupBy(finding.appId, sql`${finding.tools}->>0`)
+    : [];
+  return (appId: string, source: Source): OutsideScanner[] =>
+    rows.flatMap((r) =>
+      r.appId === appId && r.outsideTool && r.finishedAt
+        ? {
+            tool: r.outsideTool,
+            scanId: r.id,
+            status: r.status === "done" ? ("done" as const) : ("failed" as const),
+            commit: r.commit,
+            finishedAt: r.finishedAt.toISOString(),
+            current: sameCode(r, source),
+            findings: open.find((o) => o.appId === appId && o.tool === outsideTool(r.outsideTool ?? ""))?.n ?? 0,
+          }
+        : [],
+    );
 }
 
 /**

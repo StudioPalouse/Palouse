@@ -54,6 +54,8 @@ const LARGER: [method: string, path: RegExp, bytes: number][] = [
   ["POST", /^\/api\/v1\/import\/[^/]+$/, 2 * IMPORT_MAX_CHARS + 64 * 1024],
   // GitHub lists every repo that someone took away. If one is larger, a scan still finds out.
   ["POST", /^\/api\/v1\/hooks\/github$/, 2 * 1024 * 1024],
+  // As sent, so usually packed.
+  ["POST", /^\/api\/v1\/apps\/[^/]+\/results$/, 10 * 1024 * 1024],
 ];
 
 /** Counts its own bytes on their way to disk. The usual check could keep all of it in memory. */

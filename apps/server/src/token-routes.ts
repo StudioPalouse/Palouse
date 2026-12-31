@@ -63,6 +63,8 @@ export const TOKEN_ROUTES: Record<TokenScope, readonly string[]> = {
   "build-context": BUILD_CONTEXT,
   read: READ,
   write: WRITE,
+  // For one app, which the route checks. A token that writes can't do this, or an agent could vouch for its own code.
+  "results:write": ["POST /apps/:id/results"],
 };
 
 export const mayUse = (scope: TokenScope, method: string, path: string) =>

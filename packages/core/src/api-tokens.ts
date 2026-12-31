@@ -12,8 +12,9 @@ import { audit } from "./audit.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { hashToken, listOrganizations } from "./members.ts";
+import { scannable } from "./scans.ts";
 
-const { apiToken, member, user } = schema;
+const { apiToken, app, member, user } = schema;
 type Row = typeof apiToken.$inferSelect;
 
 /** The same start every time, so that tools which look for leaked secrets can recognize one. */
@@ -21,10 +22,11 @@ const PREFIX = "palouse_";
 const SHAPE = /^palouse_[\w-]{43}$/;
 const LAST_USED_MINUTES = 10;
 
-const view = (row: Row, owner: string, ctx: Context): ApiToken => ({
+const view = (row: Row, owner: string, ctx: Context, appName: string | null): ApiToken => ({
   id: row.id,
   name: row.name,
   scope: row.scope,
+  app: row.appId && appName !== null ? { id: row.appId, name: appName } : null,
   ending: row.ending,
   owner,
   isYours: row.userId === ctx.user.id,
@@ -37,8 +39,9 @@ const view = (row: Row, owner: string, ctx: Context): ApiToken => ({
 export async function listTokens(ctx: Context): Promise<ApiToken[]> {
   const rows = await inTenant(ctx, (tx) =>
     tx
-      .select({ token: apiToken, owner: user.name })
+      .select({ token: apiToken, owner: user.name, app: app.name })
       .from(apiToken)
+      .leftJoin(app, and(eq(app.organizationId, apiToken.organizationId), eq(app.id, apiToken.appId)))
       .innerJoin(user, eq(user.id, apiToken.userId))
       .where(
         and(
@@ -48,7 +51,7 @@ export async function listTokens(ctx: Context): Promise<ApiToken[]> {
       )
       .orderBy(desc(apiToken.createdAt), desc(apiToken.id)),
   );
-  return rows.map((r) => view(r.token, r.owner, ctx));
+  return rows.map((r) => view(r.token, r.owner, ctx, r.app));
 }
 
 /** Returns the token once. Only its hash is stored. */
@@ -68,6 +71,8 @@ export function createToken(ctx: Context, input: CreateTokenInput): Promise<NewA
     if (mine.length >= TOKENS_MAX) {
       throw new AppError(409, `You have ${TOKENS_MAX} tokens. Remove one you don't use first.`);
     }
+    // Only someone who could scan it, so a token can never do more than its person.
+    const about = input.appId ? await scannable(tx, ctx, input.appId) : null;
     const token = PREFIX + randomBytes(32).toString("base64url");
     const [row] = await tx
       .insert(apiToken)
@@ -76,6 +81,7 @@ export function createToken(ctx: Context, input: CreateTokenInput): Promise<NewA
         userId: ctx.user.id,
         name: input.name,
         scope: input.scope,
+        appId: about?.app.id ?? null,
         hash: hashToken(token),
         ending: token.slice(-4),
         expiresAt: new Date(Date.now() + input.expiresInDays * 86_400_000),
@@ -85,9 +91,9 @@ export function createToken(ctx: Context, input: CreateTokenInput): Promise<NewA
     await audit(tx, ctx, {
       action: "token.created",
       entity: { type: "token", id: row.id, name: row.name },
-      after: { scope: row.scope, expiresAt: row.expiresAt.toISOString() },
+      after: { scope: row.scope, ...(about ? { app: about.app.name } : {}), expiresAt: row.expiresAt.toISOString() },
     });
-    return { ...view(row, ctx.user.name, ctx), token };
+    return { ...view(row, ctx.user.name, ctx, about?.app.name ?? null), token };
   });
 }
 
@@ -151,8 +157,8 @@ export async function openToken(
       user: { id: who.id, name: who.name, email: who.email },
       role: org.role,
       modules: org.modules,
-      token: { id: found.id, name: found.name, scope: found.scope },
-      readOnly: found.scope !== "write",
+      token: { id: found.id, name: found.name, scope: found.scope, appId: found.appId },
+      readOnly: found.scope !== "write" && found.scope !== "results:write",
     },
     org,
     twoStep: who.twoFactorEnabled,

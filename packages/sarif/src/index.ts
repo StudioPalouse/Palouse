@@ -12,6 +12,8 @@ import {
 } from "@palouse/schemas";
 import { z } from "zod";
 
+export * from "./outside.ts";
+
 /**
  * Turns what the scanner sends back into findings. The scanner reads hostile code, so its output is
  * treated as hostile too: checked, cut to size and cleaned of hidden characters.
@@ -247,11 +249,11 @@ type Result = z.output<typeof result>;
 
 const REDACTED = "[secret removed]";
 export const hash = (...parts: string[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-const byScore = (score: number): Severity =>
+export const byScore = (score: number): Severity =>
   score >= 9 ? "critical" : score >= 7 ? "high" : score >= 4 ? "medium" : "low";
-const byLevel = (level: string | undefined): Severity =>
+export const byLevel = (level: string | undefined): Severity =>
   level === "error" ? "high" : level === "note" || level === "none" ? "low" : "medium";
-const link = (value: string | undefined) => {
+export const link = (value: string | undefined) => {
   const url = URL.parse(value ?? "");
   return url?.protocol === "https:" && !url.username && !url.password ? url.href.slice(0, 500) : null;
 };

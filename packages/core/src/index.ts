@@ -105,6 +105,7 @@ export { deleteSystemLogo, getIcon, getSystemLogo, type Image, iconsIn, imageTyp
 export * from "./members.ts";
 export { listNotifications, readNotifications } from "./notifications.ts";
 export { deleteOrganization, finishOnboarding, updateOrganization } from "./organizations.ts";
+export { clearResults, mayReport, receiveResults } from "./outside-results.ts";
 export { getOverview } from "./overview.ts";
 export { exportPackages, getAppPackages, searchPackages } from "./packages.ts";
 export { getPolicy, REPORT_CHECK } from "./release.ts";

@@ -1,0 +1,541 @@
+{
+ "runs": [
+  {
+   "automationDetails": {
+    "id": "/language:javascript-typescript/"
+   },
+   "results": [
+    {
+     "correlationGuid": "17d80a16-423c-4808-be76-c3ea9519a143",
+     "level": "error",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "index": 0,
+         "uri": "evals/review/cases/mail-merge/app/src/merge.js"
+        },
+        "region": {
+         "endColumn": 45,
+         "endLine": 4,
+         "startColumn": 37,
+         "startLine": 4
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "Template, which may contain code, depends on a [user-provided value](1)."
+     },
+     "partialFingerprints": {
+      "primaryLocationLineHash": "2ceae70e24efe0d5:1"
+     },
+     "rule": {
+      "id": "js/code-injection",
+      "toolComponent": {
+       "index": 0
+      },
+      "index": 13
+     },
+     "ruleId": "js/code-injection"
+    },
+    {
+     "correlationGuid": "ac0d0846-8b22-49c5-9bd8-d9851a08b794",
+     "level": "error",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "index": 2,
+         "uri": "evals/review/cases/file-drop/app/src/app.ts"
+        },
+        "region": {
+         "endColumn": 60,
+         "endLine": 13,
+         "startColumn": 31,
+         "startLine": 13
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "This path depends on a [user-provided value](1)."
+     },
+     "partialFingerprints": {
+      "primaryLocationLineHash": "e5d74dc15e5a48a2:1"
+     },
+     "rule": {
+      "id": "js/path-injection",
+      "toolComponent": {
+       "index": 0
+      },
+      "index": 46
+     },
+     "ruleId": "js/path-injection"
+    },
+    {
+     "correlationGuid": "ef45e7c7-83d3-4aa0-b52e-2cbd4003fbdf",
+     "level": "error",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "index": 2,
+         "uri": "evals/review/cases/file-drop/app/src/app.ts"
+        },
+        "region": {
+         "endColumn": 70,
+         "endLine": 20,
+         "startColumn": 31,
+         "startLine": 20
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "This path depends on a [user-provided value](1)."
+     },
+     "partialFingerprints": {
+      "primaryLocationLineHash": "67ee33df8afc98fb:1"
+     },
+     "rule": {
+      "id": "js/path-injection",
+      "toolComponent": {
+       "index": 0
+      },
+      "index": 46
+     },
+     "ruleId": "js/path-injection"
+    },
+    {
+     "correlationGuid": "f6e2fbb1-2677-4bca-8e66-5151c63f5611",
+     "level": "warning",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "index": 2,
+         "uri": "evals/review/cases/file-drop/app/src/app.ts"
+        },
+        "region": {
+         "endColumn": 2,
+         "endLine": 16,
+         "startColumn": 21,
+         "startLine": 12
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "This route handler performs [a file system access](1), but is not rate-limited."
+     },
+     "partialFingerprints": {
+      "primaryLocationLineHash": "62533f321e345270:1"
+     },
+     "rule": {
+      "id": "js/missing-rate-limiting",
+      "toolComponent": {
+       "index": 0
+      },
+      "index": 43
+     },
+     "ruleId": "js/missing-rate-limiting"
+    },
+    {
+     "correlationGuid": "58557240-742d-43fc-b62e-69919a0bd00a",
+     "level": "warning",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "index": 2,
+         "uri": "evals/review/cases/file-drop/app/src/app.ts"
+        },
+        "region": {
+         "endColumn": 2,
+         "endLine": 23,
+         "startColumn": 27,
+         "startLine": 18
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "This route handler performs [a file system access](1), but is not rate-limited."
+     },
+     "partialFingerprints": {
+      "primaryLocationLineHash": "2e625f79b9ee7d90:1"
+     },
+     "rule": {
+      "id": "js/missing-rate-limiting",
+      "toolComponent": {
+       "index": 0
+      },
+      "index": 43
+     },
+     "ruleId": "js/missing-rate-limiting"
+    }
+   ],
+   "tool": {
+    "driver": {
+     "name": "CodeQL",
+     "semanticVersion": "2.27.7"
+    },
+    "extensions": [
+     {
+      "name": "codeql/javascript-queries",
+      "rules": [
+       {
+        "id": "js/angular/disabling-sce"
+       },
+       {
+        "id": "js/angular/double-compilation"
+       },
+       {
+        "id": "js/angular/insecure-url-whitelist"
+       },
+       {
+        "id": "js/bad-code-sanitization"
+       },
+       {
+        "id": "js/bad-tag-filter"
+       },
+       {
+        "id": "js/biased-cryptographic-random"
+       },
+       {
+        "id": "js/build-artifact-leak"
+       },
+       {
+        "id": "js/case-sensitive-middleware-path"
+       },
+       {
+        "id": "js/clear-text-cookie"
+       },
+       {
+        "id": "js/clear-text-logging"
+       },
+       {
+        "id": "js/clear-text-storage-of-sensitive-data"
+       },
+       {
+        "id": "js/client-exposed-cookie"
+       },
+       {
+        "id": "js/client-side-unvalidated-url-redirection"
+       },
+       {
+        "defaultConfiguration": {
+         "level": "error"
+        },
+        "fullDescription": {
+         "text": "Interpreting unsanitized user input as code allows a malicious user arbitrary code execution."
+        },
+        "id": "js/code-injection",
+        "name": "js/code-injection",
+        "properties": {
+         "precision": "high",
+         "queryURI": "https://github.com/github/codeql/blob/ddc0325ff08acb437bfaf503904ab96360fb169a/javascript/ql/src/Security/CWE-094/CodeInjection.ql",
+         "security-severity": "9.3",
+         "tags": [
+          "external/cwe/cwe-079",
+          "external/cwe/cwe-094",
+          "external/cwe/cwe-095",
+          "external/cwe/cwe-116",
+          "security"
+         ]
+        },
+        "shortDescription": {
+         "text": "Code injection"
+        }
+       },
+       {
+        "id": "js/command-line-injection"
+       },
+       {
+        "id": "js/cors-misconfiguration-for-credentials"
+       },
+       {
+        "id": "js/cors-permissive-configuration"
+       },
+       {
+        "id": "js/cross-window-information-leak"
+       },
+       {
+        "id": "js/disabling-certificate-validation"
+       },
+       {
+        "id": "js/disabling-electron-websecurity"
+       },
+       {
+        "id": "js/double-escaping"
+       },
+       {
+        "id": "js/enabling-electron-insecure-content"
+       },
+       {
+        "id": "js/exposure-of-private-files"
+       },
+       {
+        "id": "js/functionality-from-untrusted-domain"
+       },
+       {
+        "id": "js/functionality-from-untrusted-source"
+       },
+       {
+        "id": "js/host-header-forgery-in-email-generation"
+       },
+       {
+        "id": "js/html-constructed-from-input"
+       },
+       {
+        "id": "js/identity-replacement"
+       },
+       {
+        "id": "js/incomplete-hostname-regexp"
+       },
+       {
+        "id": "js/incomplete-html-attribute-sanitization"
+       },
+       {
+        "id": "js/incomplete-multi-character-sanitization"
+       },
+       {
+        "id": "js/incomplete-sanitization"
+       },
+       {
+        "id": "js/incomplete-url-scheme-check"
+       },
+       {
+        "id": "js/incomplete-url-substring-sanitization"
+       },
+       {
+        "id": "js/incorrect-suffix-check"
+       },
+       {
+        "id": "js/insecure-dependency"
+       },
+       {
+        "id": "js/insecure-download"
+       },
+       {
+        "id": "js/insecure-helmet-configuration"
+       },
+       {
+        "id": "js/insecure-randomness"
+       },
+       {
+        "id": "js/insufficient-key-size"
+       },
+       {
+        "id": "js/insufficient-password-hash"
+       },
+       {
+        "id": "js/jwt-missing-verification"
+       },
+       {
+        "id": "js/loop-bound-injection"
+       },
+       {
+        "defaultConfiguration": {
+         "level": "warning"
+        },
+        "fullDescription": {
+         "text": "An HTTP request handler that performs expensive operations without restricting the rate at which operations can be carried out is vulnerable to denial-of-service attacks."
+        },
+        "id": "js/missing-rate-limiting",
+        "name": "js/missing-rate-limiting",
+        "properties": {
+         "precision": "high",
+         "queryURI": "https://github.com/github/codeql/blob/ddc0325ff08acb437bfaf503904ab96360fb169a/javascript/ql/src/Security/CWE-770/MissingRateLimiting.ql",
+         "security-severity": "7.5",
+         "tags": [
+          "external/cwe/cwe-307",
+          "external/cwe/cwe-400",
+          "external/cwe/cwe-770",
+          "security"
+         ]
+        },
+        "shortDescription": {
+         "text": "Missing rate limiting"
+        }
+       },
+       {
+        "id": "js/missing-token-validation"
+       },
+       {
+        "id": "js/overly-large-range"
+       },
+       {
+        "defaultConfiguration": {
+         "level": "error"
+        },
+        "fullDescription": {
+         "text": "Accessing paths influenced by users can allow an attacker to access unexpected resources."
+        },
+        "id": "js/path-injection",
+        "name": "js/path-injection",
+        "properties": {
+         "precision": "high",
+         "queryURI": "https://github.com/github/codeql/blob/ddc0325ff08acb437bfaf503904ab96360fb169a/javascript/ql/src/Security/CWE-022/TaintedPath.ql",
+         "security-severity": "7.5",
+         "tags": [
+          "external/cwe/cwe-022",
+          "external/cwe/cwe-023",
+          "external/cwe/cwe-036",
+          "external/cwe/cwe-073",
+          "external/cwe/cwe-099",
+          "security"
+         ]
+        },
+        "shortDescription": {
+         "text": "Uncontrolled data used in path expression"
+        }
+       },
+       {
+        "id": "js/polynomial-redos"
+       },
+       {
+        "id": "js/prototype-polluting-assignment"
+       },
+       {
+        "id": "js/prototype-pollution"
+       },
+       {
+        "id": "js/prototype-pollution-utility"
+       },
+       {
+        "id": "js/redos"
+       },
+       {
+        "id": "js/reflected-xss"
+       },
+       {
+        "id": "js/regex-injection"
+       },
+       {
+        "id": "js/request-forgery"
+       },
+       {
+        "id": "js/resource-exhaustion"
+       },
+       {
+        "id": "js/resource-exhaustion-from-deep-object-traversal"
+       },
+       {
+        "id": "js/second-order-command-line-injection"
+       },
+       {
+        "id": "js/sensitive-get-query"
+       },
+       {
+        "id": "js/server-crash"
+       },
+       {
+        "id": "js/server-side-unvalidated-url-redirection"
+       },
+       {
+        "id": "js/shell-command-constructed-from-input"
+       },
+       {
+        "id": "js/shell-command-injection-from-environment"
+       },
+       {
+        "id": "js/sql-injection"
+       },
+       {
+        "id": "js/stack-trace-exposure"
+       },
+       {
+        "id": "js/stored-xss"
+       },
+       {
+        "id": "js/summary/lines-of-code"
+       },
+       {
+        "id": "js/summary/lines-of-user-code"
+       },
+       {
+        "id": "js/system-prompt-injection"
+       },
+       {
+        "id": "js/tainted-format-string"
+       },
+       {
+        "id": "js/template-object-injection"
+       },
+       {
+        "id": "js/type-confusion-through-parameter-tampering"
+       },
+       {
+        "id": "js/unnecessary-use-of-cat"
+       },
+       {
+        "id": "js/unsafe-deserialization"
+       },
+       {
+        "id": "js/unsafe-dynamic-method-access"
+       },
+       {
+        "id": "js/unsafe-html-expansion"
+       },
+       {
+        "id": "js/unsafe-jquery-plugin"
+       },
+       {
+        "id": "js/unvalidated-dynamic-method-call"
+       },
+       {
+        "id": "js/useless-regexp-character-escape"
+       },
+       {
+        "id": "js/weak-cryptographic-algorithm"
+       },
+       {
+        "id": "js/xml-bomb"
+       },
+       {
+        "id": "js/xpath-injection"
+       },
+       {
+        "id": "js/xss"
+       },
+       {
+        "id": "js/xss-through-dom"
+       },
+       {
+        "id": "js/xss-through-exception"
+       },
+       {
+        "id": "js/xxe"
+       },
+       {
+        "id": "js/zipslip"
+       }
+      ],
+      "semanticVersion": "2.5.2+ddc0325ff08acb437bfaf503904ab96360fb169a"
+     },
+     {
+      "name": "codeql/javascript-all",
+      "semanticVersion": "3.0.2+ddc0325ff08acb437bfaf503904ab96360fb169a",
+      "rules": []
+     },
+     {
+      "name": "codeql/threat-models",
+      "semanticVersion": "1.1.3+ddc0325ff08acb437bfaf503904ab96360fb169a",
+      "rules": []
+     }
+    ]
+   },
+   "versionControlProvenance": [
+    {
+     "branch": "refs/heads/main",
+     "repositoryUri": "https://github.com/StudioPalouse/Palouse",
+     "revisionId": "50816024fc5952b01fffeb32ae2c9605b17d055f"
+    }
+   ]
+  }
+ ],
+ "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+ "version": "2.1.0"
+}

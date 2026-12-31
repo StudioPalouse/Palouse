@@ -4,6 +4,7 @@ import {
   type IncidentImpactLevel,
   type Module,
   type OwnerKind,
+  outsideLabel,
   READY_MODULES,
   RISK_LEVEL_LABEL,
   type RiskLevel,
@@ -45,6 +46,8 @@ const ACTIONS: Record<string, string> = {
   "pull_scan.finished": "finished scanning a pull request for",
   "url_check.requested": "started a check of the live address of",
   "url_check.finished": "finished checking the live address of",
+  "results.received": "sent scan results for",
+  "results.cleared": "stopped using a scanner for",
   "scan.uploaded": "uploaded code to scan for",
   "system.created": "added the system",
   "system.deleted": "deleted the system",
@@ -315,6 +318,12 @@ function aboutEntry({ action, before, after }: AuditEvent) {
   }
   if (/^ai_tool\.usage_/.test(action)) return `${about?.activeUsers} using it on ${formatPlainDay(String(about?.day))}`;
   if (/^ai_tool\.capability_/.test(action) && about?.capability) return String(about.capability);
+  if (/^results\./.test(action)) {
+    const name = outsideLabel(String(about?.tool));
+    return action === "results.cleared"
+      ? `${name}, ${plural(Number(about?.cleared), "finding")} cleared`
+      : `${name}, ${about?.pull ? `pull request #${about.pull}, ` : ""}${about?.result === "failed" ? "not complete, " : ""}${about?.opened} new, ${about?.resolved} fixed`;
+  }
   if (/^system_approval\./.test(action)) {
     const data = CLASS_LABEL[about?.classification as Classification];
     return `${about?.system}${data ? `, ${data.toLowerCase()} data` : ""}${about?.recentSignIn === true ? ", with a recent sign-in" : ""}`;

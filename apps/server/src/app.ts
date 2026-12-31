@@ -17,6 +17,7 @@ import {
   askWaiverInput,
   auditQuery,
   type Connections,
+  clearResultsInput,
   commentInput,
   createAiRequestInput,
   createAppInput,
@@ -58,6 +59,7 @@ import {
   reviewInput,
   ruledOutDecisionInput,
   searchQuery,
+  sendResultsQuery,
   stageOrderInput,
   standardInput,
   systemLogoInput,
@@ -119,6 +121,7 @@ import { atMost, networkOf, oneAtATime, worthRecording } from "./limits.ts";
 import { logError } from "./log.ts";
 import { invitationEmail, invitationUrl, organizationDeletedEmail, sendMail, twoStepOffEmail } from "./mail.ts";
 import { answerAgent } from "./mcp.ts";
+import { readSent } from "./results.ts";
 import { signUpRoutes } from "./sign-up.ts";
 import { mayUse } from "./token-routes.ts";
 import type { Uploads } from "./uploads.ts";
@@ -213,6 +216,8 @@ export function createServer(deps: {
   const reading = oneAtATime(5);
   // A large file holds a connection to the database for some seconds.
   const importing = oneAtATime(5);
+  // Results from other scanners are up to 30 MB of JSON.
+  const receiving = oneAtATime(5);
 
   const ours = fromOurPages(config);
   const badTokens = atMost(60);
@@ -580,6 +585,28 @@ export function createServer(deps: {
     onScan();
     return c.json(scan, 202);
   });
+  /** What a scanner that the customer runs has found, as SARIF. Only for a token made for this app and nothing else. */
+  api.post("/apps/:id/results", async (c) => {
+    const ctx = c.get("ctx");
+    const id = idParam(c);
+    const about = sendResultsQuery.parse(c.req.query());
+    const { folder } = await core.mayReport(ctx, id);
+    await core.limit(db, `results:${id}`, {
+      max: 60,
+      minutes: 60,
+      message: "This app got results 60 times in the last hour. Wait a while, then try again.",
+    });
+    const sent = new Uint8Array(await c.req.arrayBuffer());
+    const done = await receiving(async () => {
+      const { hash, report } = await readSent(sent, { ...about, folder });
+      return core.receiveResults(ctx, id, about, { hash, folder, report });
+    });
+    if (!done) throw new core.AppError(503, "Several files are being read right now. Try again in a minute.");
+    return c.json(done.scan, done.isNew ? 201 : 200);
+  });
+  api.post("/apps/:id/results/clear", async (c) =>
+    c.json(await core.clearResults(c.get("ctx"), idParam(c), await body(c, clearResultsInput))),
+  );
   api.get("/apps/:id/packages", async (c) => c.json(await core.getAppPackages(c.get("ctx"), idParam(c))));
   api.get("/apps/:id/packages/download", async (c) => {
     const { name, listedAt, json } = await core.exportPackages(c.get("ctx"), idParam(c));

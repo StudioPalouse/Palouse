@@ -215,7 +215,7 @@ export async function openAgent(
       role: org.role,
       modules: org.modules,
       // Everything an API token isn't allowed to do, an agent isn't either.
-      token: { id, name: `agent: ${found.name}`, scope },
+      token: { id, name: `agent: ${found.name}`, scope, appId: null },
       readOnly: scope === "read",
     },
     org,

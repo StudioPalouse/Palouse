@@ -267,7 +267,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `source_connection` | provider (github, gitlab), installation id, account. GitHub tokens are made when needed and never stored |
 | `repo_inspection` | What reading a repository found, kept for a day until someone confirms it. Only the person who asked can use it |
 | `app_source` | app, provider's repository id, name, branch, folder, commit, what was detected, when it last got new code. Several apps can share a repository, and one place can't be registered twice |
-| `scan` | app, kind (code, url or pull), trigger (a person, new code, a pull request or the schedule), commit, upload digest or address, status, scanner versions, database versions, timings, error |
+| `scan` | app, kind (code, url, pull or outside), trigger (a person, new code, a pull request, the schedule or the customer's own scanner), which outside scanner and the hash of its file, commit, upload digest or address, status, scanner versions, database versions, timings, error |
 | `scan_run` | scan, tool, version, status, duration, error. The SARIF itself is read once and not kept: it is large, and could hold more of the customer's code than we need |
 | `pull_request` | app, number, when it last got new code |
 | `scan_finding` | what a pull request adds, apart from the app's findings. Insert-only |
@@ -374,6 +374,16 @@ This step reads text through GitHub's API, at one commit, with limits on file si
 ## 7. Security analysis
 
 Each scanner's output is normalized to SARIF 2.1.0 and then to `finding` rows. The raw SARIF isn't kept (see section 5).
+
+**The customer's own scanners.** A pipeline can send SARIF 2.1.0 from CodeQL, Snyk or another tool, for one app and one commit. The app has to be linked to a repo, and the results have to be about the branch it follows or a pull request.
+
+- The file is untrusted. It's 10 MB at most as sent and 30 MB unpacked. No code in it is kept, and secrets are taken out before anything is stored. For a finding about a secret, the tool's own message isn't kept either.
+- Each tool is followed by itself. Only a newer, complete result from the same tool can resolve what it reported. The same file twice changes nothing.
+- Missing results, a tool that says it failed, or more results than Palouse keeps (5,000) count as a failed scan.
+- Release rules count these findings, and can ask for a tool with `scanner:` and its name, such as `scanner:codeql`. It blocks when the last result is missing, failed or older than `stale_scan_after`. It isn't checked for a pull request.
+- What a tool says about a pull request stays with that pull request.
+- Suppressions in the file are ignored. A reviewer decides in Palouse.
+- Palouse can't tell whether the tool really ran. Whoever holds the token can send false results.
 
 Advice about reliability, such as a missing health check, is a note on the scan and not a finding.
 
@@ -615,7 +625,7 @@ All ticket providers use one interface: create, update, read status, receive web
 
 REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or bearer token.
 
-**Tokens** have one scope: `read` (the default), `write`, or `build-context`, which reads only the standards. The routes each one opens are listed in `apps/server/src/token-routes.ts`, and a route that isn't listed is closed to them. None opens anything that approves, waives, publishes, manages people or makes tokens, and a token can't lower a risk tier. Tokens last a year at most, making one needs two-step sign-in and a recent code, and only a hash is stored. Issues that need another scope add it, such as sending scan results or usage.
+**Tokens** have one scope: `read` (the default), `write`, `build-context`, which reads only the standards, or `results:write`, which sends scan results for one app and reads nothing. The routes each one opens are listed in `apps/server/src/token-routes.ts`, and a route that isn't listed is closed to them. None opens anything that approves, waives, publishes, manages people or makes tokens, and a token can't lower a risk tier. Tokens last a year at most, making one needs two-step sign-in and a recent code, and only a hash is stored. Issues that need another scope add it, such as sending usage.
 
 | Area | Routes |
 |---|---|
@@ -623,7 +633,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Systems in an app's code | `POST /apps/:id/seen-systems/add`, `POST /apps/:id/seen-systems/dismiss`, `POST /apps/:id/hosts` (names a host). Closed to tokens |
 | Requests | `GET, POST /requests`, `GET, PATCH /requests/:id`, `POST /requests/:id/answer`, `POST /requests/:id/decision`. Closed to tokens. Pass its id to `POST /apps` to link the app |
 | Deployments | `POST /deployment-checks`, `POST /deployments`. For a pipeline's own token, which can do nothing else |
-| Scans | `POST /apps/:id/scans`, `GET /scans/:id`. `POST /apps/:id/checks` checks the live address, and `POST /apps/:id/findings/clear` puts away what was found at a removed one. Both are closed to tokens |
+| Scans | `POST /apps/:id/scans`, `GET /scans/:id`. `POST /apps/:id/checks` checks the live address, and `POST /apps/:id/findings/clear` puts away what was found at a removed one. Both are closed to tokens. `POST /apps/:id/results?tool=&commit=&branch=` takes SARIF from the customer's own scanner, only with a `results:write` token for that app. `POST /apps/:id/results/clear` stops using one, and is closed to tokens |
 | Notifications | `GET /notifications`, `POST /notifications/read` |
 | Fix prompt | `GET /apps/:id/fix-prompt`: open findings, or one of them, as text for a coding agent. Holds no secret values and no code |
 | Findings | `GET /findings`, `GET /findings/:id`, `GET /waivers`. `POST /findings/:id/waivers` asks, and `POST /waivers/:id/decisions` and `POST /waivers/:id/end` answer it and end it. All four about waivers are closed to tokens |

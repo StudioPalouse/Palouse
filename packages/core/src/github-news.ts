@@ -1,6 +1,6 @@
 import { type Db, schema, type Tx, withScope } from "@palouse/db";
 import type { GitHub, RepoSummary } from "@palouse/ingest";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { SCAN_AGAIN, SCAN_PULL, SCAN_PUSH } from "./auto-scans.ts";
 import { missingPermissions, saveMissing } from "./github-checks.ts";
@@ -59,6 +59,7 @@ export async function takeGitHubNews(
               eq(scan.organizationId, organizationId),
               inArray(scan.repoId, repoIds),
               eq(scan.commit, again.commit),
+              ne(scan.kind, "outside"),
               again.scanId ? eq(scan.id, again.scanId) : undefined,
             ),
           )

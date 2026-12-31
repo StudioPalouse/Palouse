@@ -1,7 +1,7 @@
 import { type Db, schema, type Tx, withScope } from "@palouse/db";
 import { type GitHub, GitHubError } from "@palouse/ingest";
-import { type CheckResult, POLICY_CHECK_LABEL, type ReleaseOutcome } from "@palouse/schemas";
-import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { type CheckResult, checkLabel, type ReleaseOutcome } from "@palouse/schemas";
+import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm";
 import type { Job } from "./jobs.ts";
 import { addReport, sameCode } from "./release.ts";
 import { isOpen } from "./standing.ts";
@@ -52,7 +52,7 @@ export function checkText(about: {
   const { isPrivate, outcome, checks, findings } = about;
   const link = `[See it in Palouse](${about.url}). You have to sign in.`;
   if (!about.finished) return { title: "Palouse is scanning this code", summary: link };
-  const say = (c: CheckResult) => `${POLICY_CHECK_LABEL[c.check]}${c.findings ? ` (${c.findings})` : ""}`;
+  const say = (c: CheckResult) => `${checkLabel(c.check)}${c.findings ? ` (${c.findings})` : ""}`;
   const blocks = checks.filter((c) => c.result === "block");
   const warns = checks.filter((c) => c.result === "warn");
   const unsure = about.scanFailed || outcome === null || outcome === "unknown";
@@ -106,7 +106,8 @@ async function worst(tx: Tx, row: ScanRow): Promise<Listed[]> {
       and(
         eq(finding.organizationId, row.organizationId),
         eq(finding.appId, row.appId),
-        eq(finding.lastScanId, row.id),
+        // What the customer's own scanners found counts in the rules too.
+        or(eq(finding.lastScanId, row.id), sql`${finding.tools}->>0 like 'outside:%'`),
         isOpen,
       ),
     )

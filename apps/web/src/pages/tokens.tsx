@@ -17,6 +17,7 @@ const SCOPES: Record<TokenScope, [label: string, about: string]> = {
     "Can also add and change apps, start scans, send in use cases and artifacts for review, ask for AI tools, and record how much one is used",
   ],
   "build-context": ["Policies only", "Can read your policies, and no apps or findings"],
+  "results:write": ["Send scan results", "Can send what your own scanner found in one app, and can't read anything"],
 };
 const LASTS = [30, 90, TOKEN_MAX_DAYS];
 const refresh = () => queryClient.invalidateQueries({ queryKey: queries.tokens.queryKey });
@@ -72,9 +73,17 @@ export function AllTokens() {
 
 function Make({ onMade }: { onMade: (token: NewApiToken) => void }) {
   const [scope, setScope] = useState<TokenScope>("read");
+  const sends = scope === "results:write";
+  const apps = useQuery({ ...queries.apps, enabled: sends });
+  const choices = apps.data?.filter((a) => a.canEdit && a.source && a.status !== "retired") ?? [];
   const make = useMutation({
     mutationFn: (form: FormData) =>
-      api.createToken({ name: String(form.get("name")), scope, expiresInDays: Number(form.get("days")) }),
+      api.createToken({
+        name: String(form.get("name")),
+        scope,
+        ...(sends ? { appId: String(form.get("app")) } : {}),
+        expiresInDays: Number(form.get("days")),
+      }),
     onSuccess: async (token) => {
       onMade(token);
       await refresh();
@@ -108,6 +117,21 @@ function Make({ onMade }: { onMade: (token: NewApiToken) => void }) {
           </option>
         ))}
       </SelectField>
+      {sends &&
+        (apps.data && !choices.length ? (
+          <p>
+            None of your apps are linked to a repo. Link one first, so Palouse knows which code the results are about.
+          </p>
+        ) : (
+          <SelectField label="Which app?" name="app" required>
+            {choices.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </SelectField>
+        ))}
+      {apps.error && <Alert>{apps.error.message}</Alert>}
       <SelectField label="Stops working after" name="days" defaultValue="90">
         {LASTS.map((days) => (
           <option key={days} value={days}>
@@ -116,7 +140,7 @@ function Make({ onMade }: { onMade: (token: NewApiToken) => void }) {
         ))}
       </SelectField>
       {make.error && <Alert>{make.error.message}</Alert>}
-      <button type="submit" className="btn self-start" disabled={make.isPending}>
+      <button type="submit" className="btn self-start" disabled={make.isPending || (sends && !choices.length)}>
         Make token
       </button>
     </form>
@@ -166,7 +190,8 @@ function TokenList({ tokens, owners }: { tokens: ApiToken[]; owners?: boolean })
                 <div className="font-semibold">{t.name}</div>
                 <div className="small muted">
                   {owners && `${t.owner}. `}
-                  {SCOPES[t.scope][0]}. Ends in {t.ending}.
+                  {SCOPES[t.scope][0]}
+                  {t.app && ` for ${t.app.name}`}. Ends in {t.ending}.
                 </div>
                 <div className="small muted">
                   {t.lastUsedAt ? `Last used ${formatDay(t.lastUsedAt)}. ` : "Never used. "}
