@@ -63,9 +63,14 @@ const scan = async (appId: string, list: Sign[], complete = true) => {
       folder: "",
     })
     .returning();
-  const job = { id: row?.id ?? "", organizationId: orgId, appId, attempt: 1 } as NonNullable<
-    Awaited<ReturnType<typeof claimScan>>
-  >;
+  const job = {
+    id: row?.id ?? "",
+    organizationId: orgId,
+    appId,
+    attempt: 1,
+    checks: [],
+    unsure: [],
+  } as unknown as NonNullable<Awaited<ReturnType<typeof claimScan>>>;
   await finishScan(
     db,
     job,
@@ -83,6 +88,7 @@ const scan = async (appId: string, list: Sign[], complete = true) => {
       packages: null,
       source: null,
       review: null,
+      standards: null,
     },
   );
 };

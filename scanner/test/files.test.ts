@@ -169,10 +169,14 @@ describe("approved base images", () => {
 
 describe("what the server asks of a scan", () => {
   it("does nothing extra when it can't be read", () => {
-    const nothing = { review: false, baseImages: [] };
+    const nothing = { review: false, baseImages: [], standards: [] };
     for (const text of [undefined, "", "review", "null", '{"review":"yes","baseImages":"node"}']) {
       expect(readSettings(text)).toEqual(nothing);
     }
-    expect(readSettings('{"review":true,"baseImages":["node",5]}')).toEqual({ review: true, baseImages: ["node"] });
+    expect(readSettings('{"review":true,"baseImages":["node",5]}')).toEqual({
+      ...nothing,
+      review: true,
+      baseImages: ["node"],
+    });
   });
 });

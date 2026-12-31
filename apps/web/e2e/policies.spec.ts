@@ -1,3 +1,7 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { writeZip } from "../../cli/src/zip.ts";
 import { check, expect, test } from "./check.ts";
 import { colleague, newcomer } from "./newcomer.ts";
 
@@ -120,4 +124,83 @@ test("a policy starts from a topic, and a colleague's suggestion becomes its nex
   await member.context().close();
   await context.close();
   expect(errors.filter((e) => !e.includes("status of 401"))).toEqual([]);
+});
+
+test("a policy with checks shows which apps break it", async ({ browser }, info) => {
+  test.setTimeout(120_000);
+  const { page, context, errors, shot } = await newcomer(browser, info.project.name, "policy-checks", [/^Systems/]);
+  const looks = async (name: string) => {
+    await check(page);
+    await shot(name);
+  };
+  const box = await mkdtemp(join(tmpdir(), "palouse-e2e-"));
+  await writeFile(join(box, "index.ts"), "export const hello = 1;\n");
+  const zip = join(box, "notes.zip");
+  await writeZip(box, ["index.ts"], zip);
+  await page.goto("/apps/new/by-hand");
+  await page.getByLabel("Name", { exact: true }).fill("Notes");
+  await page.getByLabel("Risk tier").selectOption("team");
+  await page.getByRole("button", { name: "Add app" }).click();
+  const scan = async () => {
+    await page.getByLabel("Zip with the app's code").setInputFiles(zip);
+    await page.getByRole("button", { name: "Upload and scan" }).click();
+  };
+  await scan();
+  await expect(page.getByRole("heading", { name: "Scan a new version" })).toBeVisible({ timeout: 30_000 });
+  const app = page.url();
+
+  await page.goto("/policies");
+  await page.getByRole("link", { name: "Add policy" }).click();
+  await page.getByRole("button", { name: "Something else" }).click();
+  await page.getByLabel("Title").fill("Showing Markdown");
+  await page.getByLabel("What builders should do").fill("Use our own component, which cleans it first.");
+  await page.getByRole("button", { name: "Add a check" }).click();
+  const one = page.getByRole("group", { name: "Check 1" });
+  await one.getByLabel("Names").fill("marked\nshowdown\n");
+  await one.getByLabel("Severity").selectOption("High");
+  await page.getByRole("button", { name: "Add a check" }).click();
+  const two = page.getByRole("group", { name: "Check 2" });
+  await two.getByLabel("An app that follows it").selectOption("forbid_host");
+  await two.getByLabel("Names").fill("https://example.com");
+  await page.getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await two.getByLabel("Names").fill("*.example.com");
+  // Left empty, so it's left out.
+  await page.getByRole("button", { name: "Add a check" }).click();
+  const preview = page.getByRole("region", { name: "Apps that would break it" });
+  await expect(preview.getByText("1 app of the 1 that it's for")).toBeVisible();
+  await expect(preview.getByRole("listitem")).toHaveText("Notes: marked");
+  await looks("policy-checks-form");
+  await page.getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByRole("heading", { name: "Showing Markdown", level: 1 })).toBeVisible();
+  await expect(page.getByText("marked, showdown", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^None that Palouse knows of/)).toBeVisible();
+  const policy = page.url();
+
+  await page.goto(app);
+  await scan();
+  await expect(
+    page.getByText(/Policies that the app doesn.t follow \(1\)\. 1 policy check couldn.t be done/).first(),
+  ).toBeVisible({
+    timeout: 30_000,
+  });
+  await looks("policy-checks-app");
+  await page.goto(policy);
+  const apps = page.getByRole("region", { name: "Apps that break it or couldn't be checked" });
+  await expect(apps.getByRole("link", { name: /^Notes 1 finding\. Not everything could be checked/ })).toBeVisible();
+  await looks("policy-checks");
+  await page.goto("/policies");
+  await expect(page.getByRole("link", { name: /^Showing Markdown/ })).toContainText("1 app breaks it");
+  await looks("policy-checks-list");
+
+  await page.goto("/findings");
+  await page.getByRole("searchbox").fill("Breaks a policy");
+  await page.getByRole("link", { name: /Showing Markdown: marked/ }).click();
+  await expect(page.getByText(/^The app asks for marked\.\s+The policy says: Use our own component/)).toBeVisible();
+  await looks("policy-checks-finding");
+  await page.getByRole("link", { name: "Read the policy" }).click();
+  await expect(page.getByRole("heading", { name: /^Showing Markdown/, level: 1 })).toBeVisible();
+
+  await context.close();
+  expect(errors.filter((e) => !/status of 40[01]/.test(e))).toEqual([]);
 });

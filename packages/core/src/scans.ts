@@ -1,20 +1,24 @@
 import { type Db, schema, type Tx, withScope } from "@palouse/db";
-import type { ScanFinding, ScanReport } from "@palouse/sarif";
+import type { CheckedStandards, ScanFinding, ScanReport } from "@palouse/sarif";
 import {
+  type AskedCheck,
   type Finding,
   type FindingDetail,
   type FindingEventType,
   type FindingState,
+  isRequired,
   outsideName,
   type ReachCounts,
   type RuledOutDecisionInput,
   type Scan,
   type ScanKind,
+  type ScanStandards,
   type ScanStep,
   type ScanSummary,
   SEVERITIES,
   type SeverityCounts,
   toolLabel,
+  UNCHECKED_TEXT,
   type WaiverKind,
 } from "@palouse/schemas";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
@@ -36,6 +40,7 @@ import {
   sameCode,
 } from "./release.ts";
 import { recordSeen } from "./seen-systems.ts";
+import { checksFor } from "./standards.ts";
 import { isOpen, standing } from "./standing.ts";
 import { syncSystemApprovals } from "./system-needs.ts";
 import { ownerJoin, visibleTo } from "./visible.ts";
@@ -53,6 +58,8 @@ const {
   scanFinding,
   scanRun,
   sourceConnection,
+  standard,
+  standardVersion,
   user,
   waiver,
 } = schema;
@@ -352,6 +359,9 @@ export type ScanJob = {
   aiReview: boolean;
   /** Base images an admin approved. Read again for every scan too. */
   baseImages: string[];
+  /** What the policies for this app look for, and the titles of those that might be for it. Also read every time. */
+  checks: AskedCheck[];
+  unsure: string[];
 };
 
 /** What someone asked for goes first, then new code, which someone may be waiting for, then the nightly scans. */
@@ -440,6 +450,7 @@ export async function claimScan(db: Db, kind: "code" | "url" = "code"): Promise<
               },
         aiReview: !!org?.aiReview && (row.trigger === "manual" || (row.trigger === "push" && !!org.aiReviewPushes)),
         baseImages: org?.baseImages ?? [],
+        ...(row.kind === "url" ? { checks: [], unsure: [] } : await checksFor(tx, { organizationId }, row.appId)),
       };
     });
     if (job) return job;
@@ -569,12 +580,18 @@ async function isNews(tx: Tx, row: ScanRow, after: Record<string, unknown>) {
 }
 
 /** A pull request isn't the app, so nothing here touches the app's findings, status or notifications. */
-async function recordPull(tx: Tx, row: ScanRow, after: Record<string, unknown>, adds: ScanFinding[]) {
+async function recordPull(
+  tx: Tx,
+  row: ScanRow,
+  after: Record<string, unknown>,
+  adds: ScanFinding[],
+  standards: CheckedStandards | null = null,
+) {
   const [found] = await tx
     .select({ name: app.name })
     .from(app)
     .where(and(eq(app.organizationId, row.organizationId), eq(app.id, row.appId)));
-  await recordPullRelease(tx, row, after.result === "done" ? "done" : "failed", adds);
+  await recordPullRelease(tx, row, after.result === "done" ? "done" : "failed", adds, keptOf(standards));
   await audit(
     tx,
     { organizationId: row.organizationId, user: PALOUSE },
@@ -731,6 +748,42 @@ function judged(
   return { state: "open", review, decision: null, decidedBy: null, decidedAt: null };
 }
 
+const refOf = ({ standardId: id, version, kind }: AskedCheck) => ({ id, version, kind });
+/** What a scan keeps of it. What the policies said is in their versions. */
+const keptOf = (standards: CheckedStandards | null): ScanStandards | null =>
+  standards && {
+    asked: standards.asked.map(refOf),
+    unchecked: standards.unchecked.map(({ check, why }) => ({ ...refOf(check), why })),
+  };
+const uncheckedNotes = (standards: CheckedStandards | null) =>
+  [...Map.groupBy(standards?.unchecked ?? [], (u) => u.why)].map(([why, some]) => {
+    const titles = [...new Set(some.map((u) => u.check.title))];
+    const more = titles.length - 5;
+    return `Palouse couldn't check ${titles.length === 1 ? "this policy" : "these policies"}, because ${UNCHECKED_TEXT[why]}: ${titles.slice(0, 5).join(", ")}${more > 0 ? ` and ${more} more` : ""}. That doesn't count as a pass.`;
+  });
+/**
+ * What it means when a scan doesn't report a finding anymore. For one that broke a policy, that's only "resolved" when
+ * the scan looked for the same thing. Null keeps it, because nobody knows.
+ */
+function whyGone(
+  { standard: from }: Pick<FindingRow, "standard">,
+  standards: CheckedStandards | null | undefined,
+): "resolved" | "policy_changed" | null {
+  if (!from) return "resolved";
+  if (!standards) return null;
+  const names = (list: string[]) => list.map((n) => n.toLowerCase()).sort();
+  const asked = standards.asked.find(
+    (c) =>
+      c.standardId === from.id &&
+      c.kind === from.kind &&
+      (isRequired(c.kind)
+        ? names(c.names).join("\n") === names(from.names).join("\n")
+        : names(from.names).every((n) => names(c.names).includes(n))),
+  );
+  if (!asked) return "policy_changed";
+  return standards.unchecked.some((u) => u.check === asked) ? null : "resolved";
+}
+
 /** Why a scan doesn't count as a pass, and what to know about one that does. */
 function coverage(row: ScanRow, report: ScanReport, hidden: number, now: Date) {
   const broken = report.runs.filter((r) => !r.ok).map((r) => toolLabel(r.tool));
@@ -763,11 +816,23 @@ async function finishPull(
   const now = new Date();
   const mine = and(eq(finding.organizationId, organizationId), eq(finding.appId, appId), ne(finding.state, "resolved"));
   const known = await tx
-    .select({ fingerprint: finding.fingerprint, state: finding.state, tools: finding.tools, path: finding.path })
+    .select({
+      fingerprint: finding.fingerprint,
+      state: finding.state,
+      tools: finding.tools,
+      path: finding.path,
+      standard: finding.standard,
+    })
     .from(finding)
     .where(mine);
   const [compared] = await tx
-    .select({ status: scan.status, repoId: scan.repoId, branch: scan.branch, folder: scan.folder })
+    .select({
+      status: scan.status,
+      repoId: scan.repoId,
+      branch: scan.branch,
+      folder: scan.folder,
+      standards: scan.standards,
+    })
     .from(scan)
     .where(
       and(
@@ -782,29 +847,76 @@ async function finishPull(
   const before = new Set(known.map((f) => f.fingerprint));
   // What the live address really sends counts, as it does for the app.
   const live = report.findings.some(isHeaderGuess) && (await headersKnown(tx, organizationId, appId));
-  const adds = report.findings.filter((f) => !before.has(f.fingerprint) && !(live && isHeaderGuess(f)));
+  const isCompared = compared && sameCode(row, compared as { repoId: string; branch: string; folder: string });
+  // Nobody looked for these in the branch it wants to change, so nobody can say who broke them.
+  const isNewer = (c: { id: string; version: number; kind: string }) =>
+    !!isCompared &&
+    !compared.standards?.asked.some((a) => a.id === c.id && a.version === c.version && a.kind === c.kind);
+  const adds = report.findings.filter(
+    (f) => !before.has(f.fingerprint) && !(live && isHeaderGuess(f)) && !(f.standard && isNewer(f.standard)),
+  );
+  const standards = report.standards && {
+    ...report.standards,
+    unchecked: [
+      ...report.standards.unchecked,
+      ...report.standards.asked
+        .filter((c) => isNewer(refOf(c)) && !report.standards?.unchecked.some((u) => u.check === c))
+        .map((check) => ({ check, why: "new" as const })),
+    ],
+  };
   const finished = new Set(hidden ? [] : report.runs.filter((r) => r.ok && r.complete).map((r) => r.tool));
   const still = new Set(report.findings.map((f) => f.fingerprint));
   const skipped = new Set(report.skipped);
   const fixes = known.filter(
     (f) =>
-      f.state === "open" && !still.has(f.fingerprint) && !skipped.has(f.path) && f.tools.every((t) => finished.has(t)),
+      f.state === "open" &&
+      !still.has(f.fingerprint) &&
+      !skipped.has(f.path) &&
+      f.tools.every((t) => finished.has(t)) &&
+      whyGone(f, report.standards) === "resolved",
   ).length;
   for (const some of chunks(adds)) {
     await tx.insert(scanFinding).values(
-      some.map(({ fingerprint, category, severity, confidence, reach, title, message, path, line, snippet, link }) => ({
-        organizationId,
-        scanId: row.id,
-        ...{ fingerprint, category, severity, confidence, reach, title, message, path, line, snippet, link },
-      })),
+      some.map(
+        ({
+          fingerprint,
+          category,
+          severity,
+          confidence,
+          reach,
+          title,
+          message,
+          path,
+          line,
+          snippet,
+          link,
+          standard,
+        }) => ({
+          organizationId,
+          scanId: row.id,
+          ...{
+            fingerprint,
+            category,
+            severity,
+            confidence,
+            reach,
+            title,
+            message,
+            path,
+            line,
+            snippet,
+            link,
+            standard,
+          },
+        }),
+      ),
     );
   }
   await tx.insert(scanRun).values(report.runs.map(({ complete, ...r }) => ({ ...r, organizationId, scanId: row.id })));
   const { error, notes } = coverage(row, report, hidden, now);
-  const nothing =
-    !compared || !sameCode(row, compared as { repoId: string; branch: string; folder: string })
-      ? [`Nobody has scanned ${row.branch} yet, so everything here counts as new. Scan the app to compare them.`]
-      : [];
+  const nothing = !isCompared
+    ? [`Nobody has scanned ${row.branch} yet, so everything here counts as new. Scan the app to compare them.`]
+    : [];
   await tx
     .update(scan)
     .set({
@@ -812,7 +924,8 @@ async function finishPull(
       error,
       commit,
       files: report.files,
-      notes: [...nothing, ...notes],
+      notes: [...nothing, ...notes, ...uncheckedNotes(standards)],
+      standards: keptOf(standards),
       vulnerabilityDataAt: report.vulnerabilityDataAt,
       counts: {
         ...(Object.fromEntries(
@@ -825,7 +938,13 @@ async function finishPull(
       leaseUntil: null,
     })
     .where(and(eq(scan.organizationId, organizationId), eq(scan.id, row.id)));
-  await recordPull(tx, row, { result: error ? "failed" : "done", commit, opened: adds.length, resolved: fixes }, adds);
+  await recordPull(
+    tx,
+    row,
+    { result: error ? "failed" : "done", commit, opened: adds.length, resolved: fixes },
+    adds,
+    standards,
+  );
 }
 
 /**
@@ -835,7 +954,7 @@ async function finishPull(
 export async function storeFindings(
   tx: Tx,
   row: ScanRow,
-  report: Pick<ScanReport, "findings" | "runs" | "skipped">,
+  report: Pick<ScanReport, "findings" | "runs" | "skipped"> & Partial<Pick<ScanReport, "standards">>,
   { finished, fromLive = false, now }: { finished: Set<string>; fromLive?: boolean; now: Date },
 ) {
   const { organizationId, appId } = row;
@@ -850,6 +969,7 @@ export async function storeFindings(
           tools: finding.tools,
           ruleId: finding.ruleId,
           path: finding.path,
+          standard: finding.standard,
           review: finding.review,
           decision: finding.decision,
           decidedBy: finding.decidedBy,
@@ -865,6 +985,7 @@ export async function storeFindings(
   const asked = report.runs.some((r) => r.tool === "review");
   const values = (f: ScanFinding) => ({
     ...f,
+    standard: f.standard ?? null,
     ...judged(f, before.get(f.fingerprint), asked),
     organizationId,
     appId,
@@ -895,6 +1016,7 @@ export async function storeFindings(
           snippet: latest("snippet"),
           package: latest("package"),
           link: latest("link"),
+          standard: latest("standard"),
           tools: latest("tools"),
           review: latest("review"),
           state: latest("state"),
@@ -922,7 +1044,8 @@ export async function storeFindings(
       !still.has(f.fingerprint) &&
       !skipped.has(f.path) &&
       !(fromLive && isHeaderGuess(f)) &&
-      f.tools.every((t) => finished.has(t)),
+      f.tools.every((t) => finished.has(t)) &&
+      whyGone(f, report.standards),
   );
   for (const some of chunks(gone)) {
     const ids = some.map((f) => f.id);
@@ -930,7 +1053,7 @@ export async function storeFindings(
       .update(finding)
       .set({ state: "resolved" })
       .where(and(eq(finding.organizationId, organizationId), inArray(finding.id, ids)));
-    for (const id of ids) event(id, "resolved");
+    for (const f of some) event(f.id, whyGone(f, report.standards) ?? "resolved");
   }
   // Not fixed: the live address has the answer now. What a person decided about one stays as it is.
   const replaced = fromLive ? [...before.values()].filter((f) => f.state === "open" && isHeaderGuess(f)) : [];
@@ -1003,6 +1126,11 @@ export function finishScan(
     if (row.kind === "code" && report.packages && !hidden) await recordPackages(tx, row, report.packages, now);
 
     const { error, notes } = coverage(row, report, hidden, now);
+    const maybe = job.unsure.length
+      ? [
+          `Something about this app isn't known, such as the data it works with, so Palouse didn't check these policies: ${job.unsure.join(", ")}.`,
+        ]
+      : [];
     const counts = {
       ...(await openCounts(tx, organizationId, [appId])).bySeverity(appId),
       opened: events.filter((e) => e.type === "opened" || e.type === "reopened").length,
@@ -1015,7 +1143,8 @@ export function finishScan(
         error,
         commit,
         files: report.files,
-        notes,
+        notes: [...notes, ...uncheckedNotes(report.standards), ...maybe],
+        standards: keptOf(report.standards),
         vulnerabilityDataAt: report.vulnerabilityDataAt,
         counts,
         review: report.review,
@@ -1324,6 +1453,33 @@ export function decideRuledOut(ctx: Context, id: string, { decision }: RuledOutD
   });
 }
 
+/** The version that the finding came from, and which one counts now. */
+async function policyOf(
+  tx: Tx,
+  { organizationId }: Context,
+  from: NonNullable<FindingRow["standard"]>,
+): Promise<FindingDetail["standard"]> {
+  const [found] = await tx
+    .select({
+      title: sql<string>`${standardVersion.content}->>'title'`,
+      live: standard.version,
+      gone: standard.deletedAt,
+    })
+    .from(standardVersion)
+    .innerJoin(
+      standard,
+      and(eq(standard.organizationId, standardVersion.organizationId), eq(standard.id, standardVersion.standardId)),
+    )
+    .where(
+      and(
+        eq(standardVersion.organizationId, organizationId),
+        eq(standardVersion.standardId, from.id),
+        eq(standardVersion.version, from.version),
+      ),
+    );
+  return found ? { ...from, title: found.title, live: found.gone ? null : found.live } : null;
+}
+
 export const getFinding = (ctx: Context, id: string): Promise<FindingDetail> =>
   inTenant(ctx, (tx) => detailOf(tx, ctx, id));
 async function detailOf(tx: Tx, ctx: Context, id: string): Promise<FindingDetail> {
@@ -1358,6 +1514,7 @@ async function detailOf(tx: Tx, ctx: Context, id: string): Promise<FindingDetail
     message: row.message,
     snippet: row.snippet,
     link: row.link,
+    standard: row.standard && (await policyOf(tx, ctx, row.standard)),
     tools: row.tools,
     review: row.review,
     decision:

@@ -1,11 +1,11 @@
 import {
   type App,
   type CheckResult,
-  checkLabel,
   type FindingDetail as Detail,
   type Finding,
   type FindingCategory,
   type FindingReview,
+  failText,
   outsideLabel,
   type Priority,
   packageAdvice,
@@ -36,6 +36,7 @@ const CATEGORY: Record<FindingCategory, string> = {
   dependencies: "Package with a known flaw",
   code: "Unsafe code",
   config: "Unsafe setting",
+  standards: "Breaks a policy",
 };
 const CONFIDENCE = { high: "High", medium: "Medium", low: "Low, so check it first" };
 /** Whether it can affect the app that people use, in words. */
@@ -288,7 +289,12 @@ export function FindingDetail() {
             <div className="flex flex-wrap items-center gap-3">
               <h2>{f.state === "false_positive" ? "What was found" : "What to do"}</h2>
               <Severity level={f.severity} />
-              {f.state === "resolved" && <State icon="ok" tone="ok" label="Fixed" />}
+              {f.state === "resolved" &&
+                (f.events[0]?.type === "policy_changed" ? (
+                  <State icon="none" tone="muted" label="Not checked for anymore" />
+                ) : (
+                  <State icon="ok" tone="ok" label="Fixed" />
+                ))}
               {f.state === "cleared" && <State icon="none" tone="muted" label="Cleared" />}
               {f.state === "ruled_out" && <State icon="none" tone="muted" label="Ruled out" />}
               {f.state === "waived" && <State icon="wait" tone="muted" label="Accepted for now" />}
@@ -300,13 +306,24 @@ export function FindingDetail() {
             ) : (
               <>
                 {f.review && <p className="max-w-[70ch] [overflow-wrap:anywhere]">{f.review.priorityReason}</p>}
-                <p className="max-w-[70ch] [overflow-wrap:anywhere]">{f.review?.fix ?? f.message}</p>
+                <p className="max-w-[70ch] whitespace-pre-line [overflow-wrap:anywhere]">
+                  {f.review?.fix ?? f.message}
+                </p>
               </>
             )}
             {f.link && (
               <a href={f.link} target="_blank" rel="noreferrer" className="self-start">
                 Read more about this
               </a>
+            )}
+            {f.standard && f.standard.live !== null && (
+              <Link
+                to="/policies/$id/versions/$version"
+                params={{ id: f.standard.id, version: String(f.standard.version) }}
+                className="inline-flex min-h-6 items-center self-start"
+              >
+                Read the policy
+              </Link>
             )}
             {f.state === "open" && <CopyPrompt appId={f.app.id} findingId={f.id} />}
           </section>
@@ -351,8 +368,22 @@ export function FindingDetail() {
                   <dd>{f.package.ids.join(", ")}</dd>
                 </>
               )}
-              <dt>Affects the live app</dt>
-              <dd>{reachText(f)}</dd>
+              {f.standard ? (
+                <>
+                  <dt>Policy</dt>
+                  <dd className="[overflow-wrap:anywhere]">
+                    {f.standard.title}, version {f.standard.version}
+                    {f.standard.live === null
+                      ? ". It was deleted since"
+                      : f.standard.live !== f.standard.version && `. Version ${f.standard.live} is live now`}
+                  </dd>
+                </>
+              ) : (
+                <>
+                  <dt>Affects the live app</dt>
+                  <dd>{reachText(f)}</dd>
+                </>
+              )}
               {f.review?.usage && (
                 <>
                   <dt>Imported by your code</dt>
@@ -398,6 +429,7 @@ export function FindingDetail() {
                         reopened: "Came back",
                         ruled_out: "Ruled out",
                         cleared: "Cleared",
+                        policy_changed: "The policy was changed or removed, or isn't for this app anymore",
                         agreed: "A reviewer agreed that it's not a problem",
                         rejected: "A reviewer kept it open",
                       }[e.type]
@@ -782,8 +814,7 @@ export function RuleResults({ checks, all = false }: { checks: CheckResult[]; al
           </span>
           <span className="min-w-0">
             <strong>{{ block: "Blocks", warn: "Warning", pass: "Pass" }[c.result]}:</strong>{" "}
-            {c.result === "pass" ? passLabel(c.check) : checkLabel(c.check)}
-            {c.findings > 0 && ` (${c.findings})`}
+            {c.result === "pass" ? passLabel(c.check) : failText(c)}
             {c.waiting > 0 &&
               `. The AI review ruled out ${c.waiting === c.findings ? (c.waiting === 1 ? "it" : "all of them") : c.waiting}, and a reviewer has to agree`}
           </span>
@@ -861,6 +892,15 @@ function PullResult({ scan, adds }: { scan: Scan; adds: NonNullable<Scan["adds"]
                   </summary>
                   <div className="flex flex-col gap-3 border-t border-(--line) p-4">
                     <p className="max-w-[70ch] whitespace-pre-line [overflow-wrap:anywhere]">{f.message}</p>
+                    {f.standard && (
+                      <Link
+                        to="/policies/$id/versions/$version"
+                        params={{ id: f.standard.id, version: String(f.standard.version) }}
+                        className="inline-flex min-h-6 items-center self-start"
+                      >
+                        Read the policy
+                      </Link>
+                    )}
                     {f.snippet && <Code snippet={f.snippet} line={f.line} />}
                   </div>
                 </details>

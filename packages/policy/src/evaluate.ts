@@ -39,6 +39,11 @@ export type PolicyFacts = {
    */
   sensitiveSystems?: number;
   /**
+   * How many checks of the organization's policies the last scan couldn't answer. Left out when it was asked nothing, or
+   * nobody looked, and then the check is only in the result when something breaks a policy.
+   */
+  standards?: { unchecked: number };
+  /**
    * The last result from each of the customer's own scanners, for the code that the app is linked to now. Left out where
    * nobody looked, as for a pull request, and then checks for a scanner aren't in the result.
    */
@@ -55,7 +60,7 @@ const DAY = 86_400_000;
 const sum = (list: PolicyFinding[]) => list.reduce((n, f) => n + f.count, 0);
 
 function matches(check: PolicyCheck, f: PolicyFinding): boolean {
-  if (check === "secrets") return f.category === "secrets";
+  if (check === "secrets" || check === "standards") return f.category === check;
   const least = check.slice("severity>=".length) as Severity;
   // Listed from the most serious down.
   return SEVERITIES.indexOf(f.severity) <= SEVERITIES.indexOf(least);
@@ -78,15 +83,21 @@ function run(check: PolicyCheck, level: "block" | "warn", facts: PolicyFacts, se
     return result(last?.result !== "done" || old(last.finishedAt));
   }
   if (check === "sensitive-systems") return result(!!facts.sensitiveSystems, facts.sensitiveSystems);
-  const found = facts.findings.filter((f) => f.count > 0 && matches(check, f));
-  const open = found.filter((f) => f.state === "open");
-  if (level === "warn") return result(open.length > 0, sum(open));
-  const sure = found.filter((f) => f.confidence !== "low");
-  // Would have blocked, so it still does until a person agrees with the AI review.
-  const waiting = sure.filter((f) => f.state === "ruled_out");
-  const blocking = [...sure.filter((f) => f.state === "open"), ...waiting];
-  if (blocking.length) return result(true, sum(blocking), sum(waiting));
-  return open.length ? { ...result(true, sum(open)), result: "warn" as const } : result(false);
+  const unchecked = check === "standards" ? (facts.standards?.unchecked ?? 0) : 0;
+  if (unchecked) return { ...byFindings(), result: level, unchecked };
+  return byFindings();
+
+  function byFindings(): CheckResult {
+    const found = facts.findings.filter((f) => f.count > 0 && matches(check, f));
+    const open = found.filter((f) => f.state === "open");
+    if (level === "warn") return result(open.length > 0, sum(open));
+    const sure = found.filter((f) => f.confidence !== "low");
+    // Would have blocked, so it still does until a person agrees with the AI review.
+    const waiting = sure.filter((f) => f.state === "ruled_out");
+    const blocking = [...sure.filter((f) => f.state === "open"), ...waiting];
+    if (blocking.length) return result(true, sum(blocking), sum(waiting));
+    return open.length ? { ...result(true, sum(open)), result: "warn" as const } : result(false);
+  }
 }
 
 /** What the rules say about an app. Depends only on what it's given, so the same facts always give the same answer. */
@@ -94,7 +105,9 @@ export function evaluate({ tier, settings }: Snapshot, facts: PolicyFacts): Omit
   const looked = (c: PolicyCheck) =>
     c === "sensitive-systems"
       ? facts.sensitiveSystems !== undefined
-      : !isScannerCheck(c) || facts.scanners !== undefined;
+      : c === "standards"
+        ? facts.standards !== undefined || facts.findings.some((f) => f.category === "standards" && f.count > 0)
+        : !isScannerCheck(c) || facts.scanners !== undefined;
   const checks = [
     ...tier.block.filter(looked).map((c) => run(c, "block", facts, settings)),
     ...tier.warn.filter(looked).map((c) => run(c, "warn", facts, settings)),

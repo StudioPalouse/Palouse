@@ -9,6 +9,8 @@ Each has an `expected-findings.json`, which `scripts/check-fixtures.sh` compares
 
 `expected-findings.json` is left out of the scan.
 
+`policies` breaks each kind of check that a policy can have, and `policies-fixed` follows them all. What to check is in their `policy-checks.json`, which is left out of the scan too. Both have the old names in tests, sample data and documents, which don't count.
+
 ## Fixed copies
 
 Each app has a fixed copy beside it, such as `react-supabase-fixed`: the same app, with every planted flaw fixed the way we'd tell a builder to fix it. Rules have to stay quiet on these. Their `expected-findings.json` says `"fixed": true` and expects no findings.

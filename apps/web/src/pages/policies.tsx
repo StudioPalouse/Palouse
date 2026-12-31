@@ -41,6 +41,10 @@ export function SecurityPolicy() {
           calls, each with its file and line. We don't keep a setting's value or the rest of an address.
         </li>
         <li>
+          If your policies have checks, each scan looks for the packages, imports and web hosts they name. A finding
+          keeps the file, the line and the name from your policy, not the rest of an address.
+        </li>
+        <li>
           We keep the names and versions of the packages in your lockfiles, from the last scan that could read them.
           Members see them only for apps whose findings they can see.
         </li>
@@ -327,6 +331,7 @@ export function AiPolicy() {
           Each of those scans sends the app's code and findings to Anthropic, the company that makes Claude. Test files
           and installed packages are left out. We don't send names or account details, but your code may contain some.
         </li>
+        <li>What a scan finds about your own policies isn't sent as a finding, and Claude can't rule it out.</li>
         <li>
           Secrets that our scanners find are taken out first, and so are the values in settings files. A secret that
           they miss would be sent.

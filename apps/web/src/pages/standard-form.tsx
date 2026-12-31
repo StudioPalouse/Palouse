@@ -1,9 +1,12 @@
 import {
   BUILDER_TOOLS,
   type BuilderTool,
+  CHECK_KINDS,
+  CHECK_LABEL,
   CLASSIFICATIONS,
   mergeStandard,
   RISK_TIERS,
+  SEVERITIES,
   STANDARD_TOPICS,
   type StandardContent,
   standardContent,
@@ -15,7 +18,7 @@ import { useState } from "react";
 import { api, queries } from "../api.ts";
 import { CLASS_LABEL, TIER_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
-import { contentOf, fieldNames, refreshStandards } from "./standard.tsx";
+import { contentOf, fieldNames, filledChecks, Preview, refreshStandards, SEVERITY } from "./standard.tsx";
 
 /** Everything left empty. The guidance has to be written before it can be sent. */
 const EMPTY: StandardContent = { ...standardContent.parse({ title: "x", guidance: "x" }), title: "", guidance: "" };
@@ -255,7 +258,7 @@ function StandardForm({
     mutationFn: (words: string) => {
       // A row that was added and never filled in says nothing.
       const filled = (list: StandardContent["use"]) => list.filter((x) => x.name.trim() || x.package || x.note);
-      return send({ ...c, use: filled(c.use), avoid: filled(c.avoid) }, words);
+      return send({ ...c, use: filled(c.use), avoid: filled(c.avoid), checks: filledChecks(c.checks) }, words);
     },
     onError: refreshStandards,
   });
@@ -312,6 +315,7 @@ function StandardForm({
         <Rows title="Use" list={c.use} onChange={(use) => set({ use })} />
         <Rows title="Avoid" list={c.avoid} onChange={(avoid) => set({ avoid })} />
       </section>
+      <Checks list={c.checks} onChange={(checks) => set({ checks })} />
       <section className="card flex flex-col gap-4 p-5" aria-labelledby="who-for">
         <div>
           <h2 id="who-for">Who it's for</h2>
@@ -394,6 +398,7 @@ function StandardForm({
           )}
         </SelectField>
       </section>
+      {publishes && <Preview content={c} />}
       <section className="card flex flex-col items-start gap-4 p-5" aria-label={publishes ? "Publish" : "Send"}>
         <div className="w-full">
           {publishes ? (
@@ -415,6 +420,87 @@ function StandardForm({
         </button>
       </section>
     </form>
+  );
+}
+
+const hintFor = (kind: StandardContent["checks"][number]["kind"]) =>
+  kind.endsWith("_package")
+    ? "The name in a package list, one on each line. End with a star for all that start the same, such as @aws-sdk/*."
+    : kind.endsWith("_import")
+      ? "What the code imports, one on each line, such as firebase/auth."
+      : "The host, one on each line, such as api.example.com or *.example.com. Leave out https and the path.";
+/** What a scan looks for. Without any, the policy is guidance. */
+function Checks({
+  list,
+  onChange,
+}: {
+  list: StandardContent["checks"];
+  onChange: (list: StandardContent["checks"]) => void;
+}) {
+  const change = (at: number, more: Partial<StandardContent["checks"][number]>) =>
+    onChange(list.map((x, i) => (i === at ? { ...x, ...more } : x)));
+  return (
+    <section className="card flex flex-col gap-4 p-5" aria-labelledby="checks">
+      <div>
+        <h2 id="checks">What Palouse checks</h2>
+        <p className="small muted">
+          Every scan can look for packages, imports and web addresses. Without a check, the policy is guidance.
+        </p>
+      </div>
+      {list.map((x, i) => (
+        <fieldset
+          // biome-ignore lint/suspicious/noArrayIndexKey: a row is its place in the list until it's saved
+          key={i}
+          className="flex flex-col gap-3 rounded-(--radius-control) border border-(--line) p-3"
+          aria-label={`Check ${i + 1}`}
+        >
+          <SelectField
+            label="An app that follows it"
+            value={x.kind}
+            onChange={(e) => change(i, { kind: e.target.value as typeof x.kind })}
+          >
+            {CHECK_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {CHECK_LABEL[k]}
+              </option>
+            ))}
+          </SelectField>
+          <TextArea
+            label="Names"
+            hint={hintFor(x.kind)}
+            value={x.names.join("\n")}
+            onChange={(e) => change(i, { names: e.target.value.split("\n") })}
+            rows={3}
+            autoCapitalize="off"
+            spellCheck={false}
+          />
+          <SelectField
+            label="Severity"
+            value={x.severity}
+            onChange={(e) => change(i, { severity: e.target.value as typeof x.severity })}
+          >
+            {SEVERITIES.map((s) => (
+              <option key={s} value={s}>
+                {SEVERITY[s]}
+              </option>
+            ))}
+          </SelectField>
+          <button type="button" className="btn self-start" onClick={() => onChange(list.filter((_, at) => at !== i))}>
+            Remove
+          </button>
+        </fieldset>
+      ))}
+      {list.length < 10 && (
+        <button
+          type="button"
+          className="btn self-start"
+          onClick={() => onChange([...list, { kind: "forbid_package", names: [], severity: "medium" }])}
+        >
+          <Icon name="plus" />
+          Add a check
+        </button>
+      )}
+    </section>
   );
 }
 

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import {
+  type AskedCheck,
   compareVersions,
   type FindingReview,
+  isRequired,
   type ListedPackage,
   PACKAGE_GAPS,
   type Package,
@@ -9,6 +11,8 @@ import {
   packageAdvice,
   type Reach,
   type ScanReview,
+  type StandardRef,
+  type WhyUnchecked,
 } from "@palouse/schemas";
 import { z } from "zod";
 
@@ -20,7 +24,7 @@ export * from "./outside.ts";
  */
 export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 export type Severity = (typeof SEVERITIES)[number];
-export type Category = "secrets" | "dependencies" | "code" | "config";
+export type Category = "secrets" | "dependencies" | "code" | "config" | "standards";
 export type Confidence = "high" | "medium" | "low";
 export type { Package };
 export type ScanFinding = {
@@ -41,6 +45,8 @@ export type ScanFinding = {
   link: string | null;
   tools: string[];
   review: FindingReview | null;
+  /** The policy that it breaks. Only our own checks of the organization's policies have one. */
+  standard?: StandardRef;
 };
 export type ToolRun = {
   tool: string;
@@ -71,7 +77,10 @@ export type ScanReport = {
   source: Source | null;
   /** What the AI review said, once it has run. */
   review: ScanReview | null;
+  /** Which policies it was asked to check, and why some of them weren't. Null when it couldn't be asked. */
+  standards: CheckedStandards | null;
 };
+export type CheckedStandards = { asked: AskedCheck[]; unchecked: { check: AskedCheck; why: WhyUnchecked }[] };
 
 export const TOOLS = ["gitleaks", "opengrep", "trivy", "osv-scanner", "palouse"] as const;
 /** Good advice about keeping an app running. Nobody can attack an app because it's missing. */
@@ -114,6 +123,8 @@ const result = z.object({
     .object({
       confidence: z.enum(["high", "medium", "low"]).optional().catch(undefined),
       severity: z.enum(SEVERITIES).optional().catch(undefined),
+      check: z.number().int().nonnegative().optional().catch(undefined),
+      name: z.string().nullish().catch(undefined),
     })
     .optional()
     .catch(undefined),
@@ -226,6 +237,12 @@ const output = z.object({
   /** Missing from scanners that don't look for it. A bad one never costs a scan its findings. */
   signs: signs.nullish().catch(null),
   packages: packages.nullish().catch(null),
+  /** One for each policy check that it was asked to do, in the same order. */
+  standards: z
+    .array(z.object({ ok: z.boolean(), why: z.enum(["packages", "code", "many"]).nullable() }))
+    .max(1_000)
+    .nullish()
+    .catch(null),
   /** Only when it was asked for. */
   source: source.optional(),
   /** Reported files that aren't part of the running app. Missing from scanners that don't check. */
@@ -274,6 +291,37 @@ const SECRET_ADVICE =
   "Anyone who can see this code can use it. Make a new one, turn this one off, and keep the new one in a secret store. Deleting the line isn't enough, because old versions of the code still have it.";
 
 type Draft = Omit<ScanFinding, "fingerprint" | "review"> & { tool: string; key: string[] };
+
+const POLICY_RULE = "palouse-standard";
+/**
+ * What breaks a policy. The scanner only says which check and where. Its title, guidance and severity come from the
+ * policy itself, so nothing in a repository can change them. Null when it's about a check that nobody asked for.
+ */
+function fromStandard(r: Result, asked: AskedCheck[]): Draft | null {
+  const check = asked[r.properties?.check ?? -1];
+  const name = r.properties?.name;
+  if (!check || (isRequired(check.kind) ? name != null : !check.names.includes(name ?? ""))) return null;
+  const names = name ? [name] : check.names;
+  const { path, line, snippet } = place(r);
+  const { standardId, version, kind, title, guidance, severity } = check;
+  return {
+    tool: "palouse",
+    tools: ["palouse"],
+    // Without the code or the version, so its history goes on when the policy gets better words.
+    key: [POLICY_RULE, standardId, kind, ...names.map((n) => n.toLowerCase()).sort(), "", name ? path : ""],
+    category: "standards",
+    severity,
+    confidence: r.properties?.confidence ?? "high",
+    reach: null,
+    ruleId: `${POLICY_RULE}:${kind}`,
+    title: clean(`${title}: ${name ? "" : "missing "}${names.join(" or ")}`, 200),
+    message: cleanLines(`${clean(r.message.text, 500)}\n\nThe policy says: ${guidance}`, 2_000),
+    ...{ path, line, snippet },
+    package: null,
+    link: null,
+    standard: { id: standardId, version, kind, names },
+  };
+}
 
 function place(r: Result) {
   const at = r.locations[0]?.physicalLocation;
@@ -415,7 +463,8 @@ function mergePackages(drafts: Draft[], origins: Map<string, { via: string[]; li
     });
 }
 
-export function readScan(raw: unknown): ScanReport {
+/** `asked` are the policy checks that went along with the scan. */
+export function readScan(raw: unknown, asked: AskedCheck[] = []): ScanReport {
   const failed = (error: string): ScanReport => ({
     error,
     runs: [],
@@ -429,6 +478,7 @@ export function readScan(raw: unknown): ScanReport {
     packages: null,
     source: null,
     review: null,
+    standards: null,
   });
   const parsed = output.safeParse(raw);
   if (!parsed.success) return failed("The scanner's results couldn't be read");
@@ -437,6 +487,8 @@ export function readScan(raw: unknown): ScanReport {
 
   const drafts: Draft[] = [];
   const advice = new Map<string, Set<string>>();
+  /** Checks with a result that makes no sense, so their answer can't be trusted either. */
+  let odd = false;
   const runs = TOOLS.map((tool): ToolRun => {
     const sent = data.tools.find((t) => t.name === tool);
     if (!sent) return { tool, version: "unknown", ok: false, ms: 0, error: "It didn't run", complete: false };
@@ -448,6 +500,12 @@ export function readScan(raw: unknown): ScanReport {
       const rules = new Map(about?.driver.rules.map((r) => [r.id, r]));
       for (const r of results) {
         const rule = rules.get(r.ruleId);
+        if (tool === "palouse" && r.ruleId === POLICY_RULE) {
+          const broken = fromStandard(r, asked);
+          if (broken) drafts.push(broken);
+          else odd = true;
+          continue;
+        }
         const isPackage = tool === "osv-scanner" || (tool === "trivy" && /^Installed Version: /m.test(r.message.text));
         const draft = isPackage ? fromPackage(tool, r, rule) : fromCode(tool, r, rule);
         if (!draft) return { ...run, ok: false, error: "Its results couldn't be read" };
@@ -511,6 +569,14 @@ export function readScan(raw: unknown): ScanReport {
   if (all.length > findings.length || runs.some((r) => r.ok && !r.complete)) {
     notes.push(`There were too many findings to keep them all, so this shows ${findings.length} of them.`);
   }
+  const own = runs.find((r) => r.tool === "palouse");
+  const answers = data.standards;
+  // Not from a scanner that's too old to know about them, and not from one that left something out.
+  const answered = own?.ok && own.complete && safe && !odd && all.length === findings.length;
+  const unchecked = asked.flatMap((check, i): CheckedStandards["unchecked"] => {
+    const answer = answered && answers?.length === asked.length ? answers[i] : undefined;
+    return answer?.ok ? [] : [{ check, why: answer?.why ?? "failed" }];
+  });
   const cut = all.length > findings.length || !safe || data.files.skipped.length > MAX_SKIPPED;
   return {
     error: null,
@@ -529,6 +595,7 @@ export function readScan(raw: unknown): ScanReport {
     packages: safe && data.packages ? readPackages(data.packages) : null,
     source: (safe && data.source) || null,
     review: null,
+    standards: { asked, unchecked },
   };
 }
 
@@ -582,6 +649,7 @@ export function readUrlCheck(raw: unknown): ScanReport {
     packages: null,
     source: null,
     review: null,
+    standards: null,
   };
   if (!data) return { ...report, error: "The check's results couldn't be read" };
   if (data.error) return { ...report, error: clean(data.error, 500) };

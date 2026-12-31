@@ -12,6 +12,7 @@ import {
 } from "@palouse/policy";
 import {
   checkLabel,
+  failText,
   type PolicyVersionRef,
   type PolicyView,
   type PublishRulesInput,
@@ -106,7 +107,9 @@ export function previewPolicy(ctx: Context, yaml: string): Promise<RulesPreview>
         riskTier,
         from: release.outcome,
         to: next.outcome,
-        because: next.checks.filter((c) => c.result === "block").map((c) => checkLabel(c.check)),
+        because: next.checks
+          .filter((c) => c.result === "block")
+          .map((c) => (c.findings ? checkLabel(c.check) : failText(c))),
       };
     });
     const changes = all.filter((a) => a.from !== a.to);

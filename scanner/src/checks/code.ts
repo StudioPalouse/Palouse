@@ -141,6 +141,9 @@ const SETTINGS = /(^|\/)\.env(\.[^/]+)?$/;
 /** Large data files are never a service account. */
 const MAX_DATA = 100_000;
 const DOCKER = /(^|\/)((Docker|Container)file(\.(?!dockerignore$)[^/]+)?|[^/]+\.dockerfile)$/i;
+/** Code in languages that nothing here reads. */
+const OTHER_CODE =
+  /\.(go|rb|java|kts?|scala|cs|fs|vb|php|rs|swift|mm?|c|cc|cpp|h|hpp|dart|exs?|erl|clj|lua|pl|r|jl|groovy)$/i;
 /** Python lists of packages. */
 const LISTS = /(^|\/)(requirements[\w.-]*\.txt|pyproject\.toml)$/;
 const isManifest = (path: string) => /(^|\/)package\.json$/.test(path);
@@ -171,10 +174,16 @@ export class Project {
   readonly settings = new Map<string, string>();
   readonly lists = new Map<string, string>();
   readonly dockerfiles = new Map<string, string>();
+  /** Code in other languages, when someone asked for it. */
+  readonly others = new Map<string, string>();
   /** The packages that each package.json lists, by its folder. */
   readonly manifests = new Map<string, Set<string>>();
 
   add(path: string, text: string) {
+    if (OTHER_CODE.test(path)) {
+      this.others.set(path, text);
+      return;
+    }
     if (isManifest(path)) {
       const folder = path.slice(0, -"package.json".length);
       try {
@@ -220,7 +229,7 @@ export class Project {
     }
   }
 
-  static async read(folder: string): Promise<Project> {
+  static async read(folder: string, { others = false } = {}): Promise<Project> {
     const root = resolve(folder);
     const project = new Project();
     const all = (await readdir(root, { recursive: true, withFileTypes: true }))
@@ -231,9 +240,10 @@ export class Project {
     const isCode = (p: string) => (SOURCE.test(p) || TEXTS.test(p) || HOSTS.test(p) || isManifest(p)) && !SKIP.test(p);
     const isMore = (p: string) =>
       !isCode(p) && (PAGES.test(p) || SETTINGS.test(p) || LISTS.test(p) || DOCKER.test(p) || p.endsWith(".json"));
+    const more = [...all.filter(isMore), ...(others ? all.filter((p) => OTHER_CODE.test(p)) : [])];
     let total = 0;
     // The rest comes last, so a folder full of pages never takes the room of the app's own code.
-    for (const path of [...all.filter(isCode), ...all.filter(isMore)]) {
+    for (const path of [...all.filter(isCode), ...more]) {
       const file = join(root, path);
       const info = await lstat(file).catch(() => null);
       if (!isCode(path) && path.endsWith(".json") && (info?.size ?? 0) > MAX_DATA) continue;

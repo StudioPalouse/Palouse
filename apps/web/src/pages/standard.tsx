@@ -1,21 +1,27 @@
 import {
   BUILDER_TOOLS,
+  CHECK_LABEL,
+  type ChecksPreview,
+  checkText,
+  isPackageCheck,
   type ProposalState,
+  previewChecksInput,
   type Standard,
   type StandardContent,
   type StandardPage,
   type StandardProposal,
   type StandardProposalDetail,
+  type StandardResult,
   standardChanges,
   standardContent,
   standardText,
 } from "@palouse/schemas";
 import { Alert, Icon, type IconName, Loading, TextArea, TextField } from "@palouse/ui";
-import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
-import { CLASS_LABEL, formatMoment, TIER_LABEL } from "../format.ts";
+import { CLASS_LABEL, formatMoment, plural, TIER_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { lineDiff } from "../line-diff.ts";
 
@@ -30,6 +36,8 @@ export const refreshStandards = () =>
 export const contentOf = (s: StandardContent): StandardContent =>
   Object.fromEntries(Object.keys(standardContent.shape).map((k) => [k, s[k as Field]])) as StandardContent;
 
+export const SEVERITY = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
+
 const FIELD: Record<Field, string> = {
   title: "Title",
   topic: "Topic",
@@ -39,6 +47,7 @@ const FIELD: Record<Field, string> = {
   required: "Required",
   owner: "Owner",
   appliesTo: "Who it's for",
+  checks: "What Palouse checks",
 };
 /** "Guidance and owner" */
 export const fieldNames = (fields: Field[]) =>
@@ -74,6 +83,8 @@ function asText(field: Field, c: StandardContent, names: Names): string {
           .map(([label, value]) => `${label}: ${value}`)
           .join("\n") || "Every app"
       );
+    case "checks":
+      return c.checks.map((x) => `${checkText(x)} (${SEVERITY[x.severity]})`).join("\n");
     default:
       return c[field];
   }
@@ -175,10 +186,34 @@ function Body({ content: c, names }: { content: StandardContent; names: Names })
           <dd className="[overflow-wrap:anywhere]">{ownerOf(c, names)}</dd>
           <dt>Topic</dt>
           <dd className="[overflow-wrap:anywhere]">{c.topic || "None"}</dd>
-          <dt>Checked</dt>
-          <dd>No. It's guidance, and Palouse doesn't look for it in code yet</dd>
+          {!c.checks.length && (
+            <>
+              <dt>Checked</dt>
+              <dd>No. It's guidance, so Palouse doesn't look for it in code</dd>
+            </>
+          )}
         </dl>
       </section>
+      {c.checks.length > 0 && (
+        <section className="card flex flex-col gap-3 p-5">
+          <h2>What Palouse checks</h2>
+          <p className="max-w-[70ch]">
+            Every scan looks for this in the apps that the policy is for. The release rules decide whether breaking it
+            blocks an app.
+          </p>
+          <dl className="facts">
+            {c.checks.map((x) => (
+              <div key={checkText(x)} className="contents">
+                <dt>{CHECK_LABEL[x.kind]}</dt>
+                <dd className="[overflow-wrap:anywhere]">
+                  <code className="font-(family-name:--font-mono) text-[13px]">{x.names.join(", ")}</code>
+                  <span className="small muted block">Severity: {SEVERITY[x.severity].toLowerCase()}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
     </>
   );
 }
@@ -210,9 +245,129 @@ export function StandardDetail() {
         suggestions={suggestions.filter((p) => p.standard.id === id && p.state === "waiting")}
       />
       <Body content={s} names={s.names} />
+      {s.checks.length > 0 && <Results standard={s} />}
       <AgentText standard={s} />
       <Versions standard={s} />
     </>
+  );
+}
+
+const isFor = (s: Standard) => (r: StandardResult) => r.standardId === s.id;
+/** Which apps break it, or couldn't be checked. */
+function Results({ standard: s }: { standard: Standard }) {
+  const { org } = useMe();
+  const { data } = useQuery(queries.standardResults);
+  if (!data) return null;
+  const some = data.filter(isFor(s));
+  return (
+    <section className="card overflow-hidden" aria-labelledby="breaks">
+      <div className="px-4 py-3">
+        <h2 id="breaks">Apps that break it or couldn't be checked</h2>
+        <p className="small muted">
+          {some.length ? "" : "None that Palouse knows of. "}
+          {org.role === "member" ? "You only see apps that you added or own. " : ""}A change to this policy counts from
+          each app's next scan.
+        </p>
+      </div>
+      <ul>
+        {some.map(({ app, findings, unchecked }) => (
+          <li key={app.id} className="border-t border-(--line)">
+            <Link to="/apps/$id" params={{ id: app.id }} className="finding-row flex-wrap">
+              <span className="min-w-0 flex-auto font-semibold [overflow-wrap:anywhere]">{app.name}</span>
+              <span>
+                {[findings > 0 && plural(findings, "finding"), unchecked && "Not everything could be checked"]
+                  .filter(Boolean)
+                  .join(". ")}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Which apps the checks would find something in, for whoever is about to publish them. */
+export function Preview({ content }: { content: Pick<StandardContent, "appliesTo" | "checks"> }) {
+  const [asked, setAsked] = useState(content);
+  const wanted = JSON.stringify([content.appliesTo, content.checks]);
+  // Waits until they stop typing.
+  useEffect(() => {
+    const [appliesTo, checks] = JSON.parse(wanted);
+    const later = setTimeout(() => setAsked({ appliesTo, checks }), 400);
+    return () => clearTimeout(later);
+  }, [wanted]);
+  const input = previewChecksInput.safeParse({
+    appliesTo: asked.appliesTo,
+    checks: filledChecks(asked.checks),
+  });
+  const ready = input.success && input.data.checks.length > 0;
+  const { data, error } = useQuery({
+    queryKey: ["standard-preview", input.data],
+    queryFn: () => api.previewChecks(input.data as StandardContent),
+    enabled: ready,
+    placeholderData: keepPreviousData,
+  });
+  if (!ready) return null;
+  return (
+    <section className="card flex flex-col gap-3 p-5" aria-labelledby="preview">
+      <h2 id="preview">Apps that would break it</h2>
+      {error && <Alert>{error.message}</Alert>}
+      {data ? (
+        <PreviewResult preview={data} packages={input.data.checks.some((c) => isPackageCheck(c.kind))} />
+      ) : (
+        !error && <Loading />
+      )}
+    </section>
+  );
+}
+/** Leaves out rows that nobody filled in, and empty lines. */
+export const filledChecks = (checks: StandardContent["checks"]) =>
+  checks.map((c) => ({ ...c, names: c.names.map((n) => n.trim()).filter(Boolean) })).filter((c) => c.names.length);
+
+function PreviewResult({ preview: p, packages }: { preview: ChecksPreview; packages: boolean }) {
+  if (!p.apps && !p.unsure) return <p>None. The policy isn't for any app that's here now.</p>;
+  return (
+    <div className="flex flex-col gap-3" role="status">
+      {packages && (
+        <p>
+          {p.breaks.length
+            ? `${plural(p.breaks.length, "app")} of the ${p.apps} that it's for, going by the packages in their last scan.`
+            : p.unknown.length
+              ? "None that Palouse knows of."
+              : "None, going by the packages in their last scan."}
+        </p>
+      )}
+      {p.breaks.length > 0 && (
+        <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto" aria-label="Apps that would break it">
+          {p.breaks.map((b) => (
+            <li key={b.app.id} className="[overflow-wrap:anywhere]">
+              <strong className="font-semibold">{b.app.name}</strong>
+              <span className="muted">
+                : {b.what.slice(0, 5).join(", ")}
+                {b.what.length > 5 && ` and ${b.what.length - 5} more`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.unknown.length > 0 && (
+        <p className="[overflow-wrap:anywhere]">
+          Palouse doesn't know all the packages of{" "}
+          {p.unknown.length > 5
+            ? `${p.unknown.length} apps`
+            : new Intl.ListFormat("en").format(p.unknown.map((a) => a.name))}
+          , so {p.unknown.length === 1 ? "it" : "they"} could break it too.
+        </p>
+      )}
+      {p.unsure > 0 && (
+        <p>
+          Palouse can't tell whether it's for {plural(p.unsure, "app")}, because something about{" "}
+          {p.unsure === 1 ? "it" : "them"} isn't known.
+        </p>
+      )}
+      {p.later && <p>What apps import and which addresses they call is only known after their next scan.</p>}
+    </div>
   );
 }
 
@@ -442,6 +597,7 @@ export function Suggestion() {
       ) : (
         <Body content={to} names={p.names} />
       )}
+      {waiting && org.role === "admin" && <Preview content={p.merged} />}
       {waiting && org.role === "admin" && <Answer suggestion={p} />}
       {waiting && p.isYours && <TakeBack id={p.id} />}
       {p.standard.id && p.live && (

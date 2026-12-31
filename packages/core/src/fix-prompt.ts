@@ -1,5 +1,13 @@
 import { schema } from "@palouse/db";
-import { compareVersions, type FixPrompt, PRIORITIES, type ScanReview, SEVERITIES, updateFor } from "@palouse/schemas";
+import {
+  compareVersions,
+  type FixPrompt,
+  PRIORITIES,
+  type ScanReview,
+  SEVERITIES,
+  type StandardContent,
+  updateFor,
+} from "@palouse/schemas";
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
@@ -7,7 +15,7 @@ import { mostUrgent } from "./scans.ts";
 import { isOpen } from "./standing.ts";
 import { visibleTo } from "./visible.ts";
 
-const { app, appSource, finding, person, scan } = schema;
+const { app, appSource, finding, person, scan, standardVersion } = schema;
 type Row = typeof finding.$inferSelect;
 /** Enough for one piece of work, and short enough to paste. */
 const MAX_CODE = 60;
@@ -41,7 +49,18 @@ const priorityLine = (f: Row) =>
   f.review ? [`Priority: ${WHEN[f.review.priority]}. ${line(f.review.priorityReason)}`] : [];
 const bySeverity = (a: Row[], b: Row[]) => SEVERITIES.indexOf(worst(a)) - SEVERITIES.indexOf(worst(b));
 
-function codeItem(f: Row) {
+/** What to use instead, from the version of the policy that it breaks. */
+type Policies = Map<string, Pick<StandardContent, "use">>;
+const policyKey = (id: string, version: number) => `${id} ${version}`;
+function insteadOf(f: Row, policies: Policies) {
+  const use = f.standard ? (policies.get(policyKey(f.standard.id, f.standard.version))?.use ?? []) : [];
+  if (!use.length) return [];
+  return [
+    `Use instead: ${use.map((u) => line(`${u.name}${u.package ? ` (${u.package})` : ""}${u.note ? `, ${u.note}` : ""}`)).join("; ")}`,
+  ];
+}
+
+function codeItem(f: Row, policies: Policies) {
   return [
     `[${f.severity}] ${line(f.title)}`,
     `Where: ${line(f.path)}${f.line ? `:${f.line}` : ""}`,
@@ -56,7 +75,8 @@ function codeItem(f: Row) {
     ...(f.review?.trace.length
       ? [`How it gets there: ${f.review.trace.map((t) => `${line(t.path)}:${t.line} (${line(t.note)})`).join(" > ")}`]
       : []),
-    `What to do: ${line(f.review?.fix ?? f.message, 1_500)}`,
+    `What to do: ${line(f.review?.fix ?? f.message, f.standard ? 2_000 : 1_500)}`,
+    ...insteadOf(f, policies),
     ...(f.review?.test ? [`Test to add: ${line(f.review.test, 1_500)}`] : []),
     ...(f.review?.ruledOut ? ["The AI review said that this isn't a problem. A reviewer disagreed, so fix it."] : []),
     ...(f.review?.status === "likely" ? ["Found by reading the code. Nobody has run it to check."] : []),
@@ -105,6 +125,7 @@ export function writePrompt(
   about: { app: string; repo: string | null; folder: string; branch: string | null; commit: string | null },
   rows: Row[],
   review: ScanReview | null = null,
+  policies: Policies = new Map(),
 ): FixPrompt {
   const code = rows
     .filter((r) => !r.package)
@@ -126,7 +147,7 @@ export function writePrompt(
   );
   const indent = (item: string[], label: string, by = "   ") =>
     item.map((l, n) => (n ? `${by}${" ".repeat(label.length - 2)}${l}` : `${label} ${l}`));
-  const shown = code.slice(0, MAX_CODE).map(([f], i) => indent(codeItem(f), `${i + 1}.`));
+  const shown = code.slice(0, MAX_CODE).map(([f], i) => indent(codeItem(f, policies), `${i + 1}.`));
   // Updates are one piece of work, so they're one item, however many packages there are.
   if (packages.length) {
     const updates = packages.slice(0, MAX_PACKAGES).map(packageItem);
@@ -143,7 +164,7 @@ export function writePrompt(
   const ruledOut = (review?.ruledOut ?? []).filter((o) => !kept.has(JSON.stringify([o.title, o.reason])));
   const secrets = rows.some((r) => r.category === "secrets");
   const text = [
-    `Fix the security problems below in ${about.repo ? name(about.repo) : "this project"}${about.folder ? `, in the folder ${name(about.folder)}` : ""}. Palouse found them in the app ${name(about.app)}${about.commit ? `, at commit ${line(about.commit, 12)}` : ""}.`,
+    `Fix the ${rows.every((r) => r.standard) ? "" : "security "}problems below in ${about.repo ? name(about.repo) : "this project"}${about.folder ? `, in the folder ${name(about.folder)}` : ""}. Palouse found them in the app ${name(about.app)}${about.commit ? `, at commit ${line(about.commit, 12)}` : ""}.`,
     "",
     "How to work:",
     about.branch
@@ -216,6 +237,21 @@ export function getFixPrompt(ctx: Context, appId: string, findingId?: string): P
       )
       .orderBy(desc(scan.createdAt))
       .limit(1);
+    const versions = [...new Set(rows.flatMap(({ finding: { standard: s } }) => (s ? [s.id] : [])))];
+    const policies: Policies = new Map(
+      (versions.length
+        ? await tx
+            .select()
+            .from(standardVersion)
+            .where(
+              and(
+                eq(standardVersion.organizationId, ctx.organizationId),
+                inArray(standardVersion.standardId, versions),
+              ),
+            )
+        : []
+      ).map((v) => [policyKey(v.standardId, v.version), v.content]),
+    );
     const { source } = found;
     return writePrompt(
       {
@@ -227,6 +263,7 @@ export function getFixPrompt(ctx: Context, appId: string, findingId?: string): P
       },
       rows.map((r) => r.finding),
       findingId ? null : (last?.review ?? null),
+      policies,
     );
   });
 }

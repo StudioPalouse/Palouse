@@ -284,7 +284,9 @@ try {
     (async () => {
       const done = [await runTool(TOOLS[0] as Tool), await runTool(TOOLS[2] as Tool)];
       packages = await listPackages(files.skipped);
-      return [...done, await runTool(TOOLS[4] as Tool, [JSON.stringify(settings)])];
+      const listed = join(raw, "listed.json");
+      await writeFile(listed, JSON.stringify(packages));
+      return [...done, await runTool(TOOLS[4] as Tool, [JSON.stringify(settings), listed])];
     })(),
     (async () => [await runTool(TOOLS[1] as Tool), await runTool(TOOLS[3] as Tool)])(),
   ]);
@@ -293,7 +295,7 @@ try {
   const finished = (name: string) => tools.some((t) => t.name === name && t.ok);
   const own: Report = finished("palouse")
     ? await ownReport()
-    : { unread: [], values: [], signs: null, unknownImages: [] };
+    : { unread: [], values: [], signs: null, unknownImages: [], standards: null };
   if (leaks) {
     dropPublicKeys(leaks);
     await dropWebKeys(leaks, src);
@@ -349,6 +351,7 @@ try {
       origins: await originsOf(src, reported),
       notLive,
       signs: own.signs,
+      standards: own.standards,
       packages,
       tools,
     },

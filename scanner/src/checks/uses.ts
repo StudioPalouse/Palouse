@@ -52,7 +52,7 @@ const HOLDS = /(api|endpoint|base_?ur[li]|host|server|service|webhook|origin|gat
 const LINKS = /^(href|src|srcset|link|links|image|img|icon|logo|avatar|homepage|website|docs|xmlns.*|poster|action)$/i;
 
 /** What a string is used for, from the code right around it. */
-function useOf(file: Code, node: SyntaxNode): "call" | "link" | "other" {
+export function useOf(file: Code, node: SyntaxNode): "call" | "link" | "other" {
   let at: SyntaxNode | null = node;
   for (let up = 0; at?.parent && up < 6; up++) {
     const parent: SyntaxNode = at.parent;
@@ -100,7 +100,7 @@ const PY_SETTING =
   /\bos\.(?:getenv\(|environ\.get\(|environ\[)\s{0,5}["']([A-Za-z_]\w{0,79})["']|\bgetenv\(\s{0,5}["']([A-Za-z_]\w{0,79})["']/g;
 
 /** The same text with spaces in place of comments, so what someone wrote about the code doesn't count. */
-function withoutComments(file: Code) {
+export function withoutComments(file: Code) {
   let text = "";
   let at = 0;
   file.tree.iterate({
@@ -214,7 +214,7 @@ export function signsIn(project: Project): Signs {
 }
 
 /** Names in a Python list of packages, spelled the way PyPI does. */
-function pythonList(path: string, text: string): string[] {
+export function pythonList(path: string, text: string): string[] {
   const lines = text.split(/\r?\n/).filter((l) => l.length < 500);
   const names: string[] = [];
   if (path.endsWith(".txt")) names.push(...lines.map((l) => /^\s{0,10}([A-Za-z0-9][\w.-]{0,99})/.exec(l)?.[1] ?? ""));

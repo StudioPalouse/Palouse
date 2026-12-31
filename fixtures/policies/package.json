@@ -1,0 +1,9 @@
+{
+  "name": "policies-sample",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "passport-local": "1.0.0",
+    "kit-sample": "1.0.0"
+  }
+}

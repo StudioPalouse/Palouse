@@ -203,7 +203,10 @@ export async function review(
   const earlier = known.filter((f) => !sameRoute(f.ruleId, f));
 
   const old: ToCheck[] = [
-    ...report.findings.filter((f) => !f.package).map((f, i) => ({ ...f, id: `s${i + 1}`, earlier: false })),
+    // What breaks a policy isn't a question for a model. Those stay as they are.
+    ...report.findings
+      .filter((f) => !f.package && !f.standard)
+      .map((f, i) => ({ ...f, id: `s${i + 1}`, earlier: false })),
     ...earlier.map((f, i) => ({ ...f, id: `e${i + 1}`, earlier: true })),
   ];
   const sent = [...old.filter((f) => f.earlier), ...old.filter((f) => !f.earlier)].slice(0, MAX_CLAIMS);

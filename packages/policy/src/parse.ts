@@ -90,12 +90,12 @@ name: Company baseline
 tiers:
   personal:
     block: []
-    warn: [secrets, "severity>=high", sensitive-systems]
+    warn: [secrets, "severity>=high", sensitive-systems, standards]
   team:
     block: [secrets, "severity>=critical", sensitive-systems]
-    warn: ["severity>=high"]
+    warn: ["severity>=high", standards]
   business-critical:
-    block: [secrets, "severity>=high", stale-scan, sensitive-systems]
+    block: [secrets, "severity>=high", stale-scan, sensitive-systems, standards]
     warn: ["severity>=medium"]
     approval:
       required: true

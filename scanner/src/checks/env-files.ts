@@ -5,7 +5,7 @@ import type { Hit } from "./routes.ts";
 export const ENV_FILE = "palouse-committed-env-file";
 
 /** Names that say it's an example. A vault file is encrypted and meant to be there. */
-const EXAMPLE = /\.(examples?|samples?|templates?|tpl|dist|defaults?|schema|vault)(\.|$)/i;
+export const EXAMPLE = /\.(examples?|samples?|templates?|tpl|dist|defaults?|schema|vault)(\.|$)/i;
 const MAX_NAMES = 20;
 
 /** The settings in it that have a value. An encrypted value isn't one that others can read. */

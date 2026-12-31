@@ -31,8 +31,10 @@ import {
   SCAN_TRIGGERS,
   type ScanCounts,
   type ScanReview,
+  type ScanStandards,
   STAGE_RULES,
   type StandardContent,
+  type StandardRef,
   SUPPORT_KINDS,
   SYSTEM_KINDS,
   SYSTEM_STATUSES,
@@ -1425,6 +1427,8 @@ export const scan = pgTable(
     counts: jsonb("counts").$type<ScanCounts>(),
     /** What the AI review said about the whole app. */
     review: jsonb("review").$type<ScanReview>(),
+    /** Which policies it checked, and which it couldn't. Null for a scan from before there were checks. */
+    standards: jsonb("standards").$type<ScanStandards>(),
     attempts: integer("attempts").notNull().default(0),
     /** Whoever runs it has until then. After that, another worker may take it. */
     leaseUntil: at("lease_until"),
@@ -1489,7 +1493,7 @@ export const scanFinding = pgTable(
     organizationId: org(),
     scanId: uuid("scan_id").notNull(),
     fingerprint: text("fingerprint").notNull(),
-    category: text("category", { enum: ["secrets", "dependencies", "code", "config"] }).notNull(),
+    category: text("category", { enum: ["secrets", "dependencies", "code", "config", "standards"] }).notNull(),
     severity: text("severity", { enum: ["critical", "high", "medium", "low"] }).notNull(),
     confidence: text("confidence", { enum: ["high", "medium", "low"] }).notNull(),
     reach: text("reach", { enum: ["live", "dev"] }),
@@ -1499,6 +1503,7 @@ export const scanFinding = pgTable(
     line: integer("line"),
     snippet: jsonb("snippet").$type<{ startLine: number; text: string }>(),
     link: text("link"),
+    standard: jsonb("standard").$type<StandardRef>(),
   },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.scanId, t.fingerprint] }),
@@ -1536,7 +1541,7 @@ export const finding = pgTable(
     appId: uuid("app_id").notNull(),
     /** The same problem in the same place, from scan to scan. */
     fingerprint: text("fingerprint").notNull(),
-    category: text("category", { enum: ["secrets", "dependencies", "code", "config"] }).notNull(),
+    category: text("category", { enum: ["secrets", "dependencies", "code", "config", "standards"] }).notNull(),
     severity: text("severity", { enum: ["critical", "high", "medium", "low"] }).notNull(),
     confidence: text("confidence", { enum: ["high", "medium", "low"] }).notNull(),
     /** Whether it can affect the app people use. Empty when that isn't known, which counts as yes. */
@@ -1550,6 +1555,8 @@ export const finding = pgTable(
     snippet: jsonb("snippet").$type<{ startLine: number; text: string }>(),
     package: jsonb("package").$type<Omit<Package, "via"> & Partial<Pick<Package, "via">>>(),
     link: text("link"),
+    /** The policy it breaks, in the version that the last scan checked. */
+    standard: jsonb("standard").$type<StandardRef>(),
     tools: jsonb("tools").$type<string[]>().notNull(),
     /** From the AI review of the last scan that had one. The severity never comes from here. */
     review: jsonb("review").$type<FindingReview>(),
@@ -1581,7 +1588,7 @@ export const findingEvent = pgTable(
     findingId: uuid("finding_id").notNull(),
     scanId: uuid("scan_id").notNull(),
     type: text("type", {
-      enum: ["opened", "resolved", "reopened", "ruled_out", "cleared", "agreed", "rejected"],
+      enum: ["opened", "resolved", "reopened", "ruled_out", "cleared", "policy_changed", "agreed", "rejected"],
     }).notNull(),
     at: at("at").notNull(),
   },

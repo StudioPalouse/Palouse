@@ -11,6 +11,7 @@ export const POLICY_CHECKS = [
   "severity>=low",
   "stale-scan",
   "sensitive-systems",
+  "standards",
 ] as const;
 export type KnownCheck = (typeof POLICY_CHECKS)[number];
 /** `scanner:codeql` asks for a complete and recent result from a scanner that the customer runs. */
@@ -26,11 +27,18 @@ const LABEL: Record<KnownCheck, string> = {
   "severity>=low": "Findings of any severity",
   "stale-scan": "A scan that's too old",
   "sensitive-systems": "Systems that still need approval",
+  standards: "Policies that the app doesn't follow",
 };
 export const checkLabel = (check: PolicyCheck) =>
   isScannerCheck(check)
     ? `No complete, recent result from ${outsideLabel(check.slice("scanner:".length))}`
     : LABEL[check as KnownCheck];
+/** What a check that didn't pass found. Not knowing whether a policy is followed isn't the same as breaking it. */
+export const failText = ({ check, findings, unchecked = 0 }: CheckResult) => {
+  const left = `${unchecked === 1 ? "1 policy check" : `${unchecked} policy checks`} couldn't be done, and that doesn't count as a pass`;
+  if (unchecked && !findings) return left;
+  return `${checkLabel(check)}${findings ? ` (${findings})` : ""}${unchecked ? `. ${left}` : ""}`;
+};
 /** For a check that passed. The labels say what they look for, so a pass is that there was none. */
 export const passLabel = (check: PolicyCheck) =>
   isScannerCheck(check)
@@ -51,6 +59,8 @@ export type CheckResult = {
   findings: number;
   /** How many of those the AI review ruled out, and wait for a reviewer to agree. */
   waiting: number;
+  /** For `standards`: how many checks nobody could answer. They fail it, because not knowing is never a pass. */
+  unchecked?: number;
 };
 export type Release = {
   outcome: ReleaseOutcome;

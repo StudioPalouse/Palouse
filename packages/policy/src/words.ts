@@ -13,6 +13,7 @@ const WORDS: Record<KnownCheck, (settings: Settings) => string> = {
   "severity>=low": () => "Any finding, however small",
   "stale-scan": (s) => `A last scan that's more than ${count(days(s.stale_scan_after), "day")} old`,
   "sensitive-systems": () => "A system that still needs approval for this app",
+  standards: () => "A policy that the app breaks, or that the last scan couldn't check",
 };
 const checkInWords = (check: PolicyCheck, settings: Settings) =>
   isScannerCheck(check)

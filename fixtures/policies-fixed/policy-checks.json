@@ -1,0 +1,8 @@
+[
+  { "kind": "forbid_package", "names": ["passport-local", "@old-sdk/*"] },
+  { "kind": "require_package", "names": ["@azure/msal-react"] },
+  { "kind": "forbid_import", "names": ["firebase/auth"] },
+  { "kind": "require_import", "names": ["@azure/msal-react"] },
+  { "kind": "forbid_host", "names": ["*.herokuapp.com"] },
+  { "kind": "require_host", "names": ["api.ridgeline.net"] }
+]
