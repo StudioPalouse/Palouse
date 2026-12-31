@@ -292,14 +292,17 @@
     background: var(--nightRaised);
   }
 
-  /* Two or three choices side by side, such as which apps to show. */
+  /* Choices side by side, such as which findings to show. They go on more lines when there's no room. */
   .choices {
     display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
     border: 1px solid var(--control);
     border-radius: var(--radius-control);
     overflow: hidden;
   }
   .choices > :is(button, a) {
+    flex: 1 1 auto;
     min-height: 36px;
     padding: 0 14px;
     background: var(--surface);
