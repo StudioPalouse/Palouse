@@ -18,6 +18,7 @@ type News = Pick<
   | "aiRequestId"
   | "approvalId"
   | "findingId"
+  | "systemApprovalId"
   | "detail"
 >;
 const LIST = 50;
@@ -60,6 +61,7 @@ function mine(tx: Tx, ctx: Context) {
     // A reviewer who became a member stops seeing which releases others asked for.
     visible ? or(isNull(notification.approvalId), visible) : undefined,
     visible ? or(isNull(notification.findingId), visible) : undefined,
+    visible ? or(isNull(notification.systemApprovalId), visible) : undefined,
     ctx.role === "member" ? or(isNull(notification.requestId), eq(appRequest.requestedBy, ctx.user.id)) : undefined,
     or(
       isNull(notification.useCaseId),
@@ -150,6 +152,7 @@ export function listNotifications(ctx: Context): Promise<Notifications> {
           aiRequest: asked,
           approvalId: n.approvalId,
           findingId: n.findingId,
+          systemApprovalId: n.systemApprovalId,
           scanId: n.scanId,
           scanKind,
           counts,

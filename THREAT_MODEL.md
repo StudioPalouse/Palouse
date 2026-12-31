@@ -125,6 +125,7 @@ The [release rules](packages/policy) decide whether an app is blocked, so changi
 - Approving a business-critical release needs a sign-in from the last 15 minutes. The API checks it for every role, and again that the tier didn't change on the way.
 - Notes are untrusted text. Show them as text, and keep them out of the activity log.
 - Accepting a finding, or agreeing that it's not a problem, takes the same care: [another person decides](packages/core/src/waivers.ts), no tokens or MCP tools, a recent sign-in when it's business-critical. Accepting one has to have an end, which the database enforces. [One place](packages/core/src/standing.ts) says whether an answer still stands. Use it wherever open findings are counted or listed, or a page and the release rules could disagree.
+- Approving an app for a system that needs it follows the same rules, in [one place](packages/core/src/system-approvals.ts). Whether a yes is missing is [worked out on read](packages/core/src/system-needs.ts), so a request that was never made still counts as missing. A member or token can't take such a system off an app while the code still has it. Combining two systems never creates a yes that nobody gave, and removing a system and adding it again doesn't bring one back.
 
 ### Stored records to people and services
 

@@ -600,6 +600,10 @@ export const system = pgTable(
     costPeriod: text("cost_period", { enum: COST_PERIODS }),
     seats: integer("seats"),
     contractUrl: text("contract_url"),
+    /** An app that uses it needs a yes from a reviewer. Only an admin can change this. */
+    needsApproval: boolean("needs_approval").notNull().default(false),
+    /** What to say when asking. */
+    approvalNote: text("approval_note").notNull().default(""),
     externalRefs: jsonb("external_refs").$type<Record<string, string>>().notNull().default({}),
     createdAt: createdAt(),
   },
@@ -703,6 +707,56 @@ export const appSystem = pgTable(
       "cascade",
     ),
     foreignKey({ columns: [t.organizationId, t.systemId], foreignColumns: [system.organizationId, system.id] }),
+  ],
+);
+
+/**
+ * Whether an app may use a system that needs approval. The row that hasn't ended is the one that counts. It ends when
+ * the app stops using the system or its data gets more sensitive, so an old answer never comes back.
+ */
+export const systemApproval = pgTable(
+  "system_approval",
+  {
+    id: id(),
+    organizationId: org(),
+    appId: uuid("app_id").notNull(),
+    systemId: uuid("system_id").notNull(),
+    /** How sensitive the data was when it was asked. Null while only the code says that the app uses it. */
+    classification: text("classification", { enum: ["public", "internal", "confidential", "regulated"] }),
+    state: text("state", { enum: ["waiting", "approved", "declined", "withdrawn"] })
+      .notNull()
+      .default("waiting"),
+    /** Palouse starts a request without a reason. Nobody can approve it until someone gives one. */
+    requestedBy: text("requested_by"),
+    requestedAt: at("requested_at"),
+    reason: text("reason").notNull().default(""),
+    decidedBy: text("decided_by"),
+    decidedAt: at("decided_at"),
+    note: text("note").notNull().default(""),
+    /** They asked for it themselves, which an admin allowed. */
+    self: boolean("self").notNull().default(false),
+    withdrawnBy: text("withdrawn_by"),
+    withdrawnAt: at("withdrawn_at"),
+    withdrawnNote: text("withdrawn_note").notNull().default(""),
+    endedAt: at("ended_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    index().on(t.organizationId, t.systemId),
+    uniqueIndex("system_approval_current").on(t.organizationId, t.appId, t.systemId).where(sql`ended_at is null`),
+    // An approval that nobody asked for or gave isn't possible, whatever the code does.
+    check(
+      "system_approval_given",
+      sql`state <> 'approved' or (requested_by is not null and reason <> '' and classification is not null and decided_by is not null and decided_at is not null)`,
+    ),
+    foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
+      "cascade",
+    ),
+    foreignKey({
+      columns: [t.organizationId, t.systemId],
+      foreignColumns: [system.organizationId, system.id],
+    }).onDelete("cascade"),
   ],
 );
 
@@ -1555,7 +1609,9 @@ export const policyEvaluation = pgTable(
     /** The last scan of the code. Null when there was none of what the app is linked to. */
     scanId: uuid("scan_id"),
     /** What made us look. */
-    reason: text("reason", { enum: ["scan", "tier", "finding", "pull_request", "approval", "details"] }).notNull(),
+    reason: text("reason", {
+      enum: ["scan", "tier", "finding", "pull_request", "approval", "details", "system"],
+    }).notNull(),
     /** Null for the rules that Palouse comes with. */
     policyVersion: integer("policy_version"),
     rules: jsonb("rules").$type<Snapshot>().notNull(),
@@ -1725,6 +1781,11 @@ export const notification = pgTable(
         "waiver_requested",
         "waiver_approved",
         "waiver_declined",
+        "system_approval_needed",
+        "system_approval_requested",
+        "system_approval_approved",
+        "system_approval_declined",
+        "system_approval_withdrawn",
       ],
     }).notNull(),
     appId: uuid("app_id"),
@@ -1735,7 +1796,8 @@ export const notification = pgTable(
     aiRequestId: uuid("ai_request_id"),
     approvalId: uuid("approval_id"),
     findingId: uuid("finding_id"),
-    /** Who joined or asked to, the new role, or the GitHub account. */
+    systemApprovalId: uuid("system_approval_id"),
+    /** Who joined or asked to, the new role, the GitHub account, or the system that needs approval. */
     detail: text("detail"),
     readAt: at("read_at"),
     createdAt: createdAt(),
@@ -1749,6 +1811,10 @@ export const notification = pgTable(
     foreignKey({
       columns: [t.organizationId, t.findingId],
       foreignColumns: [finding.organizationId, finding.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.systemApprovalId],
+      foreignColumns: [systemApproval.organizationId, systemApproval.id],
     }).onDelete("cascade"),
     foreignKey({ columns: [t.organizationId, t.appId], foreignColumns: [app.organizationId, app.id] }).onDelete(
       "cascade",

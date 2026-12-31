@@ -139,6 +139,11 @@ export function SecurityPolicy() {
           one always ends, at the latest after the time that the release rules set.
         </li>
         <li>
+          An admin can say that a system needs approval. The same people can then ask for an app to use it, and a
+          reviewer or an admin decides under the same rules. Whoever can see the app can read the reason and the answer.
+          Palouse records the decision, and can't stop an app from connecting to a system.
+        </li>
+        <li>
           If an admin turns on the Systems module, everyone in the organization can see its systems, people and teams:
           descriptions, support contacts, status updates, logos, job titles and email addresses. That includes each
           vendor's contact person and notes, if the Vendors module is on. Admins can change them, and so can the people

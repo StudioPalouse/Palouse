@@ -8,6 +8,7 @@ export const POLICY_CHECKS = [
   "severity>=medium",
   "severity>=low",
   "stale-scan",
+  "sensitive-systems",
 ] as const;
 export type PolicyCheck = (typeof POLICY_CHECKS)[number];
 /** What each check looks for, to follow "Blocked by" or "Warning". */
@@ -18,6 +19,7 @@ export const POLICY_CHECK_LABEL: Record<PolicyCheck, string> = {
   "severity>=medium": "Findings that are medium or higher",
   "severity>=low": "Findings of any severity",
   "stale-scan": "A scan that's too old",
+  "sensitive-systems": "Systems that still need approval",
 };
 
 /** Unknown is for a scan that failed, was partial or never ran. It never counts as a pass. */
@@ -30,7 +32,7 @@ export type CheckResult = {
   level: "block" | "warn";
   /** A check that would block only warns when Palouse isn't sure about any of what it found. */
   result: "pass" | "warn" | "block";
-  /** Findings behind the result. Zero for a check that isn't about findings. */
+  /** Findings behind the result, or systems for `sensitive-systems`. Zero for a check that doesn't count anything. */
   findings: number;
   /** How many of those the AI review ruled out, and wait for a reviewer to agree. */
   waiting: number;
@@ -71,6 +73,14 @@ export const decideApprovalInput = z
   .refine((v) => v.decision === "approve" || v.note, { path: ["note"], error: "Say why, so they know what to change" });
 export type DecideApprovalInput = z.input<typeof decideApprovalInput>;
 
+/** Marks a system so that each app needs a yes from a reviewer to use it. */
+export const systemNeedsApprovalInput = z.strictObject({
+  needed: z.boolean(),
+  /** What to say when asking. */
+  note: z.string().trim().max(500, "Use 500 characters or fewer").default(""),
+});
+export type SystemNeedsApprovalInput = z.input<typeof systemNeedsApprovalInput>;
+
 export const WAIVER_DAYS = [7, 30, 60, 90] as const;
 const reason = z.string().trim().min(1, "Say why").max(1_000, "Use 1,000 characters or fewer");
 /** Accepting a problem always ends. Saying that it isn't one lasts as long as the finding stays the same. */
@@ -79,6 +89,17 @@ export const askWaiverInput = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("not_a_problem"), reason, days: z.undefined().optional() }),
 ]);
 export type AskWaiverInput = z.output<typeof askWaiverInput>;
+export const askSystemApprovalInput = z.strictObject({ reason });
+export type AskSystemApprovalInput = z.input<typeof askSystemApprovalInput>;
+/** Whoever asked can take it back without a reason. Ending an approval needs one. */
+export const withdrawSystemApprovalInput = z.strictObject({
+  note: z.string().trim().max(1_000, "Use 1,000 characters or fewer").default(""),
+});
+export type WithdrawSystemApprovalInput = z.input<typeof withdrawSystemApprovalInput>;
+/** `reason` waits for someone to say why the app needs it. `ended` is for one that doesn't count anymore. */
+export type SystemApprovalState = "reason" | "waiting" | "approved" | "declined" | "withdrawn" | "ended";
+/** Where an app stands with a system that needs approval. The id is null until a request has started. */
+export type SystemNeed = { id: string | null; state: Exclude<SystemApprovalState, "ended"> };
 export type WaiverKind = AskWaiverInput["kind"];
 /** `outdated` is when the finding is more serious than what was asked about, or was fixed before anyone answered. */
 export type WaiverState = "waiting" | "approved" | "declined" | "withdrawn" | "ended" | "expired" | "outdated";

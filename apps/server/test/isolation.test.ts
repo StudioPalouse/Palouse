@@ -406,6 +406,55 @@ const cases: Record<string, () => Promise<void>> = {
     expect((await a.call("POST", `/waivers/${ids.waiver}/end`)).status).toBe(404);
     expect((await b.call("GET", "/waivers")).body[0].state).toBe("waiting");
   },
+  "GET /systems/:id/approval": async () => {
+    expect((await b.call("GET", `/systems/${ids.system}/approval`)).status).toBe(200);
+    expect((await a.call("GET", `/systems/${ids.system}/approval`)).status).toBe(404);
+  },
+  "PUT /systems/:id/approval": async () => {
+    const input = { needed: true, note: "Secret B note" };
+    expect((await a.call("PUT", `/systems/${ids.system}/approval`, input)).status).toBe(404);
+    expect((await b.call("GET", `/systems/${ids.system}`)).body.approval.needed).toBe(false);
+  },
+  "GET /system-approvals": async () => {
+    const [made] = await ownerDb
+      .insert(schema.systemApproval)
+      .values({
+        organizationId: b.id,
+        appId: ids.app ?? "",
+        systemId: ids.system ?? "",
+        classification: "internal",
+        state: "declined",
+        requestedBy: "x",
+        reason: "Secret B reason",
+        decidedBy: "x",
+        decidedAt: new Date(),
+      })
+      .returning({ id: schema.systemApproval.id });
+    ids.systemApproval = made?.id ?? "";
+    expect((await b.call("GET", "/system-approvals")).body).toMatchObject([
+      { id: made?.id, reason: "Secret B reason" },
+    ]);
+    await seesNothing("/system-approvals");
+    await withScope(db, { organizationId: a.id }, async (tx) => {
+      expect(await tx.select().from(schema.systemApproval)).toEqual([]);
+    });
+  },
+  "GET /system-approvals/:id": async () => {
+    expect((await b.call("GET", `/system-approvals/${ids.systemApproval}`)).status).toBe(200);
+    expect((await a.call("GET", `/system-approvals/${ids.systemApproval}`)).status).toBe(404);
+  },
+  "POST /apps/:id/systems/:systemId/approval": async () => {
+    const path = `/apps/${ids.app}/systems/${ids.system}/approval`;
+    expect((await a.call("POST", path, { reason: "x" })).status).toBe(404);
+  },
+  "POST /system-approvals/:id/decisions": async () => {
+    const input = { decision: "decline", note: "x" };
+    expect((await a.call("POST", `/system-approvals/${ids.systemApproval}/decisions`, input)).status).toBe(404);
+  },
+  "POST /system-approvals/:id/withdraw": async () => {
+    expect((await a.call("POST", `/system-approvals/${ids.systemApproval}/withdraw`, { note: "x" })).status).toBe(404);
+    expect((await b.call("GET", `/system-approvals/${ids.systemApproval}`)).body.withdrawn).toBeNull();
+  },
   "POST /approvals/:id/withdraw": async () => {
     expect((await a.call("POST", `/approvals/${ids.approval}/withdraw`)).status).toBe(404);
   },

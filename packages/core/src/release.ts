@@ -14,6 +14,7 @@ import { detailsByApp } from "./app-details.ts";
 import { type Context, inTenant } from "./context.ts";
 import { addJob } from "./jobs.ts";
 import { standing } from "./standing.ts";
+import { needsByApp } from "./system-needs.ts";
 
 const {
   app,
@@ -198,6 +199,7 @@ export async function releasesByApp(
         )
     : [];
   const approvalFor = await approvalsOf(tx, organizationId, ids, now);
+  const needs = await needsByApp(tx, organizationId, ids);
   const lastOf = ({ id, source }: { id: string; source: Source }) =>
     scans.find((s) => s.appId === id && sameCode(s, source));
   // No repo, and nobody uploaded code. A scan that failed or still runs is a scan, so it can't be passed by this way.
@@ -212,6 +214,7 @@ export async function releasesByApp(
       const facts: PolicyFacts = {
         at: now.toISOString(),
         approvals: approval?.given ?? 0,
+        sensitiveSystems: [...needs(id).values()].filter((n) => n.state !== "approved").length,
         ...(about ? { noSource: true as const } : {}),
         scan: over?.finishedAt
           ? { result: over.status === "done" ? "done" : "failed", finishedAt: over.finishedAt.toISOString() }
@@ -318,33 +321,33 @@ export async function lastEvaluation(tx: Tx, organizationId: string, scanId: str
   return last;
 }
 
+type Reason = (typeof policyEvaluation.$inferInsert)["reason"];
 /** Keeps what the rules say about an app right now. Call after the change, in the same transaction. */
-export async function recordRelease(
-  tx: Tx,
-  organizationId: string,
-  appId: string,
-  reason: (typeof policyEvaluation.$inferInsert)["reason"],
-) {
-  const [row] = await tx
-    .select({ riskTier: app.riskTier, source: appSource })
+export const recordRelease = (tx: Tx, organizationId: string, appId: string, reason: Reason) =>
+  recordReleases(tx, organizationId, [appId], reason);
+
+export async function recordReleases(tx: Tx, organizationId: string, appIds: string[], reason: Reason) {
+  if (!appIds.length) return;
+  const rows = await tx
+    .select({ id: app.id, riskTier: app.riskTier, source: appSource })
     .from(app)
     .leftJoin(appSource, and(eq(appSource.organizationId, app.organizationId), eq(appSource.appId, app.id)))
-    .where(and(eq(app.organizationId, organizationId), eq(app.id, appId)));
-  if (!row) return;
-  const { release, snapshot, facts, scanId } = (await releasesByApp(tx, organizationId, [{ id: appId, ...row }]))(
-    appId,
-  );
-  await tx.insert(policyEvaluation).values({
-    organizationId,
-    appId,
-    scanId,
-    reason,
-    policyVersion: release.rulesVersion,
-    rules: snapshot,
-    facts,
-    outcome: release.outcome,
-    checks: release.checks,
-    at: new Date(facts.at),
-  });
-  if (scanId && row.source) await addReport(tx, organizationId, scanId);
+    .where(and(eq(app.organizationId, organizationId), inArray(app.id, appIds)));
+  const found = await releasesByApp(tx, organizationId, rows);
+  for (const { id, source } of rows) {
+    const { release, snapshot, facts, scanId } = found(id);
+    await tx.insert(policyEvaluation).values({
+      organizationId,
+      appId: id,
+      scanId,
+      reason,
+      policyVersion: release.rulesVersion,
+      rules: snapshot,
+      facts,
+      outcome: release.outcome,
+      checks: release.checks,
+      at: new Date(facts.at),
+    });
+    if (scanId && source) await addReport(tx, organizationId, scanId);
+  }
 }

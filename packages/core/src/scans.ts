@@ -36,6 +36,7 @@ import {
 } from "./release.ts";
 import { recordSeen } from "./seen-systems.ts";
 import { isOpen, standing } from "./standing.ts";
+import { syncSystemApprovals } from "./system-needs.ts";
 import { ownerJoin, visibleTo } from "./visible.ts";
 import { longestWaiver, waiversOf } from "./waivers.ts";
 
@@ -974,6 +975,8 @@ export function finishScan(
 
     if (report.signs) {
       await recordSeen(tx, row, { list: report.signs.list, complete: report.signs.complete && !hidden });
+      // Before the release rules look, so a system that needs approval counts as soon as it's found.
+      await syncSystemApprovals(tx, { organizationId, user: PALOUSE }, { appIds: [appId] });
     }
 
     // Files left out of the download could be lockfiles, so the last good list stays.

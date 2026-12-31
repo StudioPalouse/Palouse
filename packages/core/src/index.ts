@@ -156,6 +156,16 @@ export * from "./staff.ts";
 export { createStandard, deleteStandard, listStandards, updateStandard } from "./standards.ts";
 export { getStarterCatalog } from "./starter-catalog.ts";
 export { listSubmissions, SUBMISSION_EMAIL, type SubmissionEmail, submissionEmail } from "./submissions.ts";
+export {
+  askSystemApproval,
+  decideSystemApproval,
+  getSystemApproval,
+  listSystemApprovals,
+  setSystemNeedsApproval,
+  systemApprovalReach,
+  tierOfSystemApproval,
+  withdrawSystemApproval,
+} from "./system-approvals.ts";
 export { deleteSystemUpdate, listSystemUpdates, postSystemUpdate } from "./system-status.ts";
 export {
   addSystemOwner,

@@ -90,6 +90,10 @@ export function useWaitingWaivers() {
   const { data = [] } = useQuery(queries.waivers);
   return data.filter((w) => w.waitsForYou);
 }
+export function useWaitingSystems() {
+  const { data = [] } = useQuery(queries.systemApprovals);
+  return data.filter((a) => a.waitsForYou);
+}
 const Count = ({ n }: { n: number }) => (
   <>
     <span className="nav-count" aria-hidden="true">
@@ -192,7 +196,7 @@ export function Shell() {
   const { user, org, organizations } = useMe();
   const path = useLocation({ select: (l) => l.pathname });
   const waiting = useWaiting();
-  const toApprove = useWaitingApprovals().length + useWaitingWaivers().length;
+  const toApprove = useWaitingApprovals().length + useWaitingWaivers().length + useWaitingSystems().length;
   /** On phones, Approvals is on the last page of the bar. */
   const badge = (to: string) => (to === "/requests" ? waiting : to === "/approvals" ? toApprove : 0);
   const inMore = path === "/more" || moreGroups(org.role).some((g) => g.items.some((i) => path.startsWith(i.to)));

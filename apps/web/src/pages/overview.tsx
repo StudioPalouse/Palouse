@@ -5,7 +5,14 @@ import { Link, type LinkProps } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { formatMoment, formatPlainDay, KIND_PATH, noticeBy, plural, SYSTEM_STATUS_LABEL, today } from "../format.ts";
-import { moreGroups, PageHeader, useMe, useWaitingApprovals, useWaitingWaivers } from "../layout.tsx";
+import {
+  moreGroups,
+  PageHeader,
+  useMe,
+  useWaitingApprovals,
+  useWaitingSystems,
+  useWaitingWaivers,
+} from "../layout.tsx";
 import { ActivityEntries } from "./activity.tsx";
 import { Apps } from "./apps.tsx";
 import { LinkGroup, Row } from "./directory.tsx";
@@ -49,7 +56,9 @@ function Overview() {
   const shown = parts.filter(([, , n]) => n !== null);
   const approvals = useWaitingApprovals();
   const waivers = useWaitingWaivers();
-  const waitingFor = approvals.length + waivers.length + waiting.length + submissions.length + aiRequests.length;
+  const toUse = useWaitingSystems();
+  const waitingFor =
+    approvals.length + waivers.length + toUse.length + waiting.length + submissions.length + aiRequests.length;
   const quiet =
     !problems.length &&
     !incidents?.length &&
@@ -112,6 +121,15 @@ function Overview() {
               params={{ id: w.finding.id }}
               name={w.finding.title}
               about={`${WAIVER_ASKS[w.kind]}, in ${w.app.name}`}
+            />
+          ))}
+          {toUse.map((a) => (
+            <Row
+              key={a.id}
+              to="/approvals/systems/$id"
+              params={{ id: a.id }}
+              name={`${a.system.name} in ${a.app.name}`}
+              about={a.state === "reason" ? "Say why the app uses it" : "A system that needs approval"}
             />
           ))}
           {submissions.map((s) => (

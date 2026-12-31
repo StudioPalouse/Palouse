@@ -24,9 +24,11 @@ import { type Context, inTenant, requireAnyModule, requireModule, requireRole } 
 import { checkTeam, listed } from "./directory.ts";
 import { AppError, notFound } from "./errors.ts";
 import { incidentsOn } from "./incidents.ts";
+import { recordReleases } from "./release.ts";
 import { dismissSeen, rememberName } from "./seen-systems.ts";
 import { artifactRefs, seenArtifacts, useCasesOn } from "./submission-access.ts";
 import { ownedSystemIds, shownSystems, systemToEdit } from "./system-access.ts";
+import { askSeenAgain, checkMayTakeOff, moveSystemApprovals, syncSystemApprovals, usesOf } from "./system-needs.ts";
 import { openProblems, updatesOf } from "./system-status.ts";
 import { vendorNamed } from "./vendors.ts";
 
@@ -117,6 +119,7 @@ async function loadSystems(tx: Tx, ctx: Context, id?: string): Promise<System[]>
           canEdit: ctx.role === "admin" || mine.has(s.id),
         }
       : null,
+    approval: { needed: s.needsApproval, note: s.approvalNote },
     apps: links
       .filter(({ link }) => link.systemId === s.id)
       .map(({ link, name, riskTier }) => ({
@@ -371,7 +374,7 @@ export function removeSystemOwner(ctx: Context, id: string, ownerId: string): Pr
 
 /** What the activity log keeps about a system's details. */
 const facts = (row: Row) => {
-  const { id, organizationId, name, nameKey, vendorName, externalRefs, createdAt, ...rest } = row;
+  const { id, organizationId, name, nameKey, vendorName, externalRefs, createdAt, approvalNote, ...rest } = row;
   const { costAmount, costCurrency, costPeriod, ...details } = rest;
   const cost = costOf(row);
   return { ...details, cost: cost && costText(cost) };
@@ -440,6 +443,10 @@ async function moveDetails(tx: Tx, ctx: Context, from: Row, to: Row) {
       costPeriod,
       seats: to.seats ?? from.seats,
       contractUrl: to.contractUrl ?? from.contractUrl,
+      // The stricter of the two, with what its admin wanted to hear.
+      needsApproval: to.needsApproval || from.needsApproval,
+      approvalNote:
+        (to.needsApproval ? to.approvalNote : "") || (from.needsApproval ? from.approvalNote : to.approvalNote),
     })
     .where(and(eq(system.organizationId, ctx.organizationId), eq(system.id, to.id)));
   await tx
@@ -601,12 +608,17 @@ export function updateSystem(ctx: Context, id: string, input: UpdateSystemInput)
           before: { name: current.name },
           after: { name },
         });
-        if (key !== current.nameKey) await rememberName(tx, ctx.organizationId, current.nameKey, id);
+        if (key !== current.nameKey) {
+          await rememberName(tx, ctx.organizationId, current.nameKey, id);
+          // Code that has the new name may now point to it.
+          await syncSystemApprovals(tx, ctx, { systemIds: [id] });
+        }
       }
       await updateDetails(tx, ctx, current, input);
       return { id };
     }
     if (!combine) throw new AppError(409, `There's already a system called ${other.name}`);
+    const uses = await usesOf(tx, ctx.organizationId, { systemIds: [id, other.id] });
     const links = await tx
       .select()
       .from(appSystem)
@@ -630,6 +642,7 @@ export function updateSystem(ctx: Context, id: string, input: UpdateSystemInput)
       .set({ systemId: other.id })
       .where(and(eq(systemAlias.organizationId, ctx.organizationId), eq(systemAlias.systemId, id)));
     await rememberName(tx, ctx.organizationId, current.nameKey, other.id);
+    await moveSystemApprovals(tx, ctx, id, other.id, uses);
     await tx.delete(system).where(and(mine, eq(system.id, id)));
     await audit(tx, ctx, {
       action: "system.combined",
@@ -637,6 +650,12 @@ export function updateSystem(ctx: Context, id: string, input: UpdateSystemInput)
       before: { name: current.name },
       after: { name: other.name },
     });
+    if (current.needsApproval || other.needsApproval) {
+      if (!current.needsApproval || !other.needsApproval) await askSeenAgain(tx, ctx.organizationId, other.id);
+      await syncSystemApprovals(tx, ctx, { systemIds: [other.id] });
+      const now = await usesOf(tx, ctx.organizationId, { systemIds: [other.id] });
+      await recordReleases(tx, ctx.organizationId, [...new Set(now.map((u) => u.appId))], "system");
+    }
     return { id: other.id };
   });
 }
@@ -661,12 +680,11 @@ export async function setSystems(
   }
   const before = await tx.select().from(appSystem).where(mine);
   await tx.delete(appSystem).where(mine);
-  const off = (kept: string[]) =>
-    dismissSeen(
-      tx,
-      { organizationId: ctx.organizationId, appId },
-      before.map((b) => b.systemId).filter((id) => !kept.includes(id)),
-    );
+  const off = async (kept: string[]) => {
+    const gone = before.map((b) => b.systemId).filter((id) => !kept.includes(id));
+    await checkMayTakeOff(tx, ctx, appId, gone);
+    await dismissSeen(tx, { organizationId: ctx.organizationId, appId }, gone);
+  };
   if (!wanted.size) return off([]);
   const keys = [...wanted.keys()].sort();
   await tx

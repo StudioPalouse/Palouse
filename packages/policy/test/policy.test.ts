@@ -92,6 +92,19 @@ describe("evaluating", () => {
     expect(outcome(facts({ state: "waived" }, {}))).toBe("blocked");
   });
 
+  it("warns or blocks while a system still needs approval", () => {
+    const waiting = { ...facts(), sensitiveSystems: 2 };
+    expect(outcome(waiting)).toBe("blocked");
+    expect(outcome(waiting, "personal")).toBe("passed");
+    const find = (f: PolicyFacts, tier: "personal" | "team") =>
+      evaluate(rules(tier), f).checks.find((c) => c.check === "sensitive-systems");
+    expect(find(waiting, "team")).toMatchObject({ result: "block", findings: 2 });
+    expect(find(waiting, "personal")).toMatchObject({ result: "warn", findings: 2 });
+    expect(outcome({ ...facts(), sensitiveSystems: 0 })).toBe("passed");
+    // Where nobody looked, the result doesn't say that it's fine.
+    expect(find(facts(), "team")).toBeUndefined();
+  });
+
   it("never passes without a finished scan, whatever was found", () => {
     for (const tier of ["personal", "team", "business-critical"] as const) {
       expect(outcome({ ...facts(), scan: null }, tier)).toBe("unknown");
@@ -132,7 +145,7 @@ const changed = (from: string, to: string) => {
 
 describe("reading rules", () => {
   it("refuses anything it doesn't know, and says where", () => {
-    expect(changed("stale-scan]", "stale-scam]")).toEqual([
+    expect(changed("stale-scan,", "stale-scam,")).toEqual([
       { line: 11, message: expect.stringContaining("Not a check that Palouse knows") },
     ]);
     expect(changed("personal:", "personnel:").length).toBeGreaterThan(0);

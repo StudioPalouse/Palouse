@@ -14,6 +14,7 @@ import { ApiError, api, queries, queryClient } from "../api.ts";
 import { CLASS_LABEL, formatMoment, plural, TIER_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
 import { RuleResults } from "./findings.tsx";
+import { SystemApprovalList } from "./system-approvals.tsx";
 import { WaiverList } from "./waivers.tsx";
 
 /** The app, its scans and the counts in the menu all depend on what was decided. */
@@ -93,13 +94,25 @@ function List({ title, approvals }: { title: string; approvals: Approval[] }) {
   );
 }
 
-/** "2 releases and 1 finding are" */
-const waitingText = (releases: number, findings: number) =>
-  `${[releases && plural(releases, "release"), findings && plural(findings, "finding")].filter(Boolean).join(" and ")} ${releases + findings === 1 ? "is" : "are"}`;
+/** "2 releases, 1 finding and 1 system are" */
+function waitingText(releases: number, findings: number, systems: number) {
+  const parts = [
+    releases && plural(releases, "release"),
+    findings && plural(findings, "finding"),
+    systems && plural(systems, "system"),
+  ].filter((part) => part !== 0);
+  const list = [parts.slice(0, -1).join(", "), parts.at(-1)].filter(Boolean).join(" and ");
+  return `${list} ${releases + findings + systems === 1 ? "is" : "are"}`;
+}
 
 export function Approvals() {
   const { data } = useSuspenseQuery(queries.approvals);
   const { data: waivers } = useSuspenseQuery(queries.waivers);
+  const { data: systems } = useSuspenseQuery(queries.systemApprovals);
+  const open = systems
+    .filter((s) => s.state === "waiting" || s.state === "reason")
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const toUse = open.filter((s) => s.waitsForYou).length;
   const about = waivers.filter((w) => w.state === "waiting").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const count = about.filter((w) => w.waitsForYou).length;
   const { org } = useMe();
@@ -113,12 +126,12 @@ export function Approvals() {
         sub={
           org.role === "member"
             ? "What you asked a reviewer to approve."
-            : yours.length + count
-              ? `${waitingText(yours.length, count)} waiting for you.`
+            : yours.length + count + toUse
+              ? `${waitingText(yours.length, count, toUse)} waiting for you.`
               : "Nothing is waiting for you."
         }
       />
-      {data.length === 0 && about.length === 0 && (
+      {data.length === 0 && about.length === 0 && systems.length === 0 && (
         <p className="card max-w-[70ch] p-5">
           Nobody has asked for an approval yet. When the release rules want a person to look at an app, its owner asks
           for one on the app's page.
@@ -126,12 +139,15 @@ export function Approvals() {
       )}
       <List title="Waiting for you" approvals={yours} />
       <WaiverList title="Findings waiting for you" waivers={about.filter((w) => w.waitsForYou)} />
+      <SystemApprovalList title="Systems waiting for you" approvals={open.filter((s) => s.waitsForYou)} />
       <List title="Waiting for someone else" approvals={waiting.filter((a) => !a.waitsForYou)} />
       <WaiverList title="Findings waiting for someone else" waivers={about.filter((w) => !w.waitsForYou)} />
+      <SystemApprovalList title="Systems waiting for someone else" approvals={open.filter((s) => !s.waitsForYou)} />
       <List
         title="Earlier"
         approvals={data.filter((a) => a.state !== "waiting").sort((a, b) => b.createdAt.localeCompare(a.createdAt))}
       />
+      <SystemApprovalList title="Systems decided earlier" approvals={systems.filter((s) => !open.includes(s))} />
     </>
   );
 }
@@ -480,11 +496,19 @@ export function AskApproval({
 }
 
 /** For the apps page, when there are no modules and so no home page that lists what waits. */
-export function WaitingApprovals({ releases, findings }: { releases: number; findings: number }) {
-  if (!releases && !findings) return null;
+export function WaitingApprovals({
+  releases,
+  findings,
+  systems,
+}: {
+  releases: number;
+  findings: number;
+  systems: number;
+}) {
+  if (!releases && !findings && !systems) return null;
   return (
     <section className="card flex flex-wrap items-center gap-3 p-4">
-      <p className="flex-[1_1_200px]">{waitingText(releases, findings)} waiting for you.</p>
+      <p className="flex-[1_1_200px]">{waitingText(releases, findings, systems)} waiting for you.</p>
       <Link to="/approvals" className="btn">
         See approvals
       </Link>

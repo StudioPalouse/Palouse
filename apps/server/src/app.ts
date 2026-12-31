@@ -13,6 +13,7 @@ import {
   answerAgentInput,
   answerRequestInput,
   askApprovalInput,
+  askSystemApprovalInput,
   askWaiverInput,
   auditQuery,
   type Connections,
@@ -60,6 +61,7 @@ import {
   stageOrderInput,
   standardInput,
   systemLogoInput,
+  systemNeedsApprovalInput,
   systemOwnerInput,
   systemUpdateInput,
   systemUpdatesQuery,
@@ -78,6 +80,7 @@ import {
   updateUseCaseInput,
   updateVendorInput,
   withdrawInput,
+  withdrawSystemApprovalInput,
 } from "@palouse/schemas";
 import { siteOf } from "@palouse/url-check";
 import { Hono, type Context as HonoContext } from "hono";
@@ -656,6 +659,30 @@ export function createServer(deps: {
     deps.onJob?.();
     return c.json(saved);
   });
+  api.get("/system-approvals", async (c) => c.json(await core.listSystemApprovals(c.get("ctx"))));
+  api.get("/system-approvals/:id", async (c) => c.json(await core.getSystemApproval(c.get("ctx"), idParam(c))));
+  api.post("/apps/:id/systems/:systemId/approval", async (c) => {
+    const input = await body(c, askSystemApprovalInput);
+    return c.json(await core.askSystemApproval(c.get("ctx"), idParam(c), idParam(c, "systemId"), input), 201);
+  });
+  api.post("/system-approvals/:id/decisions", async (c) => {
+    const ctx = c.get("ctx");
+    const input = await body(c, decideApprovalInput);
+    const confirm =
+      input.decision === "approve" &&
+      ctx.role !== "member" &&
+      (await core.tierOfSystemApproval(ctx, idParam(c))) === "business-critical";
+    if (confirm) await checkConfirmed(c.get("signedIn"));
+    const saved = await core.decideSystemApproval(ctx, idParam(c), input, { confirmed: confirm });
+    deps.onJob?.();
+    return c.json(saved);
+  });
+  api.post("/system-approvals/:id/withdraw", async (c) => {
+    const input = await body(c, withdrawSystemApprovalInput);
+    const saved = await core.withdrawSystemApproval(c.get("ctx"), idParam(c), input);
+    deps.onJob?.();
+    return c.json(saved);
+  });
   api.get("/policy", async (c) => c.json(await core.getPolicy(c.get("ctx"))));
 
   api.get("/notifications", async (c) => c.json(await core.listNotifications(c.get("ctx"))));
@@ -691,6 +718,12 @@ export function createServer(deps: {
   );
   api.delete("/systems/:id/owners/:ownerId", async (c) => {
     await core.removeSystemOwner(c.get("ctx"), idParam(c), idParam(c, "ownerId"));
+    return c.body(null, 204);
+  });
+  api.get("/systems/:id/approval", async (c) => c.json(await core.systemApprovalReach(c.get("ctx"), idParam(c))));
+  api.put("/systems/:id/approval", async (c) => {
+    await core.setSystemNeedsApproval(c.get("ctx"), idParam(c), await body(c, systemNeedsApprovalInput));
+    deps.onJob?.();
     return c.body(null, 204);
   });
   api.get("/systems/:id/updates", async (c) => {

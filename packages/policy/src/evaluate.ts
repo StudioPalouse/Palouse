@@ -32,6 +32,11 @@ export type PolicyFacts = {
   approvals?: number;
   /** There's no code to scan, so a person decides on the address and details. Never set because a scan failed. */
   noSource?: true;
+  /**
+   * How many systems the app uses that still need approval. Left out where nobody looked, as for a pull request, and
+   * then the check isn't in the result either, so it never says that everything is fine.
+   */
+  sensitiveSystems?: number;
 };
 /** The rules for one tier, on their own, so that an old result can be worked out again after the rules change. */
 export type Snapshot = { tier: TierRules; settings: Policy["settings"] };
@@ -43,7 +48,7 @@ export const snapshotOf = (policy: Policy, tier: RiskTier): Snapshot => ({
 const DAY = 86_400_000;
 const sum = (list: PolicyFinding[]) => list.reduce((n, f) => n + f.count, 0);
 
-function matches(check: Exclude<PolicyCheck, "stale-scan">, f: PolicyFinding): boolean {
+function matches(check: Exclude<PolicyCheck, "stale-scan" | "sensitive-systems">, f: PolicyFinding): boolean {
   if (check === "secrets") return f.category === "secrets";
   const least = check.slice("severity>=".length) as Severity;
   // Listed from the most serious down.
@@ -62,6 +67,7 @@ function run(check: PolicyCheck, level: "block" | "warn", facts: PolicyFacts, se
     const age = facts.scan ? Date.parse(facts.at) - Date.parse(facts.scan.finishedAt) : 0;
     return result(age > days(settings.stale_scan_after) * DAY);
   }
+  if (check === "sensitive-systems") return result(!!facts.sensitiveSystems, facts.sensitiveSystems);
   const found = facts.findings.filter((f) => f.count > 0 && matches(check, f));
   const open = found.filter((f) => f.state === "open");
   if (level === "warn") return result(open.length > 0, sum(open));
@@ -75,9 +81,10 @@ function run(check: PolicyCheck, level: "block" | "warn", facts: PolicyFacts, se
 
 /** What the rules say about an app. Depends only on what it's given, so the same facts always give the same answer. */
 export function evaluate({ tier, settings }: Snapshot, facts: PolicyFacts): Omit<Release, "rulesVersion"> {
+  const looked = (c: PolicyCheck) => c !== "sensitive-systems" || facts.sensitiveSystems !== undefined;
   const checks = [
-    ...tier.block.map((c) => run(c, "block", facts, settings)),
-    ...tier.warn.map((c) => run(c, "warn", facts, settings)),
+    ...tier.block.filter(looked).map((c) => run(c, "block", facts, settings)),
+    ...tier.warn.filter(looked).map((c) => run(c, "warn", facts, settings)),
   ];
   const approvals = tier.approval?.required ? tier.approval.count : 0;
   const outcome =
