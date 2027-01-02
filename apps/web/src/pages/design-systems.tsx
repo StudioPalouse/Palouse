@@ -2,6 +2,7 @@ import {
   CONTRAST_MIN,
   contrastProblems,
   type DesignChanges,
+  type DesignImage,
   type DesignSystem,
   type DesignSystemContent,
   type DesignSystemPage,
@@ -19,6 +20,7 @@ import { useState } from "react";
 import { api, queries, queryClient } from "../api.ts";
 import { formatMoment, plural } from "../format.ts";
 import { Back, PageHeader, useMe } from "../layout.tsx";
+import { address } from "../logo.tsx";
 
 export const refreshDesignSystems = () => queryClient.invalidateQueries({ queryKey: queries.designSystems.queryKey });
 
@@ -163,7 +165,7 @@ export function DesignSystemDetail() {
         </p>
       )}
       {d.draft && <Draft key={d.draft.revision} page={d} draft={d.draft} />}
-      {shown && <Content content={shown} />}
+      {shown && <Content id={id} content={shown} />}
       {d.version !== null && <UsedBy page={d} />}
       {d.version !== null && d.content && (
         <details className="card overflow-hidden">
@@ -273,6 +275,17 @@ function Changes({ changes: c }: { changes: DesignChanges }) {
             <strong className="font-semibold">Removed</strong> <code className={mono}>{t.name}</code>
           </li>
         ))}
+        {(["added", "changed", "removed"] as const).flatMap((kind) =>
+          c.images[kind].map((i) => (
+            <li key={`${i.name} ${i.theme}`} className="[overflow-wrap:anywhere]">
+              <strong className="font-semibold">
+                {{ added: "Added", changed: "Changed", removed: "Removed" }[kind]}
+              </strong>{" "}
+              the file {i.name}
+              {i.theme !== "any" && `, ${THEME_LABEL[i.theme].toLowerCase()}`}
+            </li>
+          )),
+        )}
         {c.rules && (
           <li>
             <strong className="font-semibold">Changed</strong> the usage rules
@@ -316,7 +329,18 @@ const Swatch = ({ value, label }: { value: string; label: string }) => (
   </span>
 );
 
-function Content({ content: { tokens, rules } }: { content: DesignSystemContent }) {
+export const THEME_LABEL = { any: "Any theme", light: "For the light theme", dark: "For the dark theme" };
+const fileAddress = (systemId: string, fileId: string) => address(`/design-systems/${systemId}/files/${fileId}`, {});
+/** On the kind of background that it's made for. Its name is beside it. */
+export const Picture = ({ systemId, image }: { systemId: string; image: Pick<DesignImage, "id" | "theme"> }) => (
+  <span
+    className={`flex h-20 w-full items-center justify-center overflow-hidden rounded-(--radius-control) border border-(--line) p-2 ${image.theme === "dark" ? "night" : "logo-tile"}`}
+  >
+    <img src={fileAddress(systemId, image.id)} alt="" loading="lazy" className="max-h-full max-w-full object-contain" />
+  </span>
+);
+
+function Content({ id, content: { tokens, rules, images } }: { id: string; content: DesignSystemContent }) {
   const of = (type: TokenType) => tokens.filter((t) => t.type === type);
   return (
     <>
@@ -324,6 +348,27 @@ function Content({ content: { tokens, rules } }: { content: DesignSystemContent 
         <section className="card flex flex-col gap-3 p-5">
           <h2>Usage rules</h2>
           <p className="max-w-[72ch] whitespace-pre-wrap [overflow-wrap:anywhere]">{rules}</p>
+        </section>
+      )}
+      {images.length > 0 && (
+        <section className="card flex flex-col gap-4 p-5" aria-label="Logos and icons">
+          <h2>Logos and icons</h2>
+          <ul className="grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
+            {images.map((i) => (
+              <li key={`${i.name} ${i.theme}`} className="flex min-w-0 flex-col gap-1.5">
+                <Picture systemId={id} image={i} />
+                <a
+                  href={fileAddress(id, i.id)}
+                  download={i.name}
+                  className="inline-flex min-h-6 items-center font-semibold [overflow-wrap:anywhere]"
+                >
+                  {i.name}
+                </a>
+                {i.theme !== "any" && <span className="small muted">{THEME_LABEL[i.theme]}</span>}
+                {i.purpose && <span className="small [overflow-wrap:anywhere]">{i.purpose}</span>}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       {TOKEN_TYPES.filter((type) => of(type).length > 0).map((type) => (
@@ -531,7 +576,7 @@ export function DesignSystemOldVersion() {
           <Changes changes={changes} />
         </section>
       )}
-      {v && <Content content={v.content} />}
+      {v && <Content id={id} content={v.content} />}
     </>
   );
 }

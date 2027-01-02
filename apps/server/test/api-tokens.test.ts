@@ -3,7 +3,7 @@ import { TOKEN_MAX_DAYS, TOKENS_MAX, type TokenScope } from "@palouse/schemas";
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { TOKEN_ROUTES } from "../src/token-routes.ts";
-import { type Client, client, db, join, newOrganization, ownerDb, server } from "./helpers.ts";
+import { type Client, client, db, join, newOrganization, ownerDb, REQUESTS, server } from "./helpers.ts";
 
 type Person = Awaited<ReturnType<typeof join>>;
 let org: { id: string };
@@ -304,7 +304,7 @@ describe("limits", () => {
     // The count starts over each minute, so stay in this one.
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
     onTestFinished(() => clock.mockRestore());
-    const many = await Promise.all(Array.from({ length: 320 }, () => script(token)("GET", "/teams")));
+    const many = await Promise.all(Array.from({ length: REQUESTS + 20 }, () => script(token)("GET", "/teams")));
     expect(many.some((r) => r.status === 429)).toBe(true);
     for (let i = 0; i < 70; i++) await script("palouse_wrong")("GET", "/apps");
     expect((await script("palouse_wrong")("GET", "/apps")).status).toBe(429);

@@ -113,7 +113,7 @@ describe("what an agent learns before it builds", () => {
   });
 
   it("is all that its own token opens", async () => {
-    expect(await toolNames(s.only)).toEqual(["get_build_context", "get_standard"]);
+    expect(await toolNames(s.only)).toEqual(["get_build_context", "get_design_file", "get_standard"]);
     expect((await tool(s.only, "search", { query: "load" })).isError).toBe(true);
     const call = client("", undefined);
     const auth = { authorization: `Bearer ${s.only}` };

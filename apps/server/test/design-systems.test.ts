@@ -148,6 +148,59 @@ describe("a design system", () => {
   });
 });
 
+describe("logos and icons", () => {
+  const svg = (text: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg">${text}</svg>`);
+  const PNG = Buffer.from("\x89PNG\r\n\x1a\nsmall", "latin1");
+  const add = (id: string, file: Buffer, who = admin) =>
+    who.call("POST", `/design-systems/${id}/files`, { dataUrl: `data:;base64,${file.toString("base64")}` });
+  const withFile = (id: string) => ({
+    ...content(),
+    images: [{ id, name: "Logo", purpose: "At the top of every page", theme: "dark" }],
+  });
+
+  it("are for admins until a version that has them is published", async () => {
+    const { id } = await create();
+    const file = (await add(id, svg("<path/>"))).body.id;
+    const get = (who: Person) => who.call("GET", `/design-systems/${id}/files/${file}`);
+    await release(id, "#111111");
+    expect((await get(admin)).status).toBe(200);
+    expect((await get(member)).status).toBe(404);
+    const saved = (await save(id, withFile(file), null)).body;
+    expect((await get(member)).status).toBe(404);
+    const live = (await publish(id, saved.draft.revision)).body;
+    expect(live.content.images).toEqual(withFile(file).images);
+    const res = await get(member);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/svg+xml");
+    // Opened on its own, nothing in it can run or load.
+    expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(res.headers.get("content-security-policy")).toContain("sandbox");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    const { text } = await context();
+    expect(text).toContain(`- Logo (dark theme), file ${file}: At the top of every page`);
+
+    // Taking it out later doesn't break what was built with an older version.
+    await release(id, "#222222");
+    expect((await get(member)).status).toBe(200);
+  });
+
+  it("are checked for what they are, and kept once", async () => {
+    const { id } = await create();
+    const first = await add(id, PNG);
+    expect(first.status).toBe(201);
+    expect((await add(id, PNG)).body.id).toBe(first.body.id);
+    for (const bad of [svg("<script>x</script>"), svg('<use href="//evil.example#a"/>'), Buffer.from("GIF89a")]) {
+      expect((await add(id, bad)).status).toBe(400);
+    }
+    expect((await add(id, Buffer.concat([PNG, Buffer.alloc(1024 * 1024)]))).status).toBe(400);
+    expect((await add(id, Buffer.concat([PNG, Buffer.alloc(1024 * 1024 - PNG.length)]))).status).toBe(201);
+    expect((await add(id, svg(`<title>ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}</title>`))).status).toBe(400);
+    for (const who of [reviewer, member]) expect((await add(id, PNG, who)).status).toBe(403);
+    const other = await create("Other");
+    expect((await save(other.id, withFile(first.body.id), 1)).status).toBe(400);
+  });
+});
+
 describe("what a team builds with", () => {
   it("is the default, until an admin chooses another or pins a version", async () => {
     const main = await create("Main");

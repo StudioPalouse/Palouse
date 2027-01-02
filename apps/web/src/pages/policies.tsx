@@ -159,8 +159,8 @@ export function SecurityPolicy() {
         </li>
         <li>
           Everyone in the organization can read its published design systems, every version of them, who published it
-          and which teams use it. Only admins can see a draft, or publish one with a sign-in from the last 15 minutes.
-          When a design system is deleted, we keep its versions.
+          and which teams use it, and the logos and icons in them. Only admins can see a draft, or publish one with a
+          sign-in from the last 15 minutes. When a design system is deleted, we keep its versions.
         </li>
         <li>
           If an admin turns on the Systems module, everyone in the organization can see its systems, people and teams:

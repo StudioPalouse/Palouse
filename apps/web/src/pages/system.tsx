@@ -714,7 +714,7 @@ function OwnerForm({ systemId, kind, close }: { systemId: string; kind: SystemKi
   );
 }
 
-const readImage = (file: File) =>
+export const readImage = (file: File) =>
   new Promise<string>((resolve, reject) => {
     if (file.size > LOGO_MAX) return reject(new Error("Use an image of 256 KB or less"));
     const reader = new FileReader();

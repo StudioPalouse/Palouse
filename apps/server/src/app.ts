@@ -43,6 +43,7 @@ import {
   decideRequestInput,
   declineProposalInput,
   deleteOrganizationInput,
+  designFileInput,
   dismissSeenSystemInput,
   exportQuery,
   findingsQuery,
@@ -145,7 +146,7 @@ type SignedIn = { user: User; sessionId: string; twoStep: boolean };
 /** With an API token there is a context from the start and nobody is signed in. */
 type Env = { Variables: { user: User; signedIn: SignedIn; ctx: core.Context } };
 
-const IMAGES = /^\/api\/v1\/(systems\/[^/]+\/logo|icons)$/;
+const IMAGES = /^\/api\/v1\/(systems\/[^/]+\/logo|icons|design-systems\/[^/]+\/files\/[^/]+)$/;
 const BUSY = "That's a lot of requests at once. Wait a minute, then try again.";
 const TWO_STEP = { error: "Set up two-step sign-in first. You need it in this organization.", code: "two_step" };
 const TWO_STEP_FOR_THIS = { error: "Set up two-step sign-in before you change who can get in", code: "two_step" };
@@ -1134,6 +1135,12 @@ export function createServer(deps: {
   );
   api.post("/design-systems/:id/versions", confirmed, async (c) =>
     c.json(await core.publishDesignSystem(c.get("ctx"), idParam(c), await body(c, publishDesignSystemInput)), 201),
+  );
+  api.post("/design-systems/:id/files", async (c) =>
+    c.json(await core.addDesignFile(c.get("ctx"), idParam(c), (await body(c, designFileInput)).dataUrl), 201),
+  );
+  api.get("/design-systems/:id/files/:fileId", async (c) =>
+    image(c, await core.getDesignFile(c.get("ctx"), idParam(c), idParam(c, "fileId"))),
   );
   api.put("/teams/:id/design-system", async (c) => {
     await core.setTeamDesignSystem(c.get("ctx"), idParam(c), await body(c, teamDesignSystemInput));

@@ -7,7 +7,7 @@ import { rpc, tool, toolNames } from "./agents.ts";
 import { join, newOrganization, ownerDb, server } from "./helpers.ts";
 
 /** There whatever modules are on, and for a token that only learns how to build here. */
-const BUILDS = ["get_build_context", "get_standard"];
+const BUILDS = ["get_build_context", "get_design_file", "get_standard"];
 const READS = [
   ...BUILDS,
   "find_artifacts",

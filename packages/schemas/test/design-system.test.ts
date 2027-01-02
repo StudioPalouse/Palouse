@@ -99,7 +99,11 @@ describe("what publishing changes", () => {
     if (!first || !second) throw new Error("The starter set is empty");
     const shuffled = { ...STARTER_DESIGN_SYSTEM, tokens: [...rest, second, first] };
     expect(isUnchanged(designChanges(STARTER_DESIGN_SYSTEM, shuffled))).toBe(true);
-    const after = { rules: "", tokens: [{ ...first, value: "#000000" }, { ...second, name: "color.card" }, ...rest] };
+    const after = {
+      images: [],
+      rules: "",
+      tokens: [{ ...first, value: "#000000" }, { ...second, name: "color.card" }, ...rest],
+    };
     const changes = designChanges(STARTER_DESIGN_SYSTEM, after);
     expect(changes.added.map((t) => t.name)).toEqual(["color.card"]);
     expect(changes.removed.map((t) => t.name)).toEqual([second.name]);

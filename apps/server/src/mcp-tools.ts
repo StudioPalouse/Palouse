@@ -139,6 +139,8 @@ const some = <T, R>(rows: T[], show: (row: T) => R) => ({
 const has = (q: string | undefined, ...fields: (string | null | undefined)[]) =>
   !q?.trim() || fields.some((f) => f?.toLowerCase().includes(q.trim().toLowerCase()));
 
+/** The largest file that goes to an agent as text. */
+const FILE_MAX = 32 * 1024;
 const reads = { readOnlyHint: true, openWorldHint: false } as const;
 /** Adds something and changes nothing that's there. */
 const adds = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
@@ -249,6 +251,31 @@ export function createTools(
       const id = await find("policy", policy, Promise.resolve(all.map((s) => ({ id: s.id, name: s.title }))));
       const s = all.find((x) => x.id === id);
       return s && { id, title: s.title, version: s.version, text: standardText(s) };
+    }, PUBLISHED),
+  );
+
+  server.registerTool(
+    "get_design_file",
+    {
+      title: "Get a logo or an icon",
+      description:
+        "Returns a file of a design system. get_build_context lists them. An SVG comes as text and others as base64, to save as they are.",
+      inputSchema: z.object({
+        designSystem: z.uuid().describe("The design system's id, from versions.designSystem.id"),
+        file: z.uuid().describe("The file's id"),
+      }),
+      annotations: reads,
+    },
+    run(async ({ designSystem, file }) => {
+      const { contentType, image } = await core.getDesignFile(ctx, designSystem, file);
+      // A large one would fill up what the agent can keep in mind.
+      if (image.length > FILE_MAX) {
+        const url = `${deps.baseUrl}/api/v1/design-systems/${designSystem}/files/${file}`;
+        return { contentType, bytes: image.length, url, note: "Too large to send here. Get it with an API token." };
+      }
+      return contentType === "image/svg+xml"
+        ? { contentType, text: image.toString("utf8") }
+        : { contentType, base64: image.toString("base64") };
     }, PUBLISHED),
   );
 

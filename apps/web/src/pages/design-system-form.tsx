@@ -1,20 +1,26 @@
 import {
+  DESIGN_IMAGE_MAX,
+  DESIGN_IMAGE_TYPES,
+  DESIGN_IMAGES_MAX,
+  type DesignImage,
   type DesignSystemContent,
   type DesignToken,
   designSystemContent,
+  IMAGE_THEMES,
   STARTER_DESIGN_SYSTEM,
   TOKEN_TYPES,
   TOKENS_MAX,
   type TokenType,
 } from "@palouse/schemas";
-import { Alert, Icon, TextArea } from "@palouse/ui";
+import { Alert, Icon, SelectField, TextArea, TextField } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { useBlocker, useNavigate, useParams } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { api, queries } from "../api.ts";
 import { plural } from "../format.ts";
 import { Back, PageHeader } from "../layout.tsx";
-import { Contrast, refreshDesignSystems, TYPE_LABEL } from "./design-systems.tsx";
+import { Contrast, Picture, refreshDesignSystems, THEME_LABEL, TYPE_LABEL } from "./design-systems.tsx";
+import { readImage } from "./system.tsx";
 
 /** As typed. `key` keeps a row the same one while its name changes. */
 type Row = { key: number; name: string; value: string; dark: string; purpose: string; on: string; type: TokenType };
@@ -48,7 +54,7 @@ const EXAMPLE: Record<TokenType, [name: string, value: string]> = {
 };
 const COLUMN = { name: "Name", value: "Value", dark: "In the dark theme", on: "Goes on", purpose: "What it's for" };
 type Column = keyof typeof COLUMN;
-const EMPTY: DesignSystemContent = { tokens: [], rules: "" };
+const EMPTY: DesignSystemContent = { tokens: [], rules: "", images: [] };
 
 export function EditDesignSystem() {
   const { id } = useParams({ from: "/shell/design-systems/$id/edit" });
@@ -61,15 +67,19 @@ export function EditDesignSystem() {
   }));
   const [rows, setRows] = useState(() => start.content.tokens.map(rowOf));
   const [rules, setRules] = useState(start.content.rules);
+  const [images, setImages] = useState(start.content.images);
   const [tried, setTried] = useState(false);
-  const typed = { tokens: rows.map(tokenOf), rules };
+  const typed = { tokens: rows.map(tokenOf), rules, images };
   const parsed = designSystemContent.safeParse(typed);
   const dirty = useMemo(() => {
-    const was = { tokens: start.content.tokens.map(({ ...t }) => t), rules: start.content.rules };
-    const flat = (c: typeof was) =>
-      JSON.stringify([c.rules, c.tokens.map((t) => [t.name, t.type, t.value, t.dark, t.purpose, t.on])]);
-    return flat(was) !== flat({ tokens: rows.map(tokenOf), rules });
-  }, [rows, rules, start]);
+    const flat = (c: DesignSystemContent) =>
+      JSON.stringify([
+        c.rules,
+        c.tokens.map((t) => [t.name, t.type, t.value, t.dark, t.purpose, t.on]),
+        c.images.map((i) => [i.id, i.name, i.purpose, i.theme]),
+      ]);
+    return flat(start.content) !== flat({ tokens: rows.map(tokenOf), rules, images });
+  }, [rows, rules, images, start]);
   const save = useMutation({
     mutationFn: (content: DesignSystemContent) => api.saveDesignDraft(id, { content, revision: start.revision }),
     onSuccess: async () => {
@@ -85,7 +95,8 @@ export function EditDesignSystem() {
     if (part === "tokens" && typeof index === "number") {
       const key = `${rows[index]?.key} ${String(field)}`;
       if (!problems.has(key)) problems.set(key, message);
-    } else general.push(message);
+    } else if (part === "images" && typeof index === "number") problems.set(`image ${index} ${String(field)}`, message);
+    else general.push(message);
   }
   const change = (key: number, field: Column, value: string) =>
     setRows((all) => all.map((r) => (r.key === key ? { ...r, [field]: value } : r)));
@@ -131,7 +142,7 @@ export function EditDesignSystem() {
       {save.error && <Alert>{save.error.message}</Alert>}
       {tried && !parsed.success && (
         <Alert>
-          {problems.size > 0 && `Fix ${plural(problems.size, "problem")} in the tokens below. `}
+          {problems.size > 0 && `Fix ${plural(problems.size, "problem")} below. `}
           {general.join(" ")}
         </Alert>
       )}
@@ -147,6 +158,7 @@ export function EditDesignSystem() {
           />
         </section>
         {parsed.success && contrastSection(parsed.data)}
+        <Images systemId={id} images={images} problems={problems} tried={tried} change={setImages} />
         {TOKEN_TYPES.map((type) => (
           <Tokens
             key={type}
@@ -164,6 +176,108 @@ export function EditDesignSystem() {
     </>
   );
 }
+
+/** Reads the file here, and sends it right away. It's in nobody's design system until the draft is published. */
+function Images({
+  systemId,
+  images,
+  problems,
+  tried,
+  change,
+}: {
+  systemId: string;
+  images: DesignImage[];
+  problems: Map<string, string>;
+  tried: boolean;
+  change: (to: (all: DesignImage[]) => DesignImage[]) => void;
+}) {
+  const add = useMutation({
+    mutationFn: async (file: File) => {
+      if (file.size > DESIGN_IMAGE_MAX) throw new Error("Use a file of 1 MB or less");
+      const { id } = await api.addDesignFile(systemId, await readImage(file));
+      return { id, name: file.name.replace(/\.[^.]*$/, "").slice(0, 80) };
+    },
+    onSuccess: (file) => change((all) => [...all, { ...file, purpose: "", theme: "any" }]),
+  });
+  const set = (at: number, to: Partial<DesignImage>) =>
+    change((all) => all.map((image, i) => (i === at ? { ...image, ...to } : image)));
+  return (
+    <section className="card flex flex-col items-start gap-4 p-5" aria-label="Logos and icons">
+      <div>
+        <h2>Logos and icons</h2>
+        <p className="small muted">PNG, SVG or WebP, 1 MB or less each, {DESIGN_IMAGES_MAX} files at most.</p>
+      </div>
+      {images.length > 0 && (
+        <ul className="flex w-full flex-col gap-4">
+          {images.map((image, i) => {
+            const label = image.name || `File ${i + 1}`;
+            const wrong = (field: string) => (tried || image.name ? problems.get(`image ${i} ${field}`) : undefined);
+            return (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the same file can be here twice, for two themes
+              <li key={i} className="grid items-start gap-3 lg:grid-cols-[120px_1fr_190px_1.4fr_44px]">
+                <Picture systemId={systemId} image={image} />
+                <TextField
+                  label="Name"
+                  value={image.name}
+                  maxLength={80}
+                  autoComplete="off"
+                  error={wrong("name")}
+                  onChange={(e) => set(i, { name: e.target.value })}
+                />
+                <SelectField
+                  label="Theme"
+                  value={image.theme}
+                  onChange={(e) => set(i, { theme: e.target.value as DesignImage["theme"] })}
+                >
+                  {IMAGE_THEMES.map((t) => (
+                    <option key={t} value={t}>
+                      {THEME_LABEL[t]}
+                    </option>
+                  ))}
+                </SelectField>
+                <TextField
+                  label="What it's for"
+                  value={image.purpose}
+                  maxLength={300}
+                  autoComplete="off"
+                  placeholder="At the top of every page"
+                  onChange={(e) => set(i, { purpose: e.target.value })}
+                />
+                <button
+                  type="button"
+                  className="btn mt-6 px-2.5"
+                  aria-label={`Remove ${label}`}
+                  onClick={() => change((all) => all.filter((_, at) => at !== i))}
+                >
+                  <Icon name="close" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {add.error && <Alert>{add.error.message}</Alert>}
+      <label className="btn relative overflow-hidden focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-(--link)">
+        <Icon name="plus" />
+        {add.isPending ? "Adding" : "Add a file"}
+        <input
+          type="file"
+          aria-label="Add a logo or an icon"
+          accept={DESIGN_IMAGE_TYPES.join(",")}
+          className="absolute inset-0 cursor-pointer text-base opacity-0"
+          disabled={add.isPending || images.length >= DESIGN_IMAGES_MAX}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            // So choosing the same file again counts as a change.
+            e.target.value = "";
+            if (file) add.mutate(file);
+          }}
+        />
+      </label>
+    </section>
+  );
+}
+
 const contrastSection = (content: DesignSystemContent) => (
   <div className="card p-5 empty:hidden">
     <Contrast content={content} />

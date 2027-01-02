@@ -540,6 +540,28 @@ export const designSystem = pgTable(
   ],
 );
 
+/** A logo or an icon. Insert-only, because versions name them. */
+export const designSystemFile = pgTable(
+  "design_system_file",
+  {
+    id: id(),
+    organizationId: org(),
+    designSystemId: uuid("design_system_id").notNull(),
+    contentType: text("content_type").notNull(),
+    sha256: text("sha256").notNull(),
+    image: bytes("image").notNull(),
+    addedBy: text("added_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.designSystemId, t.sha256),
+    foreignKey({
+      columns: [t.organizationId, t.designSystemId],
+      foreignColumns: [designSystem.organizationId, designSystem.id],
+    }).onDelete("cascade"),
+  ],
+);
+
 /** What a design system said, and since when. Insert-only. */
 export const designSystemVersion = pgTable(
   "design_system_version",

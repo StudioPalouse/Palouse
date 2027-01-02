@@ -56,6 +56,7 @@ export const clientIpFrom = (config: Pick<typeof Config, "clientIpHeader">) => (
 /** Routes that take more than the usual 256 KB. An uploaded logo grows by a third when it's written as text. */
 const LARGER: [method: string, path: RegExp, bytes: number][] = [
   ["PUT", /^\/api\/v1\/systems\/[^/]+\/logo$/, 384 * 1024],
+  ["POST", /^\/api\/v1\/design-systems\/[^/]+\/files$/, 1.4 * 1024 * 1024],
   // A 2 MB file, and room for the marks that go in front of its quotes and line endings.
   ["POST", /^\/api\/v1\/import\/[^/]+$/, 2 * IMPORT_MAX_CHARS + 64 * 1024],
   // GitHub lists every repo that someone took away. If one is larger, a scan still finds out.

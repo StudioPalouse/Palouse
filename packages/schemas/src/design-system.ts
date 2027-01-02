@@ -52,14 +52,47 @@ export const designTokenInput = z
   });
 export type DesignToken = z.output<typeof designTokenInput>;
 
+export const DESIGN_IMAGES_MAX = 50;
+/** Every file that was ever added to one design system. Versions keep theirs, so files aren't deleted. */
+export const DESIGN_FILES_MAX = 300;
+export const DESIGN_IMAGE_MAX = 1024 * 1024;
+export const DESIGN_IMAGE_TYPES = ["image/png", "image/svg+xml", "image/webp"] as const;
+export const IMAGE_THEMES = ["any", "light", "dark"] as const;
+export const designImageInput = z.strictObject({
+  /** The file, which never changes. Another file gets another id. */
+  id: z.uuid(),
+  name: z.string().trim().min(1, "Give it a name").max(80, "Use 80 characters or fewer"),
+  purpose: z.string().trim().max(300, "Use 300 characters or fewer").default(""),
+  /** The theme it's made for. */
+  theme: z.enum(IMAGE_THEMES).default("any"),
+});
+export type DesignImage = z.output<typeof designImageInput>;
+export const designFileInput = z.strictObject({
+  dataUrl: z.string().regex(/^data:[^;,]*;base64,[A-Za-z0-9+/]+={0,2}$/, "Choose an image"),
+});
+
 /** All that a version of a design system says. Components join once it's decided how they relate to shared code. */
 export const designSystemContent = z
   .strictObject({
     tokens: z.array(designTokenInput).max(TOKENS_MAX, `Use ${TOKENS_MAX} tokens or fewer`),
     /** How to use it, in Markdown. */
     rules: z.string().trim().max(10_000, "Use 10,000 characters or fewer"),
+    /** Logos and icons. */
+    images: z.array(designImageInput).max(DESIGN_IMAGES_MAX, `Use ${DESIGN_IMAGES_MAX} files or fewer`).default([]),
   })
-  .superRefine(({ tokens }, ctx) => {
+  .superRefine(({ tokens, images }, ctx) => {
+    const files = new Set<string>();
+    images.forEach((image, i) => {
+      const key = `${image.name.toLowerCase()} ${image.theme}`;
+      if (files.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["images", i, "name"],
+          message: `${image.name} is there twice for the same theme`,
+        });
+      }
+      files.add(key);
+    });
     const colors = new Set(tokens.filter((t) => t.type === "color").map((t) => t.name));
     const seen = new Set<string>();
     tokens.forEach((t, i) => {
@@ -126,6 +159,7 @@ const plain = (type: TokenType, name: string, value: string, purpose: string): D
 });
 /** Somewhere to start for a company that has nothing yet. Neutral on purpose, and not Palouse's own look. */
 export const STARTER_DESIGN_SYSTEM: DesignSystemContent = {
+  images: [],
   tokens: [
     color("background", "#f8f9fa", "#121417", "Behind the whole page"),
     color("surface", "#ffffff", "#1c1f24", "Cards, tables and forms"),
@@ -222,7 +256,22 @@ export type DesignChanges = {
   removed: DesignToken[];
   changed: { before: DesignToken; after: DesignToken }[];
   rules: boolean;
+  images: { added: DesignImage[]; removed: DesignImage[]; changed: DesignImage[] };
 };
+/** A new file under the same name and theme is a change to that one. */
+function imageChanges(before: DesignImage[], after: DesignImage[]): DesignChanges["images"] {
+  const key = (i: DesignImage) => `${i.name.toLowerCase()} ${i.theme}`;
+  const old = new Map(before.map((i) => [key(i), i]));
+  const now = new Set(after.map(key));
+  return {
+    added: after.filter((i) => !old.has(key(i))),
+    removed: before.filter((i) => !now.has(key(i))),
+    changed: after.filter((i) => {
+      const was = old.get(key(i));
+      return was && (was.id !== i.id || was.name !== i.name || was.purpose !== i.purpose);
+    }),
+  };
+}
 /** What publishing would change. A new order alone isn't a change. */
 export function designChanges(before: DesignSystemContent | null, after: DesignSystemContent): DesignChanges {
   const old = new Map(before?.tokens.map((t) => [t.name, t]));
@@ -241,9 +290,15 @@ export function designChanges(before: DesignSystemContent | null, after: DesignS
       return was && !same(was, t) ? [{ before: was, after: t }] : [];
     }),
     rules: (before?.rules ?? "") !== after.rules,
+    images: imageChanges(before?.images ?? [], after.images),
   };
 }
-export const isUnchanged = (c: DesignChanges) => !c.added.length && !c.removed.length && !c.changed.length && !c.rules;
+export const isUnchanged = (c: DesignChanges) =>
+  !c.added.length &&
+  !c.removed.length &&
+  !c.changed.length &&
+  !c.rules &&
+  !Object.values(c.images).some((l) => l.length);
 
 /** The version that something is built with. `newest` is higher when a team pinned an older one. */
 export type DesignSystemInUse = {
@@ -257,14 +312,15 @@ export type DesignSystemInUse = {
 export const DESIGN_TEXT_MAX = 9_000;
 /** For a coding agent, in `room` characters at most. The rules come first, then the tokens that fit. */
 export function designSystemText(
-  { name, version, newest, content }: DesignSystemInUse,
+  { id, name, version, newest, content }: DesignSystemInUse,
   room = DESIGN_TEXT_MAX,
 ): string | null {
   const head = [
     `## Design system: ${name} (version ${version})`,
     ...(newest > version ? [`This team stays on version ${version}. Version ${newest} is the newest.`] : []),
   ].join("\n\n");
-  const tail = 120;
+  // Room to say what didn't fit.
+  const tail = 280;
   let left = room - head.length - tail;
   if (left <= 0) return null;
   const parts = [head];
@@ -276,6 +332,17 @@ export function designSystemText(
   };
   if (content.rules && !add(content.rules))
     parts.push("Its usage rules are too long to fit here. Read them in Palouse.");
+  if (content.images.length) {
+    const about =
+      "Logos and icons. Use these and don't draw your own. Get one with get_design_file, or with an API token from";
+    const files = content.images.map(
+      (i) =>
+        `- ${i.name}${i.theme === "any" ? "" : ` (${i.theme} theme)`}, file ${i.id}${i.purpose ? `: ${i.purpose}` : ""}`,
+    );
+    if (!add(`${about} /api/v1/design-systems/${id}/files/ and its file id:\n\n${files.join("\n")}`)) {
+      parts.push("It has logos and icons, and their list didn't fit here. See them in Palouse.");
+    }
+  }
   const lines: string[] = [];
   const title = "Tokens. Use these and don't write values of your own:";
   left -= title.length + 4;

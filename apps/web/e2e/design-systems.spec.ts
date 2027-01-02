@@ -70,7 +70,22 @@ test("publish a design system, change it, and give a team its own", async ({ bro
     await expect(page.getByText("You haven't saved your changes.")).toBeVisible();
     await page.getByRole("button", { name: "Stay here" }).click();
     await expect(text).toHaveValue("#9aa0a6");
+    // A drawing that could do more is refused, and says why.
+    const choose = page.getByLabel("Add a logo or an icon");
+    const svg = (text: string) =>
+      Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 30">${text}</svg>`);
+    const file = { mimeType: "image/svg+xml", name: "ridgeline.svg" };
+    await choose.setInputFiles({ ...file, buffer: svg("<script>alert(1)</script>") });
+    await expect(page.getByText("This SVG can't be used. It has <script> in it.", { exact: false })).toBeVisible();
+    await choose.setInputFiles({ ...file, buffer: svg('<path d="M5 25 30 5l15 12L60 8l25 17z" fill="#eef0f2"/>') });
+    const files = page.getByRole("region", { name: "Logos and icons" });
+    await expect(files.getByLabel("Name")).toHaveValue("ridgeline");
+    await files.getByLabel("Theme").selectOption("For the dark theme");
+    await files.getByLabel("What it's for").fill("At the top of every page");
+    await check(page);
+    await shot("design-files");
     await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.getByRole("list", { name: "Changes" })).toContainText("the file ridgeline, for the dark theme");
   }
   await expect(page.getByRole("heading", { name: "Draft of version 2" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Changes" })).toContainText("#9aa0a6");
@@ -93,6 +108,12 @@ test("publish a design system, change it, and give a team its own", async ({ bro
   await shot("design-team");
   await page.goto(address);
   await expect(page.getByRole("list", { name: "Teams" })).toContainText("stays on version 1. It's behind");
+  if (!phone) {
+    await other.reload();
+    const picture = other.getByRole("region", { name: "Logos and icons" }).locator("img");
+    await picture.scrollIntoViewIfNeeded();
+    await expect.poll(() => picture.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  }
   await shot("design-live");
 
   await page.getByRole("link", { name: /^Version 1/ }).click();
@@ -106,7 +127,9 @@ test("publish a design system, change it, and give a team its own", async ({ bro
   await page.goto("/activity");
   await expect(page.getByText("published a version of the design system").first()).toBeVisible();
   await shot("design-activity");
-  expect(errors.filter((e) => !e.includes("status of 401"))).toEqual([]);
+  const rest = errors.filter((e) => !e.includes("status of 401"));
+  // The drawing that was refused, and nothing else.
+  expect(rest).toEqual(phone ? [] : [expect.stringContaining("status of 400")]);
   await other.context().close();
   await context.close();
 });

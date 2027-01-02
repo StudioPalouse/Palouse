@@ -5,7 +5,7 @@ import { currentOrg } from "./api.ts";
 const SIZE = { small: "size-6 text-[13px]", usual: "size-9 text-base", large: "size-12 text-xl" };
 
 /** An image can't send the header that names the organization, so its address does. */
-const address = (path: string, query: Record<string, string>) =>
+export const address = (path: string, query: Record<string, string>) =>
   `/api/v1${path}?${new URLSearchParams({ organization: currentOrg.get() ?? "", ...query })}`;
 
 /** Always beside a name, so it says nothing to a screen reader. Without an image it's the first letter. */

@@ -1,6 +1,10 @@
+import { createHash } from "node:crypto";
 import { schema, type Tx } from "@palouse/db";
 import {
   type CreateDesignSystemInput,
+  DESIGN_FILES_MAX,
+  DESIGN_IMAGE_MAX,
+  DESIGN_IMAGE_TYPES,
   DESIGN_SYSTEMS_MAX,
   type DesignSystem,
   type DesignSystemContent,
@@ -16,13 +20,15 @@ import {
   type TeamDesignSystemInput,
   type UpdateDesignSystemInput,
 } from "@palouse/schemas";
-import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
+import { type Image, imageType } from "./logos.ts";
 import { refuseSecrets } from "./secrets.ts";
+import { svgProblem } from "./svg.ts";
 
-const { designSystem, designSystemVersion, team, user } = schema;
+const { designSystem, designSystemFile, designSystemVersion, team, user } = schema;
 type Row = typeof designSystem.$inferSelect;
 type Organization = Pick<Context, "organizationId">;
 const GONE = "Someone who has left";
@@ -35,7 +41,11 @@ function adminOnly(ctx: Context) {
 }
 const seesDrafts = (ctx: Context) => ctx.role === "admin" && !ctx.token;
 const read = (content: unknown): DesignSystemContent => designSystemContent.parse(content);
-const words = (c: DesignSystemContent) => [c.rules, ...c.tokens.flatMap((t) => [t.name, t.value, t.purpose])];
+const words = (c: DesignSystemContent) => [
+  c.rules,
+  ...c.tokens.flatMap((t) => [t.name, t.value, t.purpose]),
+  ...c.images.flatMap((i) => [i.name, i.purpose]),
+];
 
 const here = ({ organizationId }: Organization, id?: string) =>
   and(
@@ -169,7 +179,7 @@ export function createDesignSystem(ctx: Context, { name, start }: CreateDesignSy
         organizationId: ctx.organizationId,
         name,
         isDefault: others === 0,
-        draft: start === "starter" ? STARTER_DESIGN_SYSTEM : { tokens: [], rules: "" },
+        draft: start === "starter" ? STARTER_DESIGN_SYSTEM : { tokens: [], rules: "", images: [] },
         draftRevision: 1,
         draftBy: ctx.user.id,
         draftAt: new Date(),
@@ -215,6 +225,18 @@ export function saveDesignDraft(ctx: Context, id: string, { content, revision }:
   return inTenant(ctx, async (tx) => {
     const row = await held(tx, ctx, id);
     if ((row.draft ? row.draftRevision : null) !== revision) throw new AppError(409, CHANGED);
+    const files = [...new Set(content.images.map((i) => i.id))];
+    const known = await tx
+      .select({ id: designSystemFile.id })
+      .from(designSystemFile)
+      .where(
+        and(
+          eq(designSystemFile.organizationId, ctx.organizationId),
+          eq(designSystemFile.designSystemId, id),
+          inArray(designSystemFile.id, files),
+        ),
+      );
+    if (known.length < files.length) throw new AppError(400, "One of the files isn't here. Add it again.");
     await tx
       .update(designSystem)
       .set({ draft: content, draftRevision: row.draftRevision + 1, draftBy: ctx.user.id, draftAt: new Date() })
@@ -241,7 +263,9 @@ export function publishDesignSystem(ctx: Context, id: string, { revision, note }
     const row = await held(tx, ctx, id);
     if (!row.draft || row.draftRevision !== revision) throw new AppError(409, CHANGED);
     const content = read(row.draft);
-    if (!content.tokens.length && !content.rules) throw new AppError(400, "Add a token or a usage rule first");
+    if (!content.tokens.length && !content.rules && !content.images.length) {
+      throw new AppError(400, "Add a token, a usage rule or a logo first");
+    }
     const [live] = row.version === null ? [] : await versionsOf(tx, ctx, id, row.version);
     const changes = designChanges(live ? read(live.row.content) : null, content);
     if (isUnchanged(changes)) throw new AppError(409, "This draft is the same as the published version");
@@ -262,11 +286,86 @@ export function publishDesignSystem(ctx: Context, id: string, { revision, note }
         tokensChanged: changes.changed.length,
         tokensRemoved: changes.removed.length,
         rulesChanged: changes.rules,
+        filesAdded: changes.images.added.length,
+        filesChanged: changes.images.changed.length,
+        filesRemoved: changes.images.removed.length,
       },
     });
     return page(tx, ctx, id);
   });
 }
+
+/** Adds a file, to name in the draft. The same file again is the one that's there. */
+export async function addDesignFile(ctx: Context, id: string, dataUrl: string): Promise<{ id: string }> {
+  adminOnly(ctx);
+  const image = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+  if (image.length > DESIGN_IMAGE_MAX) throw new AppError(400, "Use a file of 1 MB or less");
+  // Whatever starts like text with tags is judged as an SVG, so one with a problem hears what it is.
+  const drawn = /^(\xef\xbb\xbf)?\s*</.test(image.subarray(0, 200).toString("latin1"));
+  const contentType = DESIGN_IMAGE_TYPES.find((t) => t === (drawn ? "image/svg+xml" : imageType(image)));
+  if (!contentType) throw new AppError(400, "Use a PNG, SVG or WebP file");
+  if (drawn) {
+    const problem = svgProblem(image);
+    if (problem) throw new AppError(400, `This SVG can't be used. ${problem}.`);
+    refuseSecrets(image.toString("utf8"));
+  }
+  const sha256 = createHash("sha256").update(image).digest("hex");
+  return inTenant(ctx, async (tx) => {
+    const row = await held(tx, ctx, id);
+    const mine = and(eq(designSystemFile.organizationId, ctx.organizationId), eq(designSystemFile.designSystemId, id));
+    const [same] = await tx
+      .select({ id: designSystemFile.id })
+      .from(designSystemFile)
+      .where(and(mine, eq(designSystemFile.sha256, sha256)));
+    if (same) return same;
+    const [{ n } = { n: 0 }] = await tx.select({ n: count() }).from(designSystemFile).where(mine);
+    if (n >= DESIGN_FILES_MAX) {
+      throw new AppError(409, `This design system has had ${DESIGN_FILES_MAX} files. Add a new one to go on.`);
+    }
+    const [added] = await tx
+      .insert(designSystemFile)
+      .values({
+        ...{ organizationId: ctx.organizationId, designSystemId: id, contentType, sha256, image },
+        addedBy: ctx.user.id,
+      })
+      .returning({ id: designSystemFile.id });
+    if (!added) throw new Error("The file was not stored");
+    await audit(tx, ctx, {
+      action: "design_system.file_added",
+      entity: entity(row),
+      after: { fileId: added.id, contentType },
+    });
+    return added;
+  });
+}
+
+/** Everyone can have one that a published version names. Only admins have the others. */
+export const getDesignFile = (ctx: Context, id: string, fileId: string): Promise<Image> =>
+  inTenant(ctx, async (tx) => {
+    const published = tx
+      .select({ version: designSystemVersion.version })
+      .from(designSystemVersion)
+      .where(
+        and(
+          eq(designSystemVersion.organizationId, ctx.organizationId),
+          eq(designSystemVersion.designSystemId, id),
+          sql`${designSystemVersion.content}->'images' @> ${JSON.stringify([{ id: fileId }])}::jsonb`,
+        ),
+      );
+    const [found] = await tx
+      .select({ contentType: designSystemFile.contentType, image: designSystemFile.image })
+      .from(designSystemFile)
+      .innerJoin(
+        designSystem,
+        and(
+          eq(designSystem.organizationId, designSystemFile.organizationId),
+          eq(designSystem.id, designSystemFile.designSystemId),
+        ),
+      )
+      .where(and(here(ctx, id), eq(designSystemFile.id, fileId), seesDrafts(ctx) ? undefined : exists(published)));
+    if (!found) throw notFound("File");
+    return found;
+  });
 
 /** Its versions stay. Teams that chose it get the default again. */
 export function deleteDesignSystem(ctx: Context, id: string): Promise<void> {
