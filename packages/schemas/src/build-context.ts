@@ -1,9 +1,12 @@
+import { type DesignSystemInUse, designSystemText } from "./design-system.ts";
 import type { PersonRef, RiskTier, Standard, SystemNeed } from "./index.ts";
 import type { RulesInWords } from "./release-rules.ts";
 import { standardApplies, standardText } from "./standards.ts";
 
 /** In characters, so roughly 6,000 tokens. An agent still has room to work after reading it. */
 export const BUILD_CONTEXT_MAX = 24_000;
+/** The most that a design system takes, so policies aren't pushed out by a long list of colors. */
+const DESIGN_MAX = 9_000;
 /** Room for the rest: the release rules, and what surrounds them. */
 const RESERVED = 4_000;
 
@@ -18,6 +21,8 @@ export type BuildParts = {
   riskTier: RiskTier;
   rules: { version: number | null; words: RulesInWords };
   systems: SystemNote[];
+  /** Null when the organization hasn't published one. */
+  designSystem: DesignSystemInUse | null;
   standards: { applies: Standard[]; unsure: Standard[] };
 };
 type Ref = { id: string; title: string; version: number };
@@ -36,6 +41,7 @@ export type BuildContext = {
     /** Null for the rules that Palouse comes with. */
     releaseRules: number | null;
     policies: Ref[];
+    designSystem: { id: string; name: string; version: number } | null;
   };
   /** Didn't fit, so nothing in the text says what these are about. */
   leftOut: Ref[];
@@ -58,7 +64,7 @@ const APPROVAL: Record<SystemNeed["state"], string> = {
  * What to know before building something, as text for a coding agent. Files that Palouse exports and agents that ask
  * both get it from here. Required policies are always whole. If it gets too long, the least important parts go first.
  */
-export function writeBuildContext({ riskTier, rules, systems, standards }: BuildParts) {
+export function writeBuildContext({ riskTier, rules, systems, designSystem, standards }: BuildParts) {
   const all = [...standards.applies, ...standards.unsure].sort((a, b) => a.title.localeCompare(b.title, "en"));
   const used = new Set(systems.map((s) => s.id));
   const required = all.filter((s) => s.required);
@@ -95,6 +101,13 @@ export function writeBuildContext({ riskTier, rules, systems, standards }: Build
     "Palouse checks the result itself, and people approve it. Don't tell anyone that the app passed, is approved or can be released.";
   let left = BUILD_CONTEXT_MAX - parts.join("\n\n").length - end.length - 200;
   const leftOut: Ref[] = [];
+  const design = designSystem && designSystemText(designSystem, Math.min(DESIGN_MAX, left));
+  if (design) {
+    parts.push(design);
+    left -= design.length + 2;
+  } else if (designSystem) {
+    parts.push(`The design system, ${designSystem.name}, didn't fit here. Read it in Palouse.`);
+  }
   /** Keeps what fits, in order, and notes the rest. */
   const fit = (heading: string, items: Standard[], write: (s: Standard) => string, between: string) => {
     left -= heading.length + 2;

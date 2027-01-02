@@ -20,7 +20,13 @@ const words = {
 };
 const write = (applies: Standard[], more: Partial<BuildParts> = {}) =>
   writeBuildContext({
-    ...{ riskTier: "team", rules: { version: 4, words }, systems: [], standards: { applies, unsure: [] } },
+    ...{
+      riskTier: "team",
+      rules: { version: 4, words },
+      systems: [],
+      designSystem: null,
+      standards: { applies, unsure: [] },
+    },
     ...more,
   });
 

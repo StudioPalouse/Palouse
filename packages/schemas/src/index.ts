@@ -36,6 +36,7 @@ export * from "./ai.ts";
 export * from "./build-context.ts";
 export * from "./checks.ts";
 export * from "./csv.ts";
+export * from "./design-system.ts";
 export * from "./money.ts";
 export * from "./outside.ts";
 export * from "./release-rules.ts";

@@ -37,6 +37,7 @@ type Entity =
         | "agent"
         | "app"
         | "connection"
+        | "design_system"
         | "organization"
         | "policy"
         | "request"

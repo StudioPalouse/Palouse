@@ -24,6 +24,7 @@ import {
   createAppInput,
   createArtifactInput,
   createCapabilityInput,
+  createDesignSystemInput,
   createIncidentInput,
   createInvitationInput,
   createPersonInput,
@@ -61,12 +62,14 @@ import {
   previewChecksInput,
   previewRulesInput,
   proposeStandardInput,
+  publishDesignSystemInput,
   publishRulesInput,
   publishStandardInput,
   readNotificationsInput,
   removeMemberInput,
   reviewInput,
   ruledOutDecisionInput,
+  saveDesignDraftInput,
   searchQuery,
   sendResultsQuery,
   stageOrderInput,
@@ -75,10 +78,12 @@ import {
   systemOwnerInput,
   systemUpdateInput,
   systemUpdatesQuery,
+  teamDesignSystemInput,
   updateAiRequestInput,
   updateAppInput,
   updateArtifactInput,
   updateCapabilityInput,
+  updateDesignSystemInput,
   updateIncidentInput,
   updateMemberInput,
   updateOrganizationInput,
@@ -1105,6 +1110,33 @@ export function createServer(deps: {
       const mail = organizationDeletedEmail({ to, by: c.get("user").name, ...deleted });
       await sendMail(mail, config).catch((error) => logError("mail", error));
     }
+    return c.body(null, 204);
+  });
+
+  api.get("/design-systems", async (c) => c.json(await core.listDesignSystems(c.get("ctx"))));
+  api.post("/design-systems", async (c) =>
+    c.json(await core.createDesignSystem(c.get("ctx"), await body(c, createDesignSystemInput)), 201),
+  );
+  api.get("/design-systems/:id", async (c) => c.json(await core.getDesignSystem(c.get("ctx"), idParam(c))));
+  api.patch("/design-systems/:id", async (c) =>
+    c.json(await core.updateDesignSystem(c.get("ctx"), idParam(c), await body(c, updateDesignSystemInput))),
+  );
+  api.delete("/design-systems/:id", confirmed, async (c) => {
+    await core.deleteDesignSystem(c.get("ctx"), idParam(c));
+    return c.body(null, 204);
+  });
+  api.put("/design-systems/:id/draft", async (c) =>
+    c.json(await core.saveDesignDraft(c.get("ctx"), idParam(c), await body(c, saveDesignDraftInput))),
+  );
+  api.delete("/design-systems/:id/draft", async (c) => c.json(await core.discardDesignDraft(c.get("ctx"), idParam(c))));
+  api.get("/design-systems/:id/versions/:version", async (c) =>
+    c.json(await core.getDesignSystemVersion(c.get("ctx"), idParam(c), versionParam(c))),
+  );
+  api.post("/design-systems/:id/versions", confirmed, async (c) =>
+    c.json(await core.publishDesignSystem(c.get("ctx"), idParam(c), await body(c, publishDesignSystemInput)), 201),
+  );
+  api.put("/teams/:id/design-system", async (c) => {
+    await core.setTeamDesignSystem(c.get("ctx"), idParam(c), await body(c, teamDesignSystemInput));
     return c.body(null, 204);
   });
 

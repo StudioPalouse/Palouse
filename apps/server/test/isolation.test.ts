@@ -173,6 +173,10 @@ beforeAll(async () => {
   ids.stage = (await b.call("POST", "/ai/council/stages", seat)).body.id;
   const wish = { ...tool, title: "Secret B tool", systemId: ids.system, teamId: ids.team };
   ids.aiRequest = (await b.call("POST", "/ai/requests", wish)).body.id;
+  const look = { tokens: [{ name: "color.secret-b", type: "color", value: "#0b6148" }], rules: "Secret B rules" };
+  ids.design = (await b.call("POST", "/design-systems", { name: "Secret B look", start: "empty" })).body.id;
+  await b.call("PUT", `/design-systems/${ids.design}/draft`, { content: look, revision: 1 });
+  await b.call("POST", `/design-systems/${ids.design}/versions`, { revision: 2 });
   ids.standard = (await b.call("POST", "/standards", { title: "Secret B policy", guidance: "Ask first." })).body.id;
   const change = { title: "Secret B policy", guidance: "Secret B change" };
   const suggestion = { standardId: ids.standard, basedOn: 1, content: change, reason: "Secret B reason" };
@@ -558,6 +562,43 @@ const cases: Record<string, () => Promise<void>> = {
       requireTwoStep: false,
     });
     expect((await b.call("GET", "/standards")).body).toHaveLength(1);
+  },
+  "GET /design-systems": async () => {
+    expect((await b.call("GET", "/design-systems")).body).toHaveLength(1);
+    await seesNothing("/design-systems");
+  },
+  "POST /design-systems": () => staysHome("/design-systems", { name: "Ours", start: "empty" }),
+  "GET /design-systems/:id": async () => {
+    expect((await b.call("GET", `/design-systems/${ids.design}`)).status).toBe(200);
+    expect((await a.call("GET", `/design-systems/${ids.design}`)).status).toBe(404);
+  },
+  "PATCH /design-systems/:id": async () =>
+    expect((await a.call("PATCH", `/design-systems/${ids.design}`, { name: "Ours now" })).status).toBe(404),
+  "DELETE /design-systems/:id": async () => {
+    expect((await a.call("DELETE", `/design-systems/${ids.design}`)).status).toBe(404);
+    expect((await b.call("GET", `/design-systems/${ids.design}`)).status).toBe(200);
+  },
+  "PUT /design-systems/:id/draft": async () => {
+    const content = { tokens: [], rules: "Ours" };
+    const put = await a.call("PUT", `/design-systems/${ids.design}/draft`, { content, revision: null });
+    expect(put.status).toBe(404);
+    expect((await b.call("GET", `/design-systems/${ids.design}`)).body.draft).toBeNull();
+  },
+  "DELETE /design-systems/:id/draft": async () =>
+    expect((await a.call("DELETE", `/design-systems/${ids.design}/draft`)).status).toBe(404),
+  "GET /design-systems/:id/versions/:version": async () => {
+    expect((await b.call("GET", `/design-systems/${ids.design}/versions/1`)).status).toBe(200);
+    expect((await a.call("GET", `/design-systems/${ids.design}/versions/1`)).status).toBe(404);
+  },
+  "POST /design-systems/:id/versions": async () =>
+    expect((await a.call("POST", `/design-systems/${ids.design}/versions`, { revision: 2 })).status).toBe(404),
+  "PUT /teams/:id/design-system": async () => {
+    const none = { designSystemId: null, version: null };
+    expect((await a.call("PUT", `/teams/${ids.team}/design-system`, none)).status).toBe(404);
+    // Nor can one of A's teams follow B's.
+    const { body: ours } = await a.call("POST", "/teams", { name: "Ours for a look" });
+    const theirs = { designSystemId: ids.design, version: null };
+    expect((await a.call("PUT", `/teams/${ours.id}/design-system`, theirs)).status).toBe(400);
   },
   "GET /standards": async () => {
     expect((await b.call("GET", "/standards")).body).toHaveLength(1);

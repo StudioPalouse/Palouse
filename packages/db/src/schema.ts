@@ -13,6 +13,7 @@ import {
   type CheckResult,
   COST_PERIODS,
   CRITICALITIES,
+  type DesignSystemContent,
   type Detected,
   type FindingReview,
   INCIDENT_IMPACTS,
@@ -498,10 +499,66 @@ export const team = pgTable(
     organizationId: org(),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
+    /** Null for the organization's default. */
+    designSystemId: uuid("design_system_id"),
+    /** Null to follow the newest. */
+    designSystemVersion: integer("design_system_version"),
     externalRefs: jsonb("external_refs").$type<Record<string, string>>().notNull().default({}),
     createdAt: createdAt(),
   },
-  (t) => [unique().on(t.organizationId, t.id), unique().on(t.organizationId, t.name)],
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    unique().on(t.organizationId, t.name),
+    foreignKey({
+      columns: [t.organizationId, t.designSystemId],
+      foreignColumns: [designSystem.organizationId, designSystem.id],
+    }),
+  ],
+);
+
+/** How a company's apps look. Teams follow the default, or one that an admin chose for them. */
+export const designSystem = pgTable(
+  "design_system",
+  {
+    id: id(),
+    organizationId: org(),
+    name: text("name").notNull(),
+    isDefault: boolean("is_default").notNull().default(false),
+    /** The one that counts, in design_system_version. Null until something is published. */
+    version: integer("version"),
+    /** What an admin is working on. Nobody builds with it. */
+    draft: jsonb("draft").$type<DesignSystemContent>(),
+    draftRevision: integer("draft_revision").notNull().default(0),
+    draftBy: text("draft_by"),
+    draftAt: at("draft_at"),
+    createdAt: createdAt(),
+    deletedAt: at("deleted_at"),
+  },
+  (t) => [
+    unique().on(t.organizationId, t.id),
+    uniqueIndex("design_system_one_default").on(t.organizationId).where(sql`${t.isDefault}`),
+  ],
+);
+
+/** What a design system said, and since when. Insert-only. */
+export const designSystemVersion = pgTable(
+  "design_system_version",
+  {
+    organizationId: org(),
+    designSystemId: uuid("design_system_id").notNull(),
+    version: integer("version").notNull(),
+    content: jsonb("content").$type<DesignSystemContent>().notNull(),
+    note: text("note").notNull().default(""),
+    publishedBy: text("published_by").notNull(),
+    publishedAt: at("published_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.designSystemId, t.version] }),
+    foreignKey({
+      columns: [t.organizationId, t.designSystemId],
+      foreignColumns: [designSystem.organizationId, designSystem.id],
+    }).onDelete("cascade"),
+  ],
 );
 
 export const person = pgTable(
