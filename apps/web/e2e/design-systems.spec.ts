@@ -15,6 +15,9 @@ test("publish a design system, change it, and give a team its own", async ({ bro
   await page.getByRole("button", { name: "Add design system" }).click();
   await expect(page.getByRole("heading", { name: "Draft of version 1" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Colors" })).toContainText("color.primary");
+  await expect(page.getByRole("region", { name: "Components" })).toContainText(
+    "When not to use it: To go to another page",
+  );
   await expect(page.getByRole("list", { name: "Hard to read" })).toBeHidden();
   await check(page);
   await shot("design-draft");
@@ -70,6 +73,16 @@ test("publish a design system, change it, and give a team its own", async ({ bro
     await expect(page.getByText("You haven't saved your changes.")).toBeVisible();
     await page.getByRole("button", { name: "Stay here" }).click();
     await expect(text).toHaveValue("#9aa0a6");
+    await page.getByRole("button", { name: "Add a component" }).click();
+    const fresh = page.getByRole("group", { name: "Component 11" });
+    await fresh.getByLabel("Instead of a plain").fill("progress");
+    await fresh.getByLabel("Name").fill("Progress bar");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.getByText("Say what it's for and how it works")).toBeVisible();
+    await page
+      .getByRole("group", { name: "Progress bar" })
+      .getByLabel("What it's for and how it works")
+      .fill("Shows how far along something is");
     // A drawing that could do more is refused, and says why.
     const choose = page.getByLabel("Add a logo or an icon");
     const svg = (text: string) =>
@@ -86,6 +99,7 @@ test("publish a design system, change it, and give a team its own", async ({ bro
     await shot("design-files");
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.getByRole("list", { name: "Changes" })).toContainText("the file ridgeline, for the dark theme");
+    await expect(page.getByRole("list", { name: "Changes" })).toContainText("Added the component Progress bar");
   }
   await expect(page.getByRole("heading", { name: "Draft of version 2" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Changes" })).toContainText("#9aa0a6");

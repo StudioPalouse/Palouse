@@ -282,7 +282,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `approval_request` | app, scan, commit or upload digest (or, with no source, the address and systems and their digest), risk tier, policy version, requested by, note, state, when it was decided and runs out |
 | `approval_decision` | request, reviewer, decision, note, and whether they had asked for it themselves. Insert-only, one per reviewer |
 | `design_system_file` | a logo or an icon: kind, SHA-256, bytes, who added it. Insert-only, and the same file is kept once |
-| `design_system`, `design_system_version` | name, whether it's the default, which version counts now, and one draft. A version has its tokens, usage rules, files with a name, purpose and theme, note, author and published_at, and is immutable. A team keeps which one it uses, and a version if it's pinned |
+| `design_system`, `design_system_version` | name, whether it's the default, which version counts now, and one draft. A version has its tokens, usage rules, components in words, files with a name, purpose and theme, note, author and published_at, and is immutable. A team keeps which one it uses, and a version if it's pinned |
 | `conformance_result` | app, scan, design system version, counts, violations |
 | `standard`, `standard_version` | topic, title, guidance, approved and avoided choices, required, applies-to, owner. Published versions are immutable |
 | `standard_proposal` | suggested content, the version it was based on, reason, who sent it, the agent if there was one, the answer |
@@ -555,6 +555,8 @@ A company sets up its design system once in Palouse, then points every build age
 
 **Tokens** are a color, size, font, weight, duration or number, 500 at most, each with a name, a value, a value for the dark theme if that's different, and what it's for. A color for text can name the colors it goes on, and Palouse says when that's hard to read in either theme. That's advice and doesn't stop publishing. The starter set passes it.
 
+**Components** are described in words: a name, what it's for and how it works, when not to use it, and the plain element it replaces. 100 at most. Palouse keeps no code for them, and tells agents so. Props, examples and links join when they're read from a package or a Storybook. Shared code that agents can copy is #103.
+
 **Logos and icons** are PNG, SVG or WebP files of 1 MB or less, 50 at most, each with a name, a purpose and the theme it's for. A file never changes, and versions name it by id, so taking one out doesn't break an older version. Only admins can get a file that no published version has. Agents get one with `get_design_file` or by its address. An SVG is read strictly: `packages/core/src/svg.ts` lists the elements a drawing needs and refuses everything else, such as scripts, `foreignObject`, event attributes, animations, entities and any reference outside the file. Every image is also served with a policy that lets nothing in it run or load.
 
 **Storybook.** It stays the place where components are documented and tested, and Palouse doesn't copy that. Storybook's manifest format isn't a public API, so the reader sits behind an adapter, is tested against pinned Storybook versions, and falls back to the npm package when it meets a format it doesn't know. If a team runs Storybook's own MCP server, Palouse can include its address in the build context so agents use both. Storybook URLs go through the same guarded client as section 7.
@@ -613,7 +615,7 @@ checks:
 
 An agent makes one connection and asks one question: what should I know before building this? `get_build_context` returns the design system, standards and policy that apply to an app, or to a tier and team when the app isn't registered yet. It names the version of each part, and points to `get_standard` for detail.
 
-It has the required standards whole, the release rules for the tier in words, systems that need approval, the standards for the systems the app uses, and the design system's usage rules and tokens in 9,000 characters at most. The other standards are a title and a line each. It aims for 24,000 characters at most. When it gets too long it's shortened from the bottom, and says what was left out. Required standards are never shortened, so admins get a warning when those alone are too long. A standard that can't be judged, because something about the app isn't known, is included. That goes for a team or a system that isn't in Palouse too, and the answer names those. One function, `writeBuildContext`, writes the text, for the exported files as well.
+It has the required standards whole, the release rules for the tier in words, systems that need approval, the standards for the systems the app uses, and the design system's usage rules, components and tokens in 9,000 characters at most. The other standards are a title and a line each. It aims for 24,000 characters at most. When it gets too long it's shortened from the bottom, and says what was left out. Required standards are never shortened, so admins get a warning when those alone are too long. A standard that can't be judged, because something about the app isn't known, is included. That goes for a team or a system that isn't in Palouse too, and the answer names those. One function, `writeBuildContext`, writes the text, for the exported files as well.
 
 Published standards are meant to be followed, so this answer says so, unlike the others over MCP, which are marked as information. It also says that the person comes first, and that Palouse checks the result itself.
 
@@ -860,7 +862,7 @@ Change any of these by commenting on this file.
 | Question | Needed by |
 |---|---|
 | Legal review of the draft `/ee` license | Before `/ee` has any code |
-| How should a shared library of reusable code relate to the design system? [#103](https://github.com/StudioPalouse/Palouse/issues/103) | Before the components part of milestone 4 |
+| How should a shared library of reusable code relate to the design system? [#103](https://github.com/StudioPalouse/Palouse/issues/103) | Before Palouse keeps any component code. Until then a design system only describes components in words |
 | Does the lifecycle match how companies work, and what can each app builder tell us? The design is approved, and three to five conversations with IT people are still to come. [#104](https://github.com/StudioPalouse/Palouse/issues/104) | Before the timeline is built |
 | Can Azure DevOps sign in without a stored key, and how does Palouse hear about a deployment that went ahead while it was down? [#112](https://github.com/StudioPalouse/Palouse/issues/112) | Before pipelines can connect |
 | What happens to the names in audit events from before people were kept as ids? They stay for now. [#87](https://github.com/StudioPalouse/Palouse/issues/87) | Before one person's data can be erased |

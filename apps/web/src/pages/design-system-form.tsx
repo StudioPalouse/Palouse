@@ -1,7 +1,9 @@
 import {
+  DESIGN_COMPONENTS_MAX,
   DESIGN_IMAGE_MAX,
   DESIGN_IMAGE_TYPES,
   DESIGN_IMAGES_MAX,
+  type DesignComponent,
   type DesignImage,
   type DesignSystemContent,
   type DesignToken,
@@ -54,7 +56,7 @@ const EXAMPLE: Record<TokenType, [name: string, value: string]> = {
 };
 const COLUMN = { name: "Name", value: "Value", dark: "In the dark theme", on: "Goes on", purpose: "What it's for" };
 type Column = keyof typeof COLUMN;
-const EMPTY: DesignSystemContent = { tokens: [], rules: "", images: [] };
+const EMPTY: DesignSystemContent = { tokens: [], rules: "", images: [], components: [] };
 
 export function EditDesignSystem() {
   const { id } = useParams({ from: "/shell/design-systems/$id/edit" });
@@ -67,19 +69,23 @@ export function EditDesignSystem() {
   }));
   const [rows, setRows] = useState(() => start.content.tokens.map(rowOf));
   const [rules, setRules] = useState(start.content.rules);
+  const [components, setComponents] = useState(() => start.content.components.map(keyed));
   const [images, setImages] = useState(start.content.images);
   const [tried, setTried] = useState(false);
-  const typed = { tokens: rows.map(tokenOf), rules, images };
+  const typed = { tokens: rows.map(tokenOf), rules, images, components: components.map(withoutKey) };
   const parsed = designSystemContent.safeParse(typed);
   const dirty = useMemo(() => {
     const flat = (c: DesignSystemContent) =>
       JSON.stringify([
         c.rules,
         c.tokens.map((t) => [t.name, t.type, t.value, t.dark, t.purpose, t.on]),
+        c.components.map((x) => [x.name, x.purpose, x.avoid, x.replaces]),
         c.images.map((i) => [i.id, i.name, i.purpose, i.theme]),
       ]);
-    return flat(start.content) !== flat({ tokens: rows.map(tokenOf), rules, images });
-  }, [rows, rules, images, start]);
+    return (
+      flat(start.content) !== flat({ tokens: rows.map(tokenOf), rules, images, components: components.map(withoutKey) })
+    );
+  }, [rows, rules, images, components, start]);
   const save = useMutation({
     mutationFn: (content: DesignSystemContent) => api.saveDesignDraft(id, { content, revision: start.revision }),
     onSuccess: async () => {
@@ -95,6 +101,8 @@ export function EditDesignSystem() {
     if (part === "tokens" && typeof index === "number") {
       const key = `${rows[index]?.key} ${String(field)}`;
       if (!problems.has(key)) problems.set(key, message);
+    } else if (part === "components" && typeof index === "number") {
+      problems.set(`component ${components[index]?.key} ${String(field)}`, message);
     } else if (part === "images" && typeof index === "number") problems.set(`image ${index} ${String(field)}`, message);
     else general.push(message);
   }
@@ -158,6 +166,7 @@ export function EditDesignSystem() {
           />
         </section>
         {parsed.success && contrastSection(parsed.data)}
+        <Components list={components} problems={problems} tried={tried} change={setComponents} />
         <Images systemId={id} images={images} problems={problems} tried={tried} change={setImages} />
         {TOKEN_TYPES.map((type) => (
           <Tokens
@@ -174,6 +183,88 @@ export function EditDesignSystem() {
         ))}
       </div>
     </>
+  );
+}
+
+/** `key` keeps a row the same one while its name changes. */
+type Keyed = DesignComponent & { key: number };
+const keyed = (c: DesignComponent): Keyed => ({ ...c, key: nextKey++ });
+const withoutKey = ({ key: _, ...c }: Keyed): DesignComponent => c;
+
+function Components({
+  list,
+  problems,
+  tried,
+  change,
+}: {
+  list: Keyed[];
+  problems: Map<string, string>;
+  tried: boolean;
+  change: (to: (all: Keyed[]) => Keyed[]) => void;
+}) {
+  return (
+    <section className="card flex flex-col items-start gap-4 p-5" aria-label="Components">
+      <div>
+        <h2>Components</h2>
+        <p className="small muted">
+          Describe each one in words, so agents build it the same way every time. Palouse doesn't keep its code.
+        </p>
+      </div>
+      {list.length > 0 && (
+        <ul className="flex w-full flex-col gap-5">
+          {list.map((c, i) => {
+            const label = c.name || `Component ${i + 1}`;
+            const field = (key: keyof DesignComponent) => ({
+              value: c[key],
+              // One that's still being filled in isn't wrong yet.
+              error: tried || c[key] ? problems.get(`component ${c.key} ${key}`) : undefined,
+              onChange: (e: { target: { value: string } }) =>
+                change((all) => all.map((x) => (x.key === c.key ? { ...x, [key]: e.target.value } : x))),
+            });
+            return (
+              <li key={c.key}>
+                {/* biome-ignore lint/a11y/useSemanticElements: a fieldset can't be a grid in every browser */}
+                <div
+                  role="group"
+                  aria-label={label}
+                  className="grid items-start gap-3 lg:grid-cols-[180px_1.4fr_1fr_44px]"
+                >
+                  <div className="flex flex-col gap-3">
+                    <TextField label="Name" maxLength={60} autoComplete="off" {...field("name")} />
+                    <TextField
+                      label="Instead of a plain"
+                      maxLength={60}
+                      autoComplete="off"
+                      placeholder="button"
+                      {...field("replaces")}
+                    />
+                  </div>
+                  <TextArea label="What it's for and how it works" rows={5} maxLength={500} {...field("purpose")} />
+                  <TextArea label="When not to use it" rows={5} maxLength={300} {...field("avoid")} />
+                  <button
+                    type="button"
+                    className="btn mt-6 px-2.5"
+                    aria-label={`Remove ${label}`}
+                    onClick={() => change((all) => all.filter((x) => x.key !== c.key))}
+                  >
+                    <Icon name="close" />
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <button
+        type="button"
+        className="btn"
+        disabled={list.length >= DESIGN_COMPONENTS_MAX}
+        onClick={() => change((all) => [...all, keyed({ name: "", purpose: "", avoid: "", replaces: "" })])}
+      >
+        <Icon name="plus" />
+        Add a component
+      </button>
+    </section>
   );
 }
 

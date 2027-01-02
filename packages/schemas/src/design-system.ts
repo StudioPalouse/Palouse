@@ -71,7 +71,19 @@ export const designFileInput = z.strictObject({
   dataUrl: z.string().regex(/^data:[^;,]*;base64,[A-Za-z0-9+/]+={0,2}$/, "Choose an image"),
 });
 
-/** All that a version of a design system says. Components join once it's decided how they relate to shared code. */
+export const DESIGN_COMPONENTS_MAX = 100;
+/** A component in words: what it's for and when to use it. Its code is another matter, and isn't kept here. */
+export const designComponentInput = z.strictObject({
+  name: z.string().trim().min(1, "Give it a name").max(60, "Use 60 characters or fewer"),
+  purpose: z.string().trim().min(1, "Say what it's for and how it works").max(500, "Use 500 characters or fewer"),
+  /** When something else is better. */
+  avoid: z.string().trim().max(300, "Use 300 characters or fewer").default(""),
+  /** The plain element it's used in place of, such as button. */
+  replaces: z.string().trim().max(60, "Use 60 characters or fewer").default(""),
+});
+export type DesignComponent = z.output<typeof designComponentInput>;
+
+/** All that a version of a design system says. */
 export const designSystemContent = z
   .strictObject({
     tokens: z.array(designTokenInput).max(TOKENS_MAX, `Use ${TOKENS_MAX} tokens or fewer`),
@@ -79,8 +91,20 @@ export const designSystemContent = z
     rules: z.string().trim().max(10_000, "Use 10,000 characters or fewer"),
     /** Logos and icons. */
     images: z.array(designImageInput).max(DESIGN_IMAGES_MAX, `Use ${DESIGN_IMAGES_MAX} files or fewer`).default([]),
+    components: z
+      .array(designComponentInput)
+      .max(DESIGN_COMPONENTS_MAX, `Use ${DESIGN_COMPONENTS_MAX} components or fewer`)
+      .default([]),
   })
-  .superRefine(({ tokens, images }, ctx) => {
+  .superRefine(({ tokens, images, components }, ctx) => {
+    const called = new Set<string>();
+    components.forEach((c, i) => {
+      const key = c.name.toLowerCase();
+      if (called.has(key)) {
+        ctx.addIssue({ code: "custom", path: ["components", i, "name"], message: `${c.name} is there twice` });
+      }
+      called.add(key);
+    });
     const files = new Set<string>();
     images.forEach((image, i) => {
       const key = `${image.name.toLowerCase()} ${image.theme}`;
@@ -157,6 +181,9 @@ const plain = (type: TokenType, name: string, value: string, purpose: string): D
   purpose,
   on: [],
 });
+const component = (name: string, replaces: string, purpose: string, avoid = ""): DesignComponent => ({
+  ...{ name, replaces, purpose, avoid },
+});
 /** Somewhere to start for a company that has nothing yet. Neutral on purpose, and not Palouse's own look. */
 export const STARTER_DESIGN_SYSTEM: DesignSystemContent = {
   images: [],
@@ -195,6 +222,64 @@ export const STARTER_DESIGN_SYSTEM: DesignSystemContent = {
 - Make it work at 360px wide first, then use the space on larger screens.
 - Ask before deleting, and name what gets deleted.
 - Write in plain words, and start with a capital only where a sentence does.`,
+  components: [
+    component(
+      "Button",
+      "button",
+      "Does something on this page. Its words say what, such as Save draft. While it works it can't be pressed again.",
+      "To go to another page. Use a link.",
+    ),
+    component(
+      "Text field",
+      "input",
+      "A label above, the field, then a hint or what went wrong. The message is tied to the field for screen readers.",
+    ),
+    component(
+      "Choice",
+      "select",
+      "Picks one of a few. Up to five show as radio buttons, and more as a list to open.",
+      "For yes or no. Use a checkbox.",
+    ),
+    component(
+      "Table",
+      "table",
+      "Compares many things of one kind. Numbers line up on the right. On a phone, each row becomes a card.",
+      "For fewer than three columns. Use a list.",
+    ),
+    component(
+      "List",
+      "ul",
+      "Shows things of one kind, each with a name and a line about it. The whole row opens its page.",
+    ),
+    component(
+      "Card",
+      "section",
+      "Holds one subject, with a title. Cards sit beside each other on a large screen.",
+      "Inside another card.",
+    ),
+    component(
+      "Dialog",
+      "dialog",
+      "Asks before something that can't be undone, and names it. It takes the focus and gives it back. Escape closes it.",
+      "For a long form, or something to read. Use a page.",
+    ),
+    component(
+      "Message",
+      "div",
+      "Says what happened, or what went wrong and what to do next. It stays until it's no longer true.",
+      "For an error in one field. Say that next to the field.",
+    ),
+    component(
+      "Menu",
+      "nav",
+      "Goes to the main parts of the app, and marks where you are. On a phone it's a bar at the bottom or a page.",
+    ),
+    component(
+      "Empty state",
+      "",
+      "Stands where a list will be. It says what goes here, and has the button that adds the first one.",
+    ),
+  ],
 };
 
 const systemName = z.string().trim().min(1, "Give it a name").max(80, "Use 80 characters or fewer");
@@ -257,6 +342,7 @@ export type DesignChanges = {
   changed: { before: DesignToken; after: DesignToken }[];
   rules: boolean;
   images: { added: DesignImage[]; removed: DesignImage[]; changed: DesignImage[] };
+  components: { added: string[]; removed: string[]; changed: string[] };
 };
 /** A new file under the same name and theme is a change to that one. */
 function imageChanges(before: DesignImage[], after: DesignImage[]): DesignChanges["images"] {
@@ -270,6 +356,25 @@ function imageChanges(before: DesignImage[], after: DesignImage[]): DesignChange
       const was = old.get(key(i));
       return was && (was.id !== i.id || was.name !== i.name || was.purpose !== i.purpose);
     }),
+  };
+}
+function componentChanges(before: DesignComponent[], after: DesignComponent[]): DesignChanges["components"] {
+  const key = (c: DesignComponent) => c.name.toLowerCase();
+  const old = new Map(before.map((c) => [key(c), c]));
+  const now = new Set(after.map(key));
+  const names = (list: DesignComponent[]) => list.map((c) => c.name);
+  return {
+    added: names(after.filter((c) => !old.has(key(c)))),
+    removed: names(before.filter((c) => !now.has(key(c)))),
+    changed: names(
+      after.filter((c) => {
+        const was = old.get(key(c));
+        return (
+          was &&
+          (was.name !== c.name || was.purpose !== c.purpose || was.avoid !== c.avoid || was.replaces !== c.replaces)
+        );
+      }),
+    ),
   };
 }
 /** What publishing would change. A new order alone isn't a change. */
@@ -291,6 +396,7 @@ export function designChanges(before: DesignSystemContent | null, after: DesignS
     }),
     rules: (before?.rules ?? "") !== after.rules,
     images: imageChanges(before?.images ?? [], after.images),
+    components: componentChanges(before?.components ?? [], after.components),
   };
 }
 export const isUnchanged = (c: DesignChanges) =>
@@ -298,7 +404,8 @@ export const isUnchanged = (c: DesignChanges) =>
   !c.removed.length &&
   !c.changed.length &&
   !c.rules &&
-  !Object.values(c.images).some((l) => l.length);
+  !Object.values(c.images).some((l) => l.length) &&
+  !Object.values(c.components).some((l) => l.length);
 
 /** The version that something is built with. `newest` is higher when a team pinned an older one. */
 export type DesignSystemInUse = {
@@ -320,7 +427,7 @@ export function designSystemText(
     ...(newest > version ? [`This team stays on version ${version}. Version ${newest} is the newest.`] : []),
   ].join("\n\n");
   // Room to say what didn't fit.
-  const tail = 280;
+  const tail = 380;
   let left = room - head.length - tail;
   if (left <= 0) return null;
   const parts = [head];
@@ -342,6 +449,22 @@ export function designSystemText(
     if (!add(`${about} /api/v1/design-systems/${id}/files/ and its file id:\n\n${files.join("\n")}`)) {
       parts.push("It has logos and icons, and their list didn't fit here. See them in Palouse.");
     }
+  }
+  if (content.components.length) {
+    const about =
+      "Components, in words. There's no code for them here. Use the app's own where it has one, and build the rest like this:";
+    // Half of what's left at most, so the tokens have room too.
+    let half = Math.floor(left / 2) - about.length - 4;
+    const shown: string[] = [];
+    for (const c of content.components) {
+      const line = `- ${c.name}${c.replaces ? ` (instead of a plain ${c.replaces})` : ""}: ${c.purpose}${c.avoid ? ` When not to use it: ${c.avoid}` : ""}`;
+      if (line.length + 1 > half) break;
+      half -= line.length + 1;
+      shown.push(line);
+    }
+    if (shown.length) add(`${about}\n\n${shown.join("\n")}`);
+    const more = content.components.length - shown.length;
+    if (more) parts.push(`${more} of ${content.components.length} components didn't fit here. Read them in Palouse.`);
   }
   const lines: string[] = [];
   const title = "Tokens. Use these and don't write values of your own:";

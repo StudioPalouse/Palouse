@@ -45,6 +45,7 @@ const words = (c: DesignSystemContent) => [
   c.rules,
   ...c.tokens.flatMap((t) => [t.name, t.value, t.purpose]),
   ...c.images.flatMap((i) => [i.name, i.purpose]),
+  ...c.components.flatMap((x) => [x.name, x.purpose, x.avoid, x.replaces]),
 ];
 
 const here = ({ organizationId }: Organization, id?: string) =>
@@ -179,7 +180,7 @@ export function createDesignSystem(ctx: Context, { name, start }: CreateDesignSy
         organizationId: ctx.organizationId,
         name,
         isDefault: others === 0,
-        draft: start === "starter" ? STARTER_DESIGN_SYSTEM : { tokens: [], rules: "", images: [] },
+        draft: start === "starter" ? STARTER_DESIGN_SYSTEM : { tokens: [], rules: "", images: [], components: [] },
         draftRevision: 1,
         draftBy: ctx.user.id,
         draftAt: new Date(),
@@ -263,8 +264,8 @@ export function publishDesignSystem(ctx: Context, id: string, { revision, note }
     const row = await held(tx, ctx, id);
     if (!row.draft || row.draftRevision !== revision) throw new AppError(409, CHANGED);
     const content = read(row.draft);
-    if (!content.tokens.length && !content.rules && !content.images.length) {
-      throw new AppError(400, "Add a token, a usage rule or a logo first");
+    if (!content.tokens.length && !content.rules && !content.images.length && !content.components.length) {
+      throw new AppError(400, "Add a token, a usage rule, a component or a logo first");
     }
     const [live] = row.version === null ? [] : await versionsOf(tx, ctx, id, row.version);
     const changes = designChanges(live ? read(live.row.content) : null, content);
@@ -286,6 +287,9 @@ export function publishDesignSystem(ctx: Context, id: string, { revision, note }
         tokensChanged: changes.changed.length,
         tokensRemoved: changes.removed.length,
         rulesChanged: changes.rules,
+        componentsAdded: changes.components.added.length,
+        componentsChanged: changes.components.changed.length,
+        componentsRemoved: changes.components.removed.length,
         filesAdded: changes.images.added.length,
         filesChanged: changes.images.changed.length,
         filesRemoved: changes.images.removed.length,

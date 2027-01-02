@@ -84,12 +84,42 @@ describe("as text for an agent", () => {
     expect(text).toContain("## Design system: Ridgeline (version 1)");
     expect(text).toContain("- color.text: #1a1d21, dark #eef0f2. Most text. Goes on color.background, color.surface.");
     for (const t of STARTER_DESIGN_SYSTEM.tokens) expect(text).toContain(`- ${t.name}: `);
+    for (const c of STARTER_DESIGN_SYSTEM.components) expect(text).toContain(`- ${c.name}`);
+    expect(text).toContain("- Button (instead of a plain button): Does something on this page.");
     expect(text).not.toContain("didn't fit");
   });
   it.each([0, 50, 200, 900, 1_500, 2_000])("stays within %i characters, and says what's missing", (room) => {
     const text = designSystemText(inUse, room);
     expect(text?.length ?? 0).toBeLessThanOrEqual(room);
     if (text) expect(text).toContain("didn't fit here");
+  });
+});
+
+describe("components in words", () => {
+  const one = { name: "Table", purpose: "Compares things", avoid: "", replaces: "table" };
+  const content = (components: object[]) => designSystemContent.parse({ tokens: [], rules: "", components });
+  it("need a purpose, and a name of their own", () => {
+    expect(() => content([{ name: "Table" }])).toThrow();
+    expect(() => content([one, { ...one, name: "table" }])).toThrow(/there twice/);
+    expect(designSystemContent.parse({ tokens: [], rules: "" }).components).toEqual([]);
+  });
+  it("are part of what publishing changes", () => {
+    const next = content([
+      { ...one, avoid: "For two columns" },
+      { ...one, name: "List" },
+    ]);
+    const changes = designChanges(content([one, { ...one, name: "Card" }]), next);
+    expect(changes.components).toEqual({ added: ["List"], removed: ["Card"], changed: ["Table"] });
+    expect(isUnchanged(changes)).toBe(false);
+  });
+  it("leave room for the tokens, and say how many are missing", () => {
+    const many = Array.from({ length: 100 }, (_, i) => ({ ...one, name: `Part ${i}`, purpose: "x".repeat(400) }));
+    const { tokens } = STARTER_DESIGN_SYSTEM;
+    const inUse = { id: "d", name: "Ridgeline", version: 1, newest: 1, content: { ...content(many), tokens } };
+    const text = designSystemText(inUse) ?? "";
+    expect(text.length).toBeLessThanOrEqual(9_000);
+    expect(text).toMatch(/\d+ of 100 components didn't fit here/);
+    for (const t of tokens) expect(text).toContain(`- ${t.name}: `);
   });
 });
 
@@ -101,6 +131,7 @@ describe("what publishing changes", () => {
     expect(isUnchanged(designChanges(STARTER_DESIGN_SYSTEM, shuffled))).toBe(true);
     const after = {
       images: [],
+      components: [],
       rules: "",
       tokens: [{ ...first, value: "#000000" }, { ...second, name: "color.card" }, ...rest],
     };
