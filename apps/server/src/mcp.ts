@@ -39,7 +39,10 @@ export async function answerAgent(request: Request, deps: Deps): Promise<Respons
     createMcpHandler(() => createTools(ctx, org, { baseUrl, mayTell: deps.mayTell, onJob: deps.onJob }), {
       // Nothing here changes by itself, so there's nothing to wait for on an open line.
       maxSubscriptions: 0,
-      onerror: (error) => logError("mcp", error),
+      onerror: (error) => {
+        // Claude Code asks for one each time it connects, so being turned down isn't a problem worth a log entry.
+        if (!error.message.startsWith("subscriptions/listen refused")) logError("mcp", error);
+      },
     }).fetch(asked);
 
   /** Sends an agent back to signing in. */

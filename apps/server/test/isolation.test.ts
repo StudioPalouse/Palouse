@@ -610,7 +610,10 @@ const cases: Record<string, () => Promise<void>> = {
     expect(text).toContain("Secret B policy");
     expect((await a.call("GET", `/build-context?app=${ids.app}`)).status).toBe(404);
     expect((await a.call("GET", "/build-context?app=Secret%20B%20app")).status).toBe(404);
-    expect((await a.call("GET", `/build-context?riskTier=team&team=${ids.team}`)).status).toBe(404);
+    // B's team is no team at all here, the same as one that was made up.
+    const theirs = await a.call("GET", `/build-context?riskTier=team&team=${ids.team}`);
+    expect(theirs.body.about.unknownTeam).toBe(ids.team);
+    expect(theirs.body.text).not.toContain("Secret B");
     const mine = await a.call("GET", "/build-context?riskTier=team&system=Secret%20B%20system");
     expect(mine.body.about.unknownSystems).toEqual(["Secret B system"]);
     expect(mine.body.text).not.toContain("Secret B");

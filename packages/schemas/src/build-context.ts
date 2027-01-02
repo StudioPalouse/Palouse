@@ -23,7 +23,14 @@ export type BuildParts = {
 type Ref = { id: string; title: string; version: number };
 export type BuildContext = {
   /** What this was worked out for. */
-  about: { app: PersonRef | null; riskTier: RiskTier; systems: string[]; unknownSystems: string[] };
+  about: {
+    app: PersonRef | null;
+    riskTier: RiskTier;
+    systems: string[];
+    /** Asked about, and not in Palouse. */
+    unknownSystems: string[];
+    unknownTeam: string | null;
+  };
   text: string;
   versions: {
     /** Null for the rules that Palouse comes with. */
