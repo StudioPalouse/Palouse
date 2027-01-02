@@ -1,17 +1,31 @@
 import { createHash, randomBytes } from "node:crypto";
 import { type Db, schema, setScope, type Tx, withScope } from "@palouse/db";
-import type { CreateInvitationInput, Invitation, Member, Module, Organization, Role } from "@palouse/schemas";
+import {
+  type CreateInvitationInput,
+  DEFAULT_REVIEW_DAYS,
+  type Invitation,
+  type Member,
+  type MemberApp,
+  type Module,
+  type Organization,
+  type RemoveMemberInput,
+  type ReviewDays,
+  type Role,
+} from "@palouse/schemas";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { tellOwner } from "./app-owners.ts";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { notify } from "./notifications.ts";
 import { rename } from "./organizations.ts";
+import { recordReleases, rulesOf } from "./release.ts";
 import { endTwoStepSkip } from "./security.ts";
 
 const {
   aiCouncilMember,
   apiToken,
+  app,
   invitation,
   member,
   organization,
@@ -45,6 +59,7 @@ export function listOrganizations(db: Db, userId: string): Promise<Organization[
         modules: sql<Module[]>`coalesce(${organizationSettings.modules}, '{}')`,
         aiReviewPushes: sql<boolean>`coalesce(${organizationSettings.aiReviewPushes}, false)`,
         selfApproval: sql<boolean>`coalesce(${organizationSettings.selfApproval}, false)`,
+        reviewDays: sql<ReviewDays>`coalesce(${organizationSettings.reviewDays}, ${JSON.stringify(DEFAULT_REVIEW_DAYS)}::jsonb)`,
         baseImages: sql<string[]>`coalesce(${organizationSettings.baseImages}, '[]'::jsonb)`,
         onCouncil: sql<boolean>`coalesce(${organizationSettings.modules} @> '{systems,ai}', false) and exists (
           select 1 from ${aiCouncilMember} seat
@@ -140,23 +155,101 @@ export function changeRole(ctx: Context, id: string, role: Role) {
   });
 }
 
-export function removeMember(ctx: Context, id: string) {
+/** Apps in use that belong to someone. */
+const appsOwnedBy = (tx: Tx, ctx: Context, userId: string) =>
+  tx
+    .select({ id: app.id, name: app.name, riskTier: app.riskTier, ownerId: app.ownerId })
+    .from(app)
+    .innerJoin(person, and(eq(person.organizationId, app.organizationId), eq(person.id, app.ownerId)))
+    .where(and(eq(app.organizationId, ctx.organizationId), eq(person.userId, userId), isNull(app.retiredAt)))
+    .orderBy(asc(app.name), asc(app.id));
+
+/** What needs a new owner when this person goes. */
+export function memberApps(ctx: Context, id: string): Promise<MemberApp[]> {
+  requireRole(ctx, "admin");
+  return inTenant(ctx, async (tx) => {
+    const [found] = await tx
+      .select({ userId: member.userId })
+      .from(member)
+      .where(and(eq(member.organizationId, ctx.organizationId), eq(member.id, id)));
+    if (!found) throw notFound("Member");
+    return (await appsOwnedBy(tx, ctx, found.userId)).map(({ ownerId: _, ...about }) => about);
+  });
+}
+
+/** Their apps can go to others right away. The rest keep their name and show that they need an owner. */
+export function removeMember(ctx: Context, id: string, { owners }: RemoveMemberInput = { owners: [] }) {
   requireRole(ctx, "admin");
   return inTenant(ctx, async (tx) => {
     const target = await memberForChange(tx, ctx, id, true);
+    const apps = await appsOwnedBy(tx, ctx, target.userId);
     await tx.delete(member).where(and(eq(member.organizationId, ctx.organizationId), eq(member.id, id)));
     await revokeInvitationsFrom(tx, ctx, target.userId);
     // They stay in the directory as an owner, without a login.
     await tx
       .update(person)
-      .set({ userId: null })
+      .set({ userId: null, leftAt: new Date() })
       .where(and(eq(person.organizationId, ctx.organizationId), eq(person.userId, target.userId)));
     await audit(tx, ctx, {
       action: "member.removed",
       entity: { type: "user", id: target.userId },
       before: { role: target.role },
     });
+    await handOver(tx, ctx, apps, owners);
   });
+}
+
+type Owned = Awaited<ReturnType<typeof appsOwnedBy>>;
+async function handOver(tx: Tx, ctx: Context, apps: Owned, owners: RemoveMemberInput["owners"]) {
+  const { organizationId } = ctx;
+  if (owners.some((o) => !apps.some((a) => a.id === o.appId))) {
+    throw new AppError(409, "Their apps changed since you opened this. Reload the page and try again.");
+  }
+  const wanted = [...new Set(owners.map((o) => o.ownerId))];
+  const people = wanted.length
+    ? await tx
+        .select({ id: person.id })
+        .from(person)
+        .where(and(eq(person.organizationId, organizationId), inArray(person.id, wanted), isNull(person.leftAt)))
+    : [];
+  if (people.length < wanted.length) throw new AppError(400, "Choose the new owners from the list");
+  for (const { appId, ownerId } of owners) {
+    const about = apps.find((a) => a.id === appId);
+    if (!about) continue;
+    await tx
+      .update(app)
+      .set({ ownerId, updatedAt: new Date() })
+      .where(and(eq(app.organizationId, organizationId), eq(app.id, appId)));
+    await audit(tx, ctx, {
+      action: "app.updated",
+      entity: { type: "app", id: appId, name: about.name },
+      before: { ownerId: about.ownerId },
+      after: { ownerId },
+    });
+    await tellOwner(tx, ctx, appId, ownerId);
+  }
+  const left = apps.filter((a) => !owners.some((o) => o.appId === a.id));
+  if (!left.length) return;
+  const admins = await tx
+    .select({ id: member.userId })
+    .from(member)
+    .where(and(eq(member.organizationId, organizationId), eq(member.role, "admin")));
+  await notify(
+    tx,
+    organizationId,
+    admins.map((a) => a.id).filter((a) => a !== ctx.user.id),
+    { type: "apps_need_owner", detail: String(left.length) },
+  );
+  // Only rules that ask about the owner come out differently.
+  const { tiers } = await rulesOf(tx, organizationId);
+  const asks = ({ riskTier }: Owned[number]) =>
+    [...tiers[riskTier].block, ...tiers[riskTier].warn].includes("missing-owner");
+  await recordReleases(
+    tx,
+    organizationId,
+    left.filter(asks).map((a) => a.id),
+    "details",
+  );
 }
 
 /**
@@ -320,7 +413,10 @@ export function acceptInvitation(db: Db, token: string, who: Context["user"], or
     await tx
       .insert(person)
       .values({ organizationId: org.id, name: who.name, email: row.email, userId: who.id })
-      .onConflictDoUpdate({ target: [person.organizationId, person.email], set: { userId: sql`excluded.user_id` } });
+      .onConflictDoUpdate({
+        target: [person.organizationId, person.email],
+        set: { userId: sql`excluded.user_id`, leftAt: null },
+      });
     await audit(
       tx,
       { organizationId: org.id, user: who },

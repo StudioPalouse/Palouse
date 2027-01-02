@@ -85,7 +85,7 @@ const app = async (who = builder) => (await who.call("GET", `/apps/${id}`)).body
 const publish = async (check: string) => {
   const { DEFAULT_POLICY_YAML, parsePolicy } = await import("@palouse/policy");
   const yaml = DEFAULT_POLICY_YAML.replace(
-    'sensitive-systems]\n    warn: ["severity>=high", standards]',
+    'sensitive-systems]\n    warn: ["severity>=high", standards, missing-owner, late-review]',
     `sensitive-systems, "${check}"]\n    warn: ["severity>=high"]`,
   );
   expect(yaml).toContain(check);

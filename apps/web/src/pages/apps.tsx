@@ -1,11 +1,12 @@
 import { type App, BUILDER_TOOLS } from "@palouse/schemas";
 import { Alert, Icon, Status } from "@palouse/ui";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { formatDay, formatPlainDay, plural, TIER_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe, useWaitingApprovals, useWaitingSystems, useWaitingWaivers } from "../layout.tsx";
+import { MissingOwner, needsOwner, ownerText, StillNeeded } from "./app-owner.tsx";
 import { AppSystems, Evidence } from "./app-systems.tsx";
 import { WaitingApprovals } from "./approvals.tsx";
 import {
@@ -21,7 +22,9 @@ import { OutsideScanners } from "./outside-scanners.tsx";
 import { AppPackages } from "./packages.tsx";
 import { UploadCode } from "./upload.tsx";
 
-const FILTERS = { active: "In use", retired: "Retired" } as const;
+const FILTERS = { active: "In use", "needs-owner": "Needs an owner", retired: "Retired" } as const;
+type Filter = keyof typeof FILTERS;
+const REVIEW_TEXT = { later: "Next answer due", soon: "Answer by", late: "Answer was due on" } as const;
 
 export function Apps() {
   const { data: apps } = useSuspenseQuery({
@@ -30,7 +33,13 @@ export function Apps() {
   });
   const { data: requests } = useSuspenseQuery(queries.requests);
   const { org } = useMe();
-  const [filter, setFilter] = useState<keyof typeof FILTERS>("active");
+  // In the address, so a notification can open the list of apps that need an owner.
+  const hash: string = useLocation({ select: (l): string => l.hash });
+  const navigate = useNavigate();
+  const filter: Filter = Object.hasOwn(FILTERS, hash) ? (hash as Filter) : "active";
+  const setFilter = (key: Filter) =>
+    navigate({ to: ".", hash: key === "active" ? "" : key, replace: true, resetScroll: false });
+  const ownerless = apps.filter(needsOwner).length;
   const [search, setSearch] = useState("");
   const active = apps.filter((a) => a.status !== "retired");
   const critical = active.filter((a) => a.riskTier === "business-critical").length;
@@ -44,7 +53,7 @@ export function Apps() {
     r.status === "asked" ? r.isYours : r.status === "waiting" && org.role !== "member",
   ).length;
   const shown = apps
-    .filter((a) => (a.status === "retired") === (filter === "retired"))
+    .filter((a) => (filter === "needs-owner" ? needsOwner(a) : (a.status === "retired") === (filter === "retired")))
     .filter((a) =>
       [
         a.name,
@@ -100,9 +109,10 @@ export function Apps() {
         <>
           <div className="flex flex-wrap items-center gap-2">
             <fieldset className="choices" aria-label="Show">
-              {(Object.keys(FILTERS) as (keyof typeof FILTERS)[]).map((key) => (
+              {(Object.keys(FILTERS) as Filter[]).map((key) => (
                 <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
                   {FILTERS[key]}
+                  {key === "needs-owner" && ownerless > 0 && ` (${ownerless})`}
                 </button>
               ))}
             </fieldset>
@@ -121,7 +131,9 @@ export function Apps() {
                 ? "No apps match that search."
                 : filter === "retired"
                   ? "No retired apps."
-                  : "No apps in use. Add one that your team already uses."}
+                  : filter === "needs-owner"
+                    ? "Every app in use has an owner."
+                    : "No apps in use. Add one that your team already uses."}
             </p>
           ) : (
             <AppList apps={shown} />
@@ -163,7 +175,7 @@ function AppList({ apps }: { apps: App[] }) {
                   <div className="small muted [overflow-wrap:anywhere]">{sourceLabel(a)}</div>
                 </th>
                 <td>
-                  {a.owner?.name ?? "No owner"}
+                  {ownerText(a)}
                   <div className="small muted">{a.team?.name}</div>
                 </td>
                 <td>{BUILDER_TOOLS[a.builderTool]}</td>
@@ -190,7 +202,7 @@ function AppList({ apps }: { apps: App[] }) {
                 <span className="min-w-0 flex-1 text-base font-semibold [overflow-wrap:anywhere]">{a.name}</span>
                 <Status status={a.status} />
               </span>
-              <span>{[a.owner?.name ?? "No owner", a.team?.name].filter(Boolean).join(", ")}</span>
+              <span>{[ownerText(a), a.team?.name].filter(Boolean).join(", ")}</span>
               <span className="small muted">
                 {TIER_LABEL[a.riskTier]}, {sourceLabel(a)}
               </span>
@@ -314,6 +326,8 @@ export function AppDetail() {
       )}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-4">
+          {app.canEdit && needsOwner(app) && <MissingOwner app={app} />}
+          {app.review?.canConfirm && app.review.state !== "later" && <StillNeeded app={app} review={app.review} />}
           <ReleaseStatus app={app} />
           {app.canEdit && !app.source && !retired && app.status !== "scanning" && <UploadCode app={app} />}
           {app.leftFindings && !retired && <AddressRemoved app={app} left={app.leftFindings} />}
@@ -327,7 +341,7 @@ export function AppDetail() {
             <h2>About</h2>
             <dl className="facts">
               <dt>Owner</dt>
-              <dd>{app.owner?.name ?? "No owner"}</dd>
+              <dd>{ownerText(app)}</dd>
               <dt>Team</dt>
               <dd>{app.team?.name ?? "Not set"}</dd>
               <dt>Built with</dt>
@@ -361,6 +375,14 @@ export function AppDetail() {
               <dd>{app.deployedAt ? formatPlainDay(app.deployedAt) : "Not set"}</dd>
               <dt>Added</dt>
               <dd>{formatDay(app.createdAt)}</dd>
+              {app.review && (
+                <>
+                  <dt>Still needed?</dt>
+                  <dd>
+                    {REVIEW_TEXT[app.review.state]} {formatDay(app.review.dueAt)}
+                  </dd>
+                </>
+              )}
               {app.requestId && (
                 <>
                   <dt>Request</dt>

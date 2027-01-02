@@ -6,6 +6,7 @@ import { useState } from "react";
 import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { formatDay, plural, ROLE_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
+import { RemoveMember } from "./remove-member.tsx";
 
 export const roleOptions = ROLES.map((r) => (
   <option key={r} value={r}>
@@ -73,22 +74,7 @@ function MemberActions({
 }) {
   const [confirming, setConfirming] = useState<"remove" | "two-step" | null>(null);
   if (confirming === "remove") {
-    return (
-      <div className="flex flex-wrap items-center gap-2">
-        <span>Remove {member.name}?</span>
-        <button
-          type="button"
-          className="btn danger"
-          disabled={busy}
-          onClick={() => run(() => api.removeMember(member.id))}
-        >
-          Remove
-        </button>
-        <button type="button" className="btn" onClick={() => setConfirming(null)}>
-          Keep
-        </button>
-      </div>
-    );
+    return <RemoveMember member={member} onClose={() => setConfirming(null)} />;
   }
   if (confirming === "two-step") {
     return (

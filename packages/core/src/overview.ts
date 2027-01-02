@@ -1,6 +1,6 @@
 import { schema, type Tx } from "@palouse/db";
 import { moduleOn, type Overview, type Renewal } from "@palouse/schemas";
-import { and, asc, count, desc, eq, inArray, isNull, lte, ne, or, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, type SQL } from "drizzle-orm";
 import { awaitingYou } from "./ai-requests.ts";
 import { loadTools } from "./ai-tools.ts";
 import { listAudit } from "./audit.ts";
@@ -25,7 +25,11 @@ export async function getOverview(ctx: Context): Promise<Overview> {
   const activity = ctx.role === "member" ? null : await listAudit(ctx, { limit: FIRST });
   return inTenant(ctx, async (tx) => {
     const inUse = and(eq(app.organizationId, ctx.organizationId), isNull(app.retiredAt));
-    const noOwner = and(inUse, isNull(app.ownerId));
+    const left = tx
+      .select({ id: person.id })
+      .from(person)
+      .where(and(eq(person.organizationId, ctx.organizationId), isNotNull(person.leftAt)));
+    const noOwner = and(inUse, or(isNull(app.ownerId), inArray(app.ownerId, left)));
     const one = (rows: { n: number }[]) => rows[0]?.n ?? 0;
     const total = (table: typeof person | typeof team | typeof vendor) =>
       tx.select({ n: count() }).from(table).where(eq(table.organizationId, ctx.organizationId));

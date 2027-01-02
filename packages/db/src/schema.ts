@@ -25,6 +25,7 @@ import {
   PROPOSAL_STATES,
   RELEASE_OUTCOMES,
   REVIEW_STATUSES,
+  type ReviewDays,
   RISK_LEVELS,
   ROLLOUT_STATUSES,
   SCAN_STEPS,
@@ -394,6 +395,8 @@ export const organizationSettings = pgTable("organization_settings", {
   aiReviewPushes: boolean("ai_review_pushes").notNull().default(false),
   /** Whether people may approve a release they asked for themselves. */
   selfApproval: boolean("self_approval").notNull().default(false),
+  /** How often an owner says that an app is still needed, in days. Null for what Palouse comes with. */
+  reviewDays: jsonb("review_days").$type<ReviewDays>(),
 });
 
 export const member = pgTable(
@@ -512,6 +515,8 @@ export const person = pgTable(
     title: text("title"),
     teamId: uuid("team_id"),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    /** When an admin removed them. Someone who never had a login has none, and that's fine for an owner. */
+    leftAt: at("left_at"),
     externalRefs: jsonb("external_refs").$type<Record<string, string>>().notNull().default({}),
     createdAt: createdAt(),
   },
@@ -542,6 +547,11 @@ export const app = pgTable(
     urlAuthorizedAt: at("url_authorized_at"),
     riskTier: text("risk_tier", { enum: ["personal", "team", "business-critical"] }).notNull(),
     retiredAt: at("retired_at"),
+    /** When its owner should say that it's still needed, and when someone last did. See app-owners.ts. */
+    reviewDueAt: at("review_due_at").notNull().default(sql`now() + interval '180 days'`),
+    reviewedAt: at("reviewed_at"),
+    /** How many times people were asked about that date. */
+    reviewTold: integer("review_told").notNull().default(0),
     externalRefs: jsonb("external_refs").$type<Record<string, string>>().notNull().default({}),
     createdBy: text("created_by"),
     createdAt: createdAt(),
@@ -1791,6 +1801,10 @@ export const notification = pgTable(
         "scan_done",
         "scan_failed",
         "app_assigned",
+        "app_review_soon",
+        "app_review_due",
+        "app_review_late",
+        "apps_need_owner",
         "member_joined",
         "role_changed",
         "join_requested",

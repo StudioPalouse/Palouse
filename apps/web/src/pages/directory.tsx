@@ -28,6 +28,7 @@ import { Invited, PeopleParts, roleOptions } from "./people.tsx";
 const ACCESS: Record<PersonAccess, string> = {
   member: "Can sign in",
   invited: "Invited, and hasn't joined yet",
+  left: "Was removed, and can't sign in",
   none: "Can't sign in",
 };
 

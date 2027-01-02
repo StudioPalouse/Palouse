@@ -140,6 +140,8 @@ The menu has the same areas whatever is on. An item shows when its module is on,
 **More** is a page that lists everything else under the same headings as the sidebar.
 
 - **Search** opens from the page header, beside notifications, on every size. It covers apps, findings, requests, systems, services, vendors, people, teams, use cases, artifacts and incidents, and only what the person may open.
+- **Owners who leave:** when an admin removes a member, Palouse keeps the date and shows the apps they own, so the admin can hand them over right there or skip it. Other admins are told how many still need an owner, and Apps has a filter for them. Someone who left the company and wasn't removed here can't be told apart yet.
+- **Still needed?** Each app has a date by which someone says that it's still needed: every 90 days for business-critical, 180 for team and 365 for personal, unless an admin changes that. The owner is asked two weeks before, on the day and a week later. All admins are asked from the start if nobody who can sign in owns it, and otherwise with that last one. The first answer settles it for everyone. Only the owner or an admin can answer, never an agent or a token, and Palouse never retires an app or picks an owner by itself. Changing the tier or the days never leaves anyone less than two weeks.
 - **Requests** lists requests for apps and for AI tools together, with a filter for each kind and for what's waiting on you. Members see their own requests for apps and everyone's requests for AI tools. Without AI governance it has only requests for apps.
 - **Settings** has Modules, which starts closed and says what is on, AI council, and Import and export. **User settings** has Connected agents, and is called Account in the phone bar.
 - **Home** shows systems with an open problem, open incidents, what renews in the next 90 days or is overdue with the vendor's contact beside it, what waits for your review, what has no owner, counts for each part, and, for admins, the getting-started checklist. Recent activity shows only to people who may read the activity log.
@@ -250,8 +252,8 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 |---|---|
 | `organization`, `member`, `invitation` | Managed by `packages/core`, so every change is checked and audited in the same transaction. Better Auth handles sign-in only, with two-step sign-in required for admins and reviewers, and for everyone when an admin says so. People can put it off once for 7 days. Deleting an organization closes it to everyone at once, and it is erased six months later. Its slug is the first part of its web address, as in `/ridgeline/findings`, and follows its name. Roles: admin, reviewer, member |
 | `team` | name, description, external_refs |
-| `person` | name, email, job title, team, linked user (optional), external_refs. Owners need not have a login. When someone joins with that email address, they're linked and get the access that owning a system gives |
-| `app` | name, slug, owner, team, builder_tool, source_kind, deployed_url, deployed_at, risk_tier, status, last_scan_id, external_refs |
+| `person` | name, email, job title, team, linked user (optional), when an admin removed them, external_refs. Owners need not have a login. When someone joins with that email address, they're linked and get the access that owning a system gives |
+| `app` | name, slug, owner, team, builder_tool, source_kind, deployed_url, deployed_at, risk_tier, status, last_scan_id, when someone has to say it's still needed, external_refs |
 | `app_request` | name, purpose, who will use it, owner, systems and how sensitive their data is, ticket link, status (`waiting`, `asked`, `accepted`, `declined`), risk tier once accepted, app once added, version |
 | `app_request_event` | request, person, what happened, note, whether they decided on their own request. Insert-only. The audit log leaves the note out, because it can't be erased from there |
 | `environment` | kind (development, test, production), the company's own name, what a failed rule does, what happens when Palouse can't be reached. Belongs to the organization |
@@ -464,10 +466,10 @@ tiers:
     warn: [secrets, "severity>=high", sensitive-systems, standards]
   team:
     block: [secrets, "severity>=critical", sensitive-systems]
-    warn: ["severity>=high", standards]
+    warn: ["severity>=high", standards, missing-owner, late-review]
   business-critical:
     block: [secrets, "severity>=high", stale-scan, sensitive-systems, standards]
-    warn: ["severity>=medium"]
+    warn: ["severity>=medium", missing-owner, late-review]
     approval:
       required: true
       count: 1
@@ -481,6 +483,7 @@ settings:
 - The conditions are a small fixed grammar. Policies cannot run code.
 - An unknown check name is an error, not a skip. So are an unknown field and a missing tier. `design-conformance` joins the default once [#32](https://github.com/StudioPalouse/Palouse/issues/32) adds that check.
 - `standards` counts the findings of section 10, and every check that the last scan couldn't do. One that has no answer is never a pass. An app that no checked standard is for has no result for it.
+- `missing-owner` is for an app with no owner, or one whose owner an admin removed. `late-review` is for one that nobody confirmed is still needed, past its date. Both only warn by default, and a pull request has neither.
 - An organization has one set of rules. Until an admin publishes some, it has the default above, marked as the default.
 - The JSON Schema is at `/api/v1/policy/schema.json`, without sign-in, so editors can check a file.
 - A finding with low confidence only warns. A scan that failed, was partial or never ran is never a pass.

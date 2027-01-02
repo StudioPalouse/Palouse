@@ -106,6 +106,22 @@ describe("evaluating", () => {
     expect(find(facts(), "team")).toBeUndefined();
   });
 
+  it("warns about a missing owner and a late answer, and leaves both out where nobody looked", () => {
+    const find = (f: PolicyFacts, check: string, tier: "personal" | "team" | "business-critical" = "team") =>
+      evaluate(rules(tier), f).checks.find((c) => c.check === check)?.result;
+    for (const [check, fact] of [
+      ["missing-owner", "missingOwner"],
+      ["late-review", "lateReview"],
+    ] as const) {
+      expect(find({ ...facts(), [fact]: true }, check)).toBe("warn");
+      expect(find({ ...facts(), [fact]: true }, check, "business-critical")).toBe("warn");
+      expect(find({ ...facts(), [fact]: false }, check)).toBe("pass");
+      expect(find({ ...facts(), [fact]: true }, check, "personal")).toBeUndefined();
+      expect(find(facts(), check)).toBeUndefined();
+    }
+    expect(outcome({ ...facts(), missingOwner: true, lateReview: true })).toBe("passed");
+  });
+
   it("asks for a complete and recent result from a scanner of your own", () => {
     const own = snapshotOf(
       parsePolicy(DEFAULT_POLICY_YAML.replaceAll("stale-scan,", 'stale-scan, "scanner:codeql",')),
@@ -193,7 +209,9 @@ describe("reading rules", () => {
     expect(changed("name: Company", "name: x\nname: Company")[0]?.message).toMatch(/unique/i);
   });
   it("refuses rules that don't make sense", () => {
-    expect(changed('["severity>=high", standards]', "[secrets]")[0]?.message).toContain("not both");
+    expect(changed('["severity>=high", standards, missing-owner, late-review]', "[secrets]")[0]?.message).toContain(
+      "not both",
+    );
     expect(changed("[secrets, ", "[secrets, secrets, ")[0]?.message).toContain("twice");
     for (const age of ["0d", "30", "30h", "-1d", "9999d", "1e3d"]) {
       expect(changed("stale_scan_after: 30d", `stale_scan_after: ${age}`)[0]?.line).toBe(18);
@@ -253,7 +271,11 @@ describe("the rules in words", () => {
         "A system that still needs approval for this app",
         "A policy that the app breaks, or that the last scan couldn't check",
       ],
-      warns: ["A medium, high or critical finding"],
+      warns: [
+        "A medium, high or critical finding",
+        "An app with no owner, or one whose owner has left",
+        "An app that nobody has confirmed is still needed, past its date",
+      ],
       approval: "One reviewer or admin has to approve each version. That lasts 90 days.",
     });
     expect(tiers[2]).toMatchObject({ blocks: [], approval: "Nobody has to approve it." });

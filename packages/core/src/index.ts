@@ -34,6 +34,7 @@ export {
   updateCapability,
 } from "./ai-tools.ts";
 export { createToken, deleteToken, listTokens, openToken } from "./api-tokens.ts";
+export { APP_REVIEW, askAboutApp } from "./app-owners.ts";
 export {
   askApproval,
   decideApproval,

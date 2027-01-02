@@ -28,6 +28,7 @@ export const KIND_LABEL: Record<SystemKind, string> = { system: "System", servic
 const ACCESS_LABEL: Record<PersonAccess, string> = {
   member: "Can sign in",
   invited: "Invited",
+  left: "Has left",
   none: "Can't sign in",
 };
 

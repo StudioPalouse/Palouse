@@ -12,6 +12,8 @@ export const POLICY_CHECKS = [
   "stale-scan",
   "sensitive-systems",
   "standards",
+  "missing-owner",
+  "late-review",
 ] as const;
 export type KnownCheck = (typeof POLICY_CHECKS)[number];
 /** `scanner:codeql` asks for a complete and recent result from a scanner that the customer runs. */
@@ -28,6 +30,8 @@ const LABEL: Record<KnownCheck, string> = {
   "stale-scan": "A scan that's too old",
   "sensitive-systems": "Systems that still need approval",
   standards: "Policies that the app doesn't follow",
+  "missing-owner": "Missing owner",
+  "late-review": "Late answer on whether it's still needed",
 };
 export const checkLabel = (check: PolicyCheck) =>
   isScannerCheck(check)

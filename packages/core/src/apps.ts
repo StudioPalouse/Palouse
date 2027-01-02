@@ -8,6 +8,7 @@ import {
   type CreateAppInput,
   type Detected,
   type NameHostInput,
+  REVIEW_NOTICE_DAYS,
   type ReleaseOutcome,
   RISK_TIERS,
   type ScanStatus,
@@ -15,11 +16,12 @@ import {
   type UpdateAppInput,
 } from "@palouse/schemas";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
+import { clearAsks, dueIn, movedDate, planReview, reviewDays, setReviewDate, tellOwner } from "./app-owners.ts";
+import { personOnly } from "./approvals.ts";
 import { linkArtifact } from "./artifacts.ts";
 import { audit, diff } from "./audit.ts";
 import { type Context, inTenant } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
-import { notify } from "./notifications.ts";
 import { outsideByApp, recordRelease, releasesByApp } from "./release.ts";
 import { linkRequest } from "./requests.ts";
 import { scansByApp } from "./scans.ts";
@@ -59,6 +61,10 @@ export function deriveStatus(facts: {
 const canEdit = (ctx: Context, row: Row, ownerUserId: string | null) =>
   ctx.role !== "member" || row.createdBy === ctx.user.id || ownerUserId === ctx.user.id;
 
+/** Whoever answers for the app. A reviewer doesn't, and an agent or a script never does. */
+const mayConfirm = (ctx: Context, ownerUserId: string | null) =>
+  !ctx.token && (ctx.role === "admin" || ownerUserId === ctx.user.id);
+
 async function load(tx: Tx, ctx: Context, id?: string) {
   const rows = await tx
     .select({
@@ -91,6 +97,7 @@ async function load(tx: Tx, ctx: Context, id?: string) {
     rows.map((r) => ({ id: r.app.id, riskTier: r.app.riskTier, source: r.source })),
   );
   const needs = await needsByApp(tx, ctx.organizationId, ids);
+  const soon = dueIn(REVIEW_NOTICE_DAYS);
   const outside = await outsideByApp(tx, ctx.organizationId, ids);
   const seen = await seenByApp(
     tx,
@@ -110,6 +117,16 @@ async function load(tx: Tx, ctx: Context, id?: string) {
         name: row.name,
         description: row.description,
         owner: owner && { id: owner.id, name: owner.name },
+        ownerLeft: !!owner?.leftAt,
+        review:
+          editable && !row.retiredAt
+            ? {
+                dueAt: row.reviewDueAt.toISOString(),
+                confirmedAt: row.reviewedAt?.toISOString() ?? null,
+                state: row.reviewDueAt <= new Date() ? "late" : row.reviewDueAt <= soon ? "soon" : "later",
+                canConfirm: mayConfirm(ctx, owner?.userId ?? null),
+              }
+            : null,
         team: t && { id: t.id, name: t.name },
         builderTool: row.builderTool as BuilderTool,
         sourceKind: row.sourceKind,
@@ -159,13 +176,20 @@ export const getApp = (ctx: Context, id: string): Promise<App> =>
   });
 
 /** Row-level security hides other tenants' rows here too, so their ids look like they don't exist. */
-async function checkRefs(tx: Tx, ctx: Context, refs: { ownerId?: string | null; teamId?: string | null }) {
-  if (refs.ownerId) {
+async function checkRefs(
+  tx: Tx,
+  ctx: Context,
+  refs: { ownerId?: string | null; teamId?: string | null },
+  current: string | null = null,
+) {
+  // Someone who left can stay the owner until there's another, but nobody can hand them an app.
+  if (refs.ownerId && refs.ownerId !== current) {
     const [row] = await tx
-      .select({ id: person.id })
+      .select({ id: person.id, leftAt: person.leftAt })
       .from(person)
       .where(and(eq(person.organizationId, ctx.organizationId), eq(person.id, refs.ownerId)));
     if (!row) throw new AppError(400, "Choose an owner from the list");
+    if (row.leftAt) throw new AppError(400, "That person has left. Choose another owner.");
   }
   if (refs.teamId) {
     const [row] = await tx
@@ -173,18 +197,6 @@ async function checkRefs(tx: Tx, ctx: Context, refs: { ownerId?: string | null; 
       .from(team)
       .where(and(eq(team.organizationId, ctx.organizationId), eq(team.id, refs.teamId)));
     if (!row) throw new AppError(400, "Choose a team from the list");
-  }
-}
-
-/** Tells whoever was just made the owner, unless they did it themselves. */
-async function tellOwner(tx: Tx, ctx: Context, appId: string, ownerId: string | null) {
-  if (!ownerId) return;
-  const [owner] = await tx
-    .select({ userId: person.userId })
-    .from(person)
-    .where(and(eq(person.organizationId, ctx.organizationId), eq(person.id, ownerId)));
-  if (owner?.userId !== ctx.user.id) {
-    await notify(tx, ctx.organizationId, [owner?.userId], { type: "app_assigned", appId });
   }
 }
 
@@ -210,6 +222,7 @@ export function createApp(ctx: Context, input: CreateAppInput): Promise<App> {
   return inTenant(ctx, async (tx) => {
     const { systems = [], inspectionId, urlAuthorized, requestId, artifactId, ...fields } = input;
     await checkRefs(tx, ctx, fields);
+    const due = dueIn((await reviewDays(tx, ctx.organizationId))[input.riskTier]);
     const taken = await tx
       .select({ slug: app.slug })
       .from(app)
@@ -225,6 +238,7 @@ export function createApp(ctx: Context, input: CreateAppInput): Promise<App> {
         ),
         sourceKind: "url",
         createdBy: ctx.user.id,
+        reviewDueAt: due,
         ...(fields.deployedUrl ? { urlAuthorizedBy: ctx.user.id, urlAuthorizedAt: new Date() } : {}),
       })
       .onConflictDoNothing()
@@ -241,6 +255,7 @@ export function createApp(ctx: Context, input: CreateAppInput): Promise<App> {
       entity: { type: "app", id: row.id, name: created.view.name },
       after: { ...facts(created.view), urlAuthorized: urlAuthorized ?? false },
     });
+    await planReview(tx, created.row);
     await linkRequest(tx, ctx, row.id, input);
     await linkArtifact(tx, ctx, row.id, artifactId);
     await tellOwner(tx, ctx, row.id, created.row.ownerId);
@@ -273,7 +288,7 @@ export function updateApp(ctx: Context, id: string, input: UpdateAppInput): Prom
           : "Ask a reviewer or an admin to lower the risk tier",
       );
     }
-    await checkRefs(tx, ctx, fields);
+    await checkRefs(tx, ctx, fields, current.row.ownerId);
     const urlChanged = fields.deployedUrl !== undefined && fields.deployedUrl !== current.view.deployedUrl;
     await tx
       .update(app)
@@ -291,6 +306,7 @@ export function updateApp(ctx: Context, id: string, input: UpdateAppInput): Prom
     const detected = inspectionId ? await attachSource(tx, ctx, id, inspectionId) : null;
     if (systems) await setSystems(tx, ctx, id, systems, evidenceByKey(detected));
     if (systems || detected) await syncSystemApprovals(tx, ctx, { appIds: [id] });
+    await followReview(tx, ctx, current.row, { riskTier: fields.riskTier, retired });
     const [updated] = await load(tx, ctx, id);
     if (!updated) throw notFound("App");
     const change = diff(facts(current.view), facts(updated.view));
@@ -304,6 +320,55 @@ export function updateApp(ctx: Context, id: string, input: UpdateAppInput): Prom
       await recordRelease(tx, ctx.organizationId, id, "details");
     }
     if (updated.row.ownerId !== current.row.ownerId) await tellOwner(tx, ctx, id, updated.row.ownerId);
+    return updated.view;
+  });
+}
+
+/** Keeps the date to say that it's still needed in step with the app. */
+async function followReview(
+  tx: Tx,
+  { organizationId }: Context,
+  row: Row,
+  { riskTier = row.riskTier, retired = !!row.retiredAt }: { riskTier?: Row["riskTier"]; retired?: boolean },
+) {
+  const at = { organizationId, appId: row.id };
+  if (retired) return row.retiredAt ? undefined : clearAsks(tx, organizationId, row.id);
+  const days = (await reviewDays(tx, organizationId))[riskTier];
+  // Whoever brings it back just said that it's needed.
+  if (row.retiredAt) return setReviewDate(tx, at, dueIn(days), { reviewedAt: new Date() });
+  if (riskTier === row.riskTier) return;
+  const due = movedDate(row, days);
+  if (due.getTime() !== row.reviewDueAt.getTime()) await setReviewDate(tx, at, due);
+}
+
+/** The owner or an admin says that an app is still needed. Once is enough, so the others aren't asked anymore. */
+export function confirmApp(ctx: Context, id: string): Promise<App> {
+  personOnly(ctx);
+  return inTenant(ctx, async (tx) => {
+    await tx
+      .select({ id: app.id })
+      .from(app)
+      .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, id)))
+      .for("update");
+    const [current] = await load(tx, ctx, id);
+    if (!current) throw notFound("App");
+    const { view, row } = current;
+    if (row.retiredAt) throw new AppError(409, "This app is retired. Bring it back if it's still needed.");
+    if (!view.review?.canConfirm) throw new AppError(403, "Only the app's owner or an admin can say that");
+    if (view.review.state === "later") throw new AppError(409, "Someone already answered. Reload the page.");
+    const now = new Date();
+    const due = dueIn((await reviewDays(tx, ctx.organizationId))[row.riskTier], now);
+    await setReviewDate(tx, { organizationId: ctx.organizationId, appId: id }, due, { reviewedAt: now });
+    const [updated] = await load(tx, ctx, id);
+    if (!updated) throw notFound("App");
+    await audit(tx, ctx, {
+      action: "app.confirmed",
+      entity: { type: "app", id, name: view.name },
+      after: { askAgain: due.toISOString().slice(0, 10) },
+    });
+    if (JSON.stringify(updated.view.release?.checks) !== JSON.stringify(view.release?.checks)) {
+      await recordRelease(tx, ctx.organizationId, id, "details");
+    }
     return updated.view;
   });
 }
