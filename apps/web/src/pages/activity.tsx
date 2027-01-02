@@ -161,6 +161,7 @@ const ACTIONS: Record<string, string> = {
   "design_system.created": "started the design system",
   "design_system.updated": "changed the settings of the design system",
   "design_system.published": "published a version of the design system",
+  "design_system.file_added": "added a file to the design system",
   "design_system.deleted": "deleted the design system",
   "team.design_system_changed": "changed the design system of the team",
   "standard.created": "added the policy",

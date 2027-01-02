@@ -386,6 +386,8 @@ export const api = {
   saveDesignDraft: (id: string, input: SaveDesignDraftInput) =>
     call<DesignSystemPage>("PUT", `/v1/design-systems/${id}/draft`, input),
   discardDesignDraft: (id: string) => call<DesignSystemPage>("DELETE", `/v1/design-systems/${id}/draft`),
+  addDesignFile: (id: string, dataUrl: string) =>
+    call<{ id: string }>("POST", `/v1/design-systems/${id}/files`, { dataUrl }),
   publishDesignSystem: (id: string, input: PublishDesignSystemInput) =>
     call<DesignSystemPage>("POST", `/v1/design-systems/${id}/versions`, input),
   setTeamDesignSystem: (id: string, input: TeamDesignSystemInput) =>

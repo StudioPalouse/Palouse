@@ -16,6 +16,8 @@ import { startFakeGitHub } from "./fake-github.ts";
 import { startFakeMicrosoft } from "./fake-microsoft.ts";
 
 export const db = createDb(config.databaseUrl);
+/** What one person or token may ask for in a minute. */
+export const REQUESTS = 400;
 /** Connects as the database owner. Only for setting up tests and simulating tampering. */
 export const ownerDb = createDb(process.env.TEST_OWNER_URL ?? "", 2);
 /** What a website answers when Palouse looks for its icon, or reads an agent's page about itself. Nothing does unless a test says so. */
@@ -38,6 +40,8 @@ export const server = createServer({
   auth,
   config: {
     ...config,
+    // The cross-tenant tests ask for every route there is, within a few seconds and as the same person.
+    requestsPerMinute: REQUESTS,
     github: { ...github.config, app: { ...github.config.app, webhookSecret: HOOK_SECRET } },
     signUp: true,
     review: { apiKey: "not-real", model: "test-model", baseUrl: undefined },
@@ -68,8 +72,9 @@ export function client(cookie = "", organizationId?: string) {
       ...(json === undefined ? {} : { body: JSON.stringify(json) }),
     });
     const text = await res.text();
+    const isImage = res.headers.get("content-type")?.startsWith("image/");
     // biome-ignore lint/suspicious/noExplicitAny: response shapes are what the tests check
-    return { status: res.status, headers: res.headers, body: (text ? JSON.parse(text) : null) as any };
+    return { status: res.status, headers: res.headers, body: (isImage ? text : text ? JSON.parse(text) : null) as any };
   };
 }
 

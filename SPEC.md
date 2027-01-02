@@ -281,7 +281,8 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `policy_evaluation` | app, scan, what made us look, policy version, the tier's rules, the facts as counts, outcome, results per check. Insert-only |
 | `approval_request` | app, scan, commit or upload digest (or, with no source, the address and systems and their digest), risk tier, policy version, requested by, note, state, when it was decided and runs out |
 | `approval_decision` | request, reviewer, decision, note, and whether they had asked for it themselves. Insert-only, one per reviewer |
-| `design_system`, `design_system_version` | name, whether it's the default, which version counts now, and one draft. A version has its tokens, usage rules, note, author and published_at, and is immutable. A team keeps which one it uses, and a version if it's pinned |
+| `design_system_file` | a logo or an icon: kind, SHA-256, bytes, who added it. Insert-only, and the same file is kept once |
+| `design_system`, `design_system_version` | name, whether it's the default, which version counts now, and one draft. A version has its tokens, usage rules, files with a name, purpose and theme, note, author and published_at, and is immutable. A team keeps which one it uses, and a version if it's pinned |
 | `conformance_result` | app, scan, design system version, counts, violations |
 | `standard`, `standard_version` | topic, title, guidance, approved and avoided choices, required, applies-to, owner. Published versions are immutable |
 | `standard_proposal` | suggested content, the version it was based on, reason, who sent it, the agent if there was one, the answer |
@@ -554,6 +555,8 @@ A company sets up its design system once in Palouse, then points every build age
 
 **Tokens** are a color, size, font, weight, duration or number, 500 at most, each with a name, a value, a value for the dark theme if that's different, and what it's for. A color for text can name the colors it goes on, and Palouse says when that's hard to read in either theme. That's advice and doesn't stop publishing. The starter set passes it.
 
+**Logos and icons** are PNG, SVG or WebP files of 1 MB or less, 50 at most, each with a name, a purpose and the theme it's for. A file never changes, and versions name it by id, so taking one out doesn't break an older version. Only admins can get a file that no published version has. Agents get one with `get_design_file` or by its address. An SVG is read strictly: `packages/core/src/svg.ts` lists the elements a drawing needs and refuses everything else, such as scripts, `foreignObject`, event attributes, animations, entities and any reference outside the file. Every image is also served with a policy that lets nothing in it run or load.
+
 **Storybook.** It stays the place where components are documented and tested, and Palouse doesn't copy that. Storybook's manifest format isn't a public API, so the reader sits behind an adapter, is tested against pinned Storybook versions, and falls back to the npm package when it meets a format it doesn't know. If a team runs Storybook's own MCP server, Palouse can include its address in the build context so agents use both. Storybook URLs go through the same guarded client as section 7.
 
 **Deliver it** in two ways:
@@ -670,7 +673,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Release rules | `GET /policy`, `GET /policy/versions`, `GET /policy/versions/:version` (0 is the default). `POST /policy/preview` and `POST /policy/versions` (publishes) are for admins and closed to tokens |
 | Approvals | `GET /approvals`, `GET /approvals/:id`, `POST /apps/:id/approvals` (asks), `POST /approvals/:id/decisions`, `POST /approvals/:id/withdraw`. Closed to tokens |
 | System approvals | `GET /system-approvals`, `GET /system-approvals/:id`, `POST /apps/:id/systems/:systemId/approval` (asks), `POST /system-approvals/:id/decisions`, `POST /system-approvals/:id/withdraw`. `GET, PUT /systems/:id/approval` says how many apps it affects, and turns it on or off (admins). Closed to tokens |
-| Design systems | `GET, POST /design-systems`, `GET, PATCH, DELETE /design-systems/:id`, `PUT, DELETE /design-systems/:id/draft`, `POST /design-systems/:id/versions` (publishes), `GET /design-systems/:id/versions/:version`, `PUT /teams/:id/design-system`. Later: `GET /design-systems/:id/export/:format` |
+| Design systems | `GET, POST /design-systems`, `GET, PATCH, DELETE /design-systems/:id`, `PUT, DELETE /design-systems/:id/draft`, `POST /design-systems/:id/versions` (publishes), `GET /design-systems/:id/versions/:version`, `POST /design-systems/:id/files`, `GET /design-systems/:id/files/:fileId`, `PUT /teams/:id/design-system`. Later: `GET /design-systems/:id/export/:format` |
 | Standards | `GET, POST /standards`, `GET, DELETE /standards/:id`, `POST /standards/:id/versions` (publishes), `GET /standards/:id/versions/:version`, `GET /standards/results` (which apps break each one), `POST /standards/preview` (for admins). `GET, POST /standard-proposals`, `GET /standard-proposals/:id`, `POST /standard-proposals/:id/decline`, `POST /standard-proposals/:id/withdraw`. Tokens can only list the published ones. `GET /build-context?app=`, or `?riskTier=&team=&builderTool=&system=` with `system` as often as needed |
 | Comments | `GET, POST /comments`, `PATCH /comments/:id` |
 | Tickets | `GET, POST /tickets`, `POST /hooks/tickets/:provider` |
@@ -759,6 +762,7 @@ At `/mcp`, streamable HTTP, calling the same core services as REST.
 | `get_build_context` (start here: design system, standards and policy that apply) | read, or build context | Always there | Done |
 | `list_components`, `get_component`, `get_tokens` | read | | Milestone 5 |
 | `get_standard` | read, or build context | Always there | Done |
+| `get_design_file` (a logo or an icon) | read, or build context | Always there | Done |
 | `add_comment` | write | | Milestone 5 |
 | `suggest_standard_change` (waits for an admin) | suggest, off by default | | Milestone 5 |
 
@@ -774,7 +778,7 @@ A tool whose module is off isn't offered.
 
 **Read-only is enforced in core.** Calls from a read-only connection run in a read-only database transaction, so a write fails even if a tool tries one.
 
-Builders can use an API token with the **build context** scope, which opens only `get_build_context` and `get_standard`. It names an app only to someone who has its id or whole name, and never a finding or a person.
+Builders can use an API token with the **build context** scope, which opens only `get_build_context`, `get_standard` and `get_design_file`. It names an app only to someone who has its id or whole name, and never a finding or a person.
 
 There are deliberately no tools to approve, decide, waive, publish, or change settings, policy, standards or design systems, so an agent cannot approve its own work or rewrite its own rules. It can suggest a change to a standard, which does nothing until an admin publishes it. Text from scanned code is returned as marked, untrusted data, because it may contain prompt injection. So is text that people typed into systems, use cases, artifacts and incidents.
 

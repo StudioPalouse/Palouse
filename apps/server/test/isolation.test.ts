@@ -173,8 +173,17 @@ beforeAll(async () => {
   ids.stage = (await b.call("POST", "/ai/council/stages", seat)).body.id;
   const wish = { ...tool, title: "Secret B tool", systemId: ids.system, teamId: ids.team };
   ids.aiRequest = (await b.call("POST", "/ai/requests", wish)).body.id;
-  const look = { tokens: [{ name: "color.secret-b", type: "color", value: "#0b6148" }], rules: "Secret B rules" };
+  const drawing = `<svg xmlns="http://www.w3.org/2000/svg"><title>Secret B logo</title></svg>`;
+  const look = {
+    tokens: [{ name: "color.secret-b", type: "color", value: "#0b6148" }],
+    rules: "Secret B rules",
+    images: [{ id: "", name: "Secret B logo" }],
+  };
   ids.design = (await b.call("POST", "/design-systems", { name: "Secret B look", start: "empty" })).body.id;
+  ids.designFile = (
+    await b.call("POST", `/design-systems/${ids.design}/files`, { dataUrl: `data:;base64,${btoa(drawing)}` })
+  ).body.id;
+  look.images = [{ id: ids.designFile as string, name: "Secret B logo" }];
   await b.call("PUT", `/design-systems/${ids.design}/draft`, { content: look, revision: 1 });
   await b.call("POST", `/design-systems/${ids.design}/versions`, { revision: 2 });
   ids.standard = (await b.call("POST", "/standards", { title: "Secret B policy", guidance: "Ask first." })).body.id;
@@ -592,6 +601,19 @@ const cases: Record<string, () => Promise<void>> = {
   },
   "POST /design-systems/:id/versions": async () =>
     expect((await a.call("POST", `/design-systems/${ids.design}/versions`, { revision: 2 })).status).toBe(404),
+  "POST /design-systems/:id/files": async () => {
+    const file = { dataUrl: `data:;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg"/>')}` };
+    expect((await a.call("POST", `/design-systems/${ids.design}/files`, file)).status).toBe(404);
+  },
+  "GET /design-systems/:id/files/:fileId": async () => {
+    expect((await b.call("GET", `/design-systems/${ids.design}/files/${ids.designFile}`)).status).toBe(200);
+    expect((await a.call("GET", `/design-systems/${ids.design}/files/${ids.designFile}`)).status).toBe(404);
+    // Nor through a design system of A's own, and A can't name it in one.
+    const { body: ours } = await a.call("POST", "/design-systems", { name: "Ours for files", start: "empty" });
+    expect((await a.call("GET", `/design-systems/${ours.id}/files/${ids.designFile}`)).status).toBe(404);
+    const content = { tokens: [], rules: "", images: [{ id: ids.designFile, name: "Theirs" }] };
+    expect((await a.call("PUT", `/design-systems/${ours.id}/draft`, { content, revision: 1 })).status).toBe(400);
+  },
   "PUT /teams/:id/design-system": async () => {
     const none = { designSystemId: null, version: null };
     expect((await a.call("PUT", `/teams/${ids.team}/design-system`, none)).status).toBe(404);

@@ -67,9 +67,11 @@ export {
 export { getBuildContext } from "./build-context.ts";
 export type { Context } from "./context.ts";
 export {
+  addDesignFile,
   createDesignSystem,
   deleteDesignSystem,
   discardDesignDraft,
+  getDesignFile,
   getDesignSystem,
   getDesignSystemVersion,
   listDesignSystems,
