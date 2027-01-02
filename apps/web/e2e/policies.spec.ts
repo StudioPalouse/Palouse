@@ -199,7 +199,10 @@ test("a policy with checks shows which apps break it", async ({ browser }, info)
   await expect(page.getByText(/^The app asks for marked\.\s+The policy says: Use our own component/)).toBeVisible();
   await looks("policy-checks-finding");
   await page.getByRole("link", { name: "Read the policy" }).click();
-  await expect(page.getByRole("heading", { name: /^Showing Markdown/, level: 1 })).toBeVisible();
+  // The finding's own title starts with the policy's name, so look for what only the next page has.
+  await expect(page.getByRole("heading", { name: "Version 1", level: 1 })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Showing Markdown", exact: true })).toBeVisible();
+  await expect(page.getByText("marked, showdown", { exact: true })).toBeVisible();
 
   await context.close();
   expect(errors.filter((e) => !/status of 40[01]/.test(e))).toEqual([]);
