@@ -31,6 +31,8 @@ import { ApprovalPage, Approvals } from "./pages/approvals.tsx";
 import { AppDetail, Apps } from "./pages/apps.tsx";
 import { ArtifactDetail, Artifacts, EditArtifact, NewArtifact } from "./pages/artifacts.tsx";
 import { Council } from "./pages/council.tsx";
+import { EditDesignSystem } from "./pages/design-system-form.tsx";
+import { DesignSystemDetail, DesignSystemOldVersion, DesignSystems, NewDesignSystem } from "./pages/design-systems.tsx";
 import { EditPerson, EditTeam, NewPerson, NewTeam, People, PersonPage, TeamPage, Teams } from "./pages/directory.tsx";
 import { AcceptInvitation, ForgotPassword, ResetPassword, SignIn } from "./pages/door.tsx";
 import { FindingDetail, Findings, ScanDetail } from "./pages/findings.tsx";
@@ -218,6 +220,11 @@ const router = createRouter({
       page("/policies/$id/versions/$version", StandardOldVersion, ({ id }) => [queries.standard(id)]),
       page("/policies/suggestions/$id", Suggestion, ({ id }) => [queries.proposal(id)]),
       page("/policies/suggestions/$id/edit", EditSuggestion, ({ id }) => [queries.proposal(id)]),
+      page("/design-systems", DesignSystems, () => [queries.designSystems]),
+      page("/design-systems/new", NewDesignSystem),
+      page("/design-systems/$id", DesignSystemDetail, ({ id }) => [queries.designSystem(id)]),
+      page("/design-systems/$id/edit", EditDesignSystem, ({ id }) => [queries.designSystem(id)]),
+      page("/design-systems/$id/versions/$version", DesignSystemOldVersion, ({ id }) => [queries.designSystem(id)]),
       page("/release-rules", ReleaseRules, () => [queries.policy, queries.policyVersions]),
       page("/release-rules/versions/$id", RulesVersion, ({ id }) => [queries.policy, queries.policyVersion(id)]),
       page("/systems", Systems, () => [queries.systems]),

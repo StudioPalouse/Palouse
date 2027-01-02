@@ -16,7 +16,10 @@ const SCOPES: Record<TokenScope, [label: string, about: string]> = {
     "Read and write",
     "Can also add and change apps, start scans, send in use cases and artifacts for review, ask for AI tools, and record how much one is used",
   ],
-  "build-context": ["How to build here", "Can read your policies and release rules, and no findings or lists of apps"],
+  "build-context": [
+    "How to build here",
+    "Can read your policies, design system and release rules, and no findings or lists of apps",
+  ],
   "results:write": ["Send scan results", "Can send what your own scanner found in one app, and can't read anything"],
 };
 const LASTS = [30, 90, TOKEN_MAX_DAYS];

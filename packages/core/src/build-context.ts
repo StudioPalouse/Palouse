@@ -10,6 +10,7 @@ import {
 } from "@palouse/schemas";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { type Context, inTenant } from "./context.ts";
+import { designSystemFor } from "./design-systems.ts";
 import { AppError, notFound } from "./errors.ts";
 import { currentRules } from "./release.ts";
 import { withoutSecrets } from "./secrets.ts";
@@ -107,17 +108,23 @@ export function getBuildContext(ctx: Context, input: BuildContextInput): Promise
         }),
       )
       .sort((a, b) => a.name.localeCompare(b.name, "en"));
+    const design = await designSystemFor(tx, ctx, target.teamId);
     const { text, policies, leftOut } = writeBuildContext({
       riskTier,
       // The ones stored may be older than the newest setting. This fills in what was left out.
       rules: { version: live?.version ?? null, words: inWords(live ? policySchema.parse(live.rules) : DEFAULT_POLICY) },
       systems: notes,
+      designSystem: design,
       standards: await standardsThatApply(tx, ctx, target),
     });
     return {
       about: { app: about, riskTier, systems: notes.map((n) => n.name), unknownSystems, unknownTeam },
       text: withoutSecrets(text),
-      versions: { releaseRules: live?.version ?? null, policies },
+      versions: {
+        releaseRules: live?.version ?? null,
+        policies,
+        designSystem: design && { id: design.id, name: design.name, version: design.version },
+      },
       leftOut,
     };
   });

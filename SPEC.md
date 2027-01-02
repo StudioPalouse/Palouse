@@ -281,7 +281,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `policy_evaluation` | app, scan, what made us look, policy version, the tier's rules, the facts as counts, outcome, results per check. Insert-only |
 | `approval_request` | app, scan, commit or upload digest (or, with no source, the address and systems and their digest), risk tier, policy version, requested by, note, state, when it was decided and runs out |
 | `approval_decision` | request, reviewer, decision, note, and whether they had asked for it themselves. Insert-only, one per reviewer |
-| `design_system`, `design_system_version` | name, tokens JSON, npm package and version, component list |
+| `design_system`, `design_system_version` | name, whether it's the default, which version counts now, and one draft. A version has its tokens, usage rules, note, author and published_at, and is immutable. A team keeps which one it uses, and a version if it's pinned |
 | `conformance_result` | app, scan, design system version, counts, violations |
 | `standard`, `standard_version` | topic, title, guidance, approved and avoided choices, required, applies-to, owner. Published versions are immutable |
 | `standard_proposal` | suggested content, the version it was based on, reason, who sent it, the agent if there was one, the answer |
@@ -548,7 +548,11 @@ A company sets up its design system once in Palouse, then points every build age
 - A built Storybook, by URL or upload. Palouse reads its component and docs manifests for props, examples and usage notes, and links each component back to its story.
 - A starter set, for companies that don't have a design system yet. It has accessible tokens and usage rules that can be edited in Palouse.
 
-Published versions are immutable. Teams can follow the latest version or pin one.
+**Versions.** An admin works on one draft at a time. Saving names the draft it started from, and is refused if someone saved since. Publishing shows what changes, needs a sign-in from the last 15 minutes and is audited. Published versions are immutable, and the database login of the app can't change one. Going back puts an old version in the draft and publishes it as a new one. Only admins see a draft or a design system that was never published, and agents never do.
+
+**Who gets which.** An organization can have 10. One is the default. An admin can give a team another, and the team follows the newest version or stays on one. An app gets its team's choice, or the default. One function, `designSystemFor`, decides this.
+
+**Tokens** are a color, size, font, weight, duration or number, 500 at most, each with a name, a value, a value for the dark theme if that's different, and what it's for. A color for text can name the colors it goes on, and Palouse says when that's hard to read in either theme. That's advice and doesn't stop publishing. The starter set passes it.
 
 **Storybook.** It stays the place where components are documented and tested, and Palouse doesn't copy that. Storybook's manifest format isn't a public API, so the reader sits behind an adapter, is tested against pinned Storybook versions, and falls back to the npm package when it meets a format it doesn't know. If a team runs Storybook's own MCP server, Palouse can include its address in the build context so agents use both. Storybook URLs go through the same guarded client as section 7.
 
@@ -606,7 +610,7 @@ checks:
 
 An agent makes one connection and asks one question: what should I know before building this? `get_build_context` returns the design system, standards and policy that apply to an app, or to a tier and team when the app isn't registered yet. It names the version of each part, and points to `get_standard` for detail.
 
-It has the required standards whole, the release rules for the tier in words, systems that need approval, and the standards for the systems the app uses. The rest are a title and a line each. It aims for 24,000 characters at most. When it gets too long it's shortened from the bottom, and says what was left out. Required standards are never shortened, so admins get a warning when those alone are too long. A standard that can't be judged, because something about the app isn't known, is included. That goes for a team or a system that isn't in Palouse too, and the answer names those. One function, `writeBuildContext`, writes the text, for the exported files as well.
+It has the required standards whole, the release rules for the tier in words, systems that need approval, the standards for the systems the app uses, and the design system's usage rules and tokens in 9,000 characters at most. The other standards are a title and a line each. It aims for 24,000 characters at most. When it gets too long it's shortened from the bottom, and says what was left out. Required standards are never shortened, so admins get a warning when those alone are too long. A standard that can't be judged, because something about the app isn't known, is included. That goes for a team or a system that isn't in Palouse too, and the answer names those. One function, `writeBuildContext`, writes the text, for the exported files as well.
 
 Published standards are meant to be followed, so this answer says so, unlike the others over MCP, which are marked as information. It also says that the person comes first, and that Palouse checks the result itself.
 
@@ -650,7 +654,7 @@ All ticket providers use one interface: create, update, read status, receive web
 
 REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or bearer token.
 
-**Tokens** have one scope: `read` (the default), `write`, `build-context`, which reads only the standards and release rules, or `results:write`, which sends scan results for one app and reads nothing. The routes each one opens are listed in `apps/server/src/token-routes.ts`, and a route that isn't listed is closed to them. None opens anything that approves, waives, publishes, manages people or makes tokens, and a token can't lower a risk tier. Tokens last a year at most, making one needs two-step sign-in and a recent code, and only a hash is stored. Issues that need another scope add it, such as sending usage.
+**Tokens** have one scope: `read` (the default), `write`, `build-context`, which reads only the standards, design system and release rules, or `results:write`, which sends scan results for one app and reads nothing. The routes each one opens are listed in `apps/server/src/token-routes.ts`, and a route that isn't listed is closed to them. None opens anything that approves, waives, publishes, manages people or makes tokens, and a token can't lower a risk tier. Tokens last a year at most, making one needs two-step sign-in and a recent code, and only a hash is stored. Issues that need another scope add it, such as sending usage.
 
 | Area | Routes |
 |---|---|
@@ -666,7 +670,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Release rules | `GET /policy`, `GET /policy/versions`, `GET /policy/versions/:version` (0 is the default). `POST /policy/preview` and `POST /policy/versions` (publishes) are for admins and closed to tokens |
 | Approvals | `GET /approvals`, `GET /approvals/:id`, `POST /apps/:id/approvals` (asks), `POST /approvals/:id/decisions`, `POST /approvals/:id/withdraw`. Closed to tokens |
 | System approvals | `GET /system-approvals`, `GET /system-approvals/:id`, `POST /apps/:id/systems/:systemId/approval` (asks), `POST /system-approvals/:id/decisions`, `POST /system-approvals/:id/withdraw`. `GET, PUT /systems/:id/approval` says how many apps it affects, and turns it on or off (admins). Closed to tokens |
-| Design systems | `GET, POST /design-systems`, `GET /design-systems/:id/export/:format` |
+| Design systems | `GET, POST /design-systems`, `GET, PATCH, DELETE /design-systems/:id`, `PUT, DELETE /design-systems/:id/draft`, `POST /design-systems/:id/versions` (publishes), `GET /design-systems/:id/versions/:version`, `PUT /teams/:id/design-system`. Later: `GET /design-systems/:id/export/:format` |
 | Standards | `GET, POST /standards`, `GET, DELETE /standards/:id`, `POST /standards/:id/versions` (publishes), `GET /standards/:id/versions/:version`, `GET /standards/results` (which apps break each one), `POST /standards/preview` (for admins). `GET, POST /standard-proposals`, `GET /standard-proposals/:id`, `POST /standard-proposals/:id/decline`, `POST /standard-proposals/:id/withdraw`. Tokens can only list the published ones. `GET /build-context?app=`, or `?riskTier=&team=&builderTool=&system=` with `system` as often as needed |
 | Comments | `GET, POST /comments`, `PATCH /comments/:id` |
 | Tickets | `GET, POST /tickets`, `POST /hooks/tickets/:provider` |
@@ -752,7 +756,7 @@ At `/mcp`, streamable HTTP, calling the same core services as REST.
 | `register_app`, `request_scan` | write | | Milestone 5 |
 | `get_app`, `list_apps`, `get_scan_results`, `get_finding` | read | | Milestone 5 |
 | `get_policy` (rules for a tier, in plain language) | read | | Milestone 5 |
-| `get_build_context` (start here: standards and policy that apply. The design system joins with #50) | read, or build context | Always there | Done |
+| `get_build_context` (start here: design system, standards and policy that apply) | read, or build context | Always there | Done |
 | `list_components`, `get_component`, `get_tokens` | read | | Milestone 5 |
 | `get_standard` | read, or build context | Always there | Done |
 | `add_comment` | write | | Milestone 5 |
