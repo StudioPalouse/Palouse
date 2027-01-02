@@ -147,6 +147,8 @@ export function DesignSystemDetail() {
       >
         {isAdmin && (
           <Link
+            // A new button, and not one that fades from one look to the other.
+            key={d.draft ? "draft" : "live"}
             to="/design-systems/$id/edit"
             params={{ id }}
             className={`btn max-lg:hidden ${d.draft ? "" : "btn-primary"}`}
