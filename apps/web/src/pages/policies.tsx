@@ -45,6 +45,10 @@ export function SecurityPolicy() {
           keeps the file, the line and the name from your policy, not the rest of an address.
         </li>
         <li>
+          If your repo has a file for coding agents with a part that Palouse made, such as AGENTS.md, we note where it
+          is and whether that part is old or was changed. We don't keep what the file says.
+        </li>
+        <li>
           We keep the names and versions of the packages in your lockfiles, from the last scan that could read them.
           Members see them only for apps whose findings they can see.
         </li>

@@ -1,6 +1,7 @@
 import type {
   AddSeenSystemInput,
   AgentAsking,
+  AgentFiles,
   AiDetails,
   AiProfileInput,
   AiRequest,
@@ -227,13 +228,17 @@ export async function download(path: string) {
     const data = await res.json().catch(() => null);
     throw new ApiError(res.status, data?.error ?? "Something went wrong. Try again.");
   }
+  save(/filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "palouse.csv", await res.blob());
+}
+function save(name: string, content: Blob) {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(await res.blob());
-  link.download = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "palouse.csv";
+  link.href = URL.createObjectURL(content);
+  link.download = name;
   link.click();
   // After the browser has had time to start saving it.
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
+export const saveText = (name: string, text: string) => save(name, new Blob([text], { type: "text/plain" }));
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -324,6 +329,8 @@ export const queries = {
     ),
   appPackages: (id: string, at: string) =>
     get<AppPackages | null>(["packages", "app", id, at], `/v1/apps/${id}/packages`),
+  /** `at` is when the last scan ended, which is when the copies in the repo were read. */
+  agentFiles: (id: string, at: string) => get<AgentFiles>(["agent-files", id, at], `/v1/apps/${id}/agent-files`),
   finding: (id: string) => get<FindingDetail>(["findings", id], `/v1/findings/${encodeURIComponent(id)}`),
   /** The newest ones are part of the key, so the list is read again when one starts or ends. So is `at`. */
   scans: (appId: string, last: (ScanSummary | null)[], at: string) =>

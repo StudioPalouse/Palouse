@@ -72,9 +72,9 @@ export function client(cookie = "", organizationId?: string) {
       ...(json === undefined ? {} : { body: JSON.stringify(json) }),
     });
     const text = await res.text();
-    const isImage = res.headers.get("content-type")?.startsWith("image/");
+    const isText = /^(image\/|text\/plain)/.test(res.headers.get("content-type") ?? "");
     // biome-ignore lint/suspicious/noExplicitAny: response shapes are what the tests check
-    return { status: res.status, headers: res.headers, body: (isImage ? text : text ? JSON.parse(text) : null) as any };
+    return { status: res.status, headers: res.headers, body: (isText ? text : text ? JSON.parse(text) : null) as any };
   };
 }
 

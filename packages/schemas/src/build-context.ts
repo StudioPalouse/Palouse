@@ -62,7 +62,11 @@ const APPROVAL: Record<SystemNeed["state"], string> = {
  * What to know before building something, as text for a coding agent. Files that Palouse exports and agents that ask
  * both get it from here. Required policies are always whole. If it gets too long, the least important parts go first.
  */
-export function writeBuildContext({ riskTier, rules, systems, designSystem, standards }: BuildParts) {
+export function writeBuildContext(
+  { riskTier, rules, systems, designSystem, standards }: BuildParts,
+  /** A file is for an agent that can't ask Palouse for more. */
+  { file = false, max = BUILD_CONTEXT_MAX }: { file?: boolean; max?: number } = {},
+) {
   const all = [...standards.applies, ...standards.unsure].sort((a, b) => a.title.localeCompare(b.title, "en"));
   const used = new Set(systems.map((s) => s.id));
   const required = all.filter((s) => s.required);
@@ -97,7 +101,8 @@ export function writeBuildContext({ riskTier, rules, systems, designSystem, stan
   ];
   const end =
     "Palouse checks the result itself, and people approve it. Don't tell anyone that the app passed, is approved or can be released.";
-  let left = BUILD_CONTEXT_MAX - parts.join("\n\n").length - end.length - 200;
+  // A file names what was left out, and that takes more room.
+  let left = max - parts.join("\n\n").length - end.length - (file ? 600 : 200);
   const leftOut: Ref[] = [];
   /** Keeps what fits, in order, and notes the rest. */
   const fit = (heading: string, items: Standard[], write: (s: Standard) => string, between: string) => {
@@ -123,13 +128,19 @@ export function writeBuildContext({ riskTier, rules, systems, designSystem, stan
     parts.push(`The design system, ${designSystem.name}, didn't fit here. Read it in Palouse.`);
   }
   fit(
-    "## Other policies. Read one with get_standard when it's about what you're doing",
+    file
+      ? "## Other policies. When one is about what you're doing, ask for the whole text from Palouse"
+      : "## Other policies. Read one with get_standard when it's about what you're doing",
     others,
     (s) => `- ${s.title} (version ${s.version}): ${firstLine(s.guidance)}`,
     "\n",
   );
   if (leftOut.length) {
-    parts.push(`${leftOut.length === 1 ? "1 policy" : `${leftOut.length} policies`} didn't fit here. See "leftOut".`);
+    const names = leftOut.slice(0, 5).map((l) => (l.title.length > 80 ? `${l.title.slice(0, 80)}...` : l.title));
+    const more = leftOut.length > 5 ? ` and ${leftOut.length - 5} more` : "";
+    parts.push(
+      `${leftOut.length === 1 ? "1 policy" : `${leftOut.length} policies`} didn't fit here${file ? `: ${names.join(", ")}${more}. Read them on the Policies page in Palouse` : '. See "leftOut"'}.`,
+    );
   }
   return { text: [...parts, end].join("\n\n"), policies: all.map(refOf), leftOut };
 }

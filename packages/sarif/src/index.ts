@@ -11,6 +11,7 @@ import {
   packageAdvice,
   type Reach,
   type ScanReview,
+  type SeenAgentFile,
   type StandardRef,
   type WhyUnchecked,
 } from "@palouse/schemas";
@@ -79,6 +80,8 @@ export type ScanReport = {
   review: ScanReview | null;
   /** Which policies it was asked to check, and why some of them weren't. Null when it couldn't be asked. */
   standards: CheckedStandards | null;
+  /** Files for coding agents that hold a part Palouse made. Null when nobody looked. */
+  agentFiles: SeenAgentFile[] | null;
 };
 export type CheckedStandards = { asked: AskedCheck[]; unchecked: { check: AskedCheck; why: WhyUnchecked }[] };
 
@@ -241,6 +244,20 @@ const output = z.object({
   standards: z
     .array(z.object({ ok: z.boolean(), why: z.enum(["packages", "code", "many"]).nullable() }))
     .max(1_000)
+    .nullish()
+    .catch(null),
+  agentFiles: z
+    .array(
+      z.object({
+        path: z.string().max(1_000),
+        from: z
+          .string()
+          .regex(/^[0-9a-f]{16}$/)
+          .nullable(),
+        edited: z.boolean(),
+      }),
+    )
+    .max(50)
     .nullish()
     .catch(null),
   /** Only when it was asked for. */
@@ -479,6 +496,7 @@ export function readScan(raw: unknown, asked: AskedCheck[] = []): ScanReport {
     source: null,
     review: null,
     standards: null,
+    agentFiles: null,
   });
   const parsed = output.safeParse(raw);
   if (!parsed.success) return failed("The scanner's results couldn't be read");
@@ -596,6 +614,7 @@ export function readScan(raw: unknown, asked: AskedCheck[] = []): ScanReport {
     source: (safe && data.source) || null,
     review: null,
     standards: { asked, unchecked },
+    agentFiles: (safe && data.agentFiles?.map((f) => ({ ...f, path: clean(f.path, 1_000) }))) || null,
   };
 }
 
@@ -650,6 +669,7 @@ export function readUrlCheck(raw: unknown): ScanReport {
     source: null,
     review: null,
     standards: null,
+    agentFiles: null,
   };
   if (!data) return { ...report, error: "The check's results couldn't be read" };
   if (data.error) return { ...report, error: clean(data.error, 500) };

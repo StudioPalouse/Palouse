@@ -23,6 +23,7 @@ import { ApiError, currentOrg, modulesOn, queries, queryClient } from "./api.ts"
 import { Door, Shell } from "./layout.tsx";
 import { Account } from "./pages/account.tsx";
 import { Activity } from "./pages/activity.tsx";
+import { AgentFilesPage } from "./pages/agent-files.tsx";
 import { AgentProblem, AllowAgent } from "./pages/agents.tsx";
 import { AiRequestPage, EditAiRequest, NewAiRequest, Requests } from "./pages/ai-requests.tsx";
 import { AiTools } from "./pages/ai-tools.tsx";
@@ -208,6 +209,7 @@ const router = createRouter({
       page("/apps/new/by-hand", NewAppByHand, () => [queries.people, queries.teams, queries.systems]),
       page("/apps/$id", AppDetail, ({ id }) => [queries.app(id)]),
       page("/apps/$id/repo", LinkRepo, ({ id }) => [queries.app(id), queries.connections]),
+      page("/apps/$id/agent-files", AgentFilesPage, ({ id }) => [queries.app(id)]),
       page("/apps/$id/edit", EditApp, ({ id }) => [queries.app(id), queries.people, queries.teams, queries.systems]),
       page("/findings", Findings, () => [queries.apps]),
       page("/packages", Packages),

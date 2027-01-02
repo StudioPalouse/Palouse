@@ -8,6 +8,7 @@ export {
   openAgent,
   writeAgentRef,
 } from "./agent-connections.ts";
+export { getAgentFiles } from "./agent-files.ts";
 export { createStage, deleteStage, listCouncil, orderStages, updateStage } from "./ai-council.ts";
 export {
   AI_REQUEST_EMAIL,

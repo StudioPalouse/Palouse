@@ -569,7 +569,8 @@ A company sets up its design system once in Palouse, then points every build age
 **Check it:**
 
 - **Conformance:** flags hardcoded colors and spacing that should be tokens, and components that duplicate or bypass the library. Suggests the nearest token.
-- **File export:** generated from the design system, building standards and policy for the app. Generated text sits between markers, so hand-written content is preserved. The same inputs always give the same output, and Palouse flags repositories whose copy is out of date.
+- **File export:** `AGENTS.md`, `CLAUDE.md`, a Cursor rule and text to paste, made per app from the design system, building standards and release rules for its tier, by the same code as the build context in section 10. They hold no finding and no person. Generated text sits between two markers, and everything outside them is kept. A file with a broken or repeated marker is refused. People copy or download them, or a script gets one from `GET /apps/:id/agent-files/:format`. Adding our part to a file someone has happens in their browser.
+- **Old copies:** the first marker holds a hash of the versions the part was made from, and one of its text. A scan reads both from `AGENTS.md`, `CLAUDE.md` and `.cursor/rules`, and the app's page says when a copy is out of date or was changed by hand. A change outside the markers isn't flagged.
 
 ## 10. Building standards
 
@@ -669,6 +670,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Deployments | `POST /deployment-checks`, `POST /deployments`. For a pipeline's own token, which can do nothing else |
 | Scans | `POST /apps/:id/scans`, `GET /scans/:id`. `POST /apps/:id/checks` checks the live address, and `POST /apps/:id/findings/clear` puts away what was found at a removed one. Both are closed to tokens. `POST /apps/:id/results?tool=&commit=&branch=` takes SARIF from the customer's own scanner, only with a `results:write` token for that app. `POST /apps/:id/results/clear` stops using one, and is closed to tokens |
 | Notifications | `GET /notifications`, `POST /notifications/read` |
+| Agent files | `GET /apps/:id/agent-files`, and `/agents`, `/claude`, `/cursor` or `/paste` after it for one file as plain text. Which copies are in the repo is only for people who can edit the app |
 | Fix prompt | `GET /apps/:id/fix-prompt`: open findings, or one of them, as text for a coding agent. Holds no secret values and no code |
 | Findings | `GET /findings`, `GET /findings/:id`, `GET /waivers`. `POST /findings/:id/waivers` asks, and `POST /waivers/:id/decisions` and `POST /waivers/:id/end` answer it and end it. All four about waivers are closed to tokens |
 | Policies | `GET, POST /policies`, `POST /policies/:id/preview`, `POST /policies/:id/publish` |

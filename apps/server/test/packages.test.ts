@@ -67,6 +67,7 @@ const scan = async (appId: string, packages: Packages | null, { files = 1, error
       source: null,
       review: null,
       standards: null,
+      agentFiles: null,
     },
   );
 };
