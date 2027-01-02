@@ -66,7 +66,7 @@ async function loadPeople(tx: Tx, ctx: Context, where?: SQL): Promise<Person[]> 
     title: p.title,
     team: t,
     // Someone who's removed from the organization loses this link too.
-    access: p.userId ? "member" : invited.some((i) => i.email === p.email) ? "invited" : "none",
+    access: p.userId ? "member" : invited.some((i) => i.email === p.email) ? "invited" : p.leftAt ? "left" : "none",
   }));
 }
 

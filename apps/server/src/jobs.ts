@@ -1,7 +1,9 @@
 import {
   AI_REQUEST_EMAIL,
+  APP_REVIEW,
   addScheduled,
   aiRequestEmail,
+  askAboutApp,
   CHECK_ADDRESS,
   CHECK_CONNECTION,
   CHECK_REPO,
@@ -91,6 +93,8 @@ export const handlers = (
       return undefined;
     },
   }),
+  // Saved together with the job, so nobody is asked twice.
+  [APP_REVIEW]: async (job) => (tx) => askAboutApp(tx, job),
   clean_up: async () => {
     await deleteExpired(db);
     return undefined;

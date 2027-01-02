@@ -222,11 +222,13 @@ export function AppForm({
           onChange={(e) => setOwner(e.target.value)}
         >
           <option value="">No owner yet</option>
-          {people.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
+          {people
+            .filter((p) => p.access !== "left" || p.id === app?.owner?.id)
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.access === "left" ? `${p.name} (has left)` : p.name}
+              </option>
+            ))}
           {suggested && !suggested.id && <option value={SUGGESTED}>Add {suggested.name}</option>}
           <option value={NEW}>Someone new</option>
         </SelectField>

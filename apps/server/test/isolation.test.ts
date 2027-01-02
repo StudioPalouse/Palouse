@@ -1068,7 +1068,23 @@ const cases: Record<string, () => Promise<void>> = {
   "POST /invitations": () => staysHome("/invitations", { email: uniqueEmail(), role: "member" }),
   "PATCH /members/:id": async () =>
     expect((await a.call("PATCH", `/members/${ids.member}`, { role: "member" })).status).toBe(404),
-  "DELETE /members/:id": async () => expect((await a.call("DELETE", `/members/${ids.member}`)).status).toBe(404),
+  "GET /members/:id/apps": async () => expect((await a.call("GET", `/members/${ids.member}/apps`)).status).toBe(404),
+  "DELETE /members/:id": async () => {
+    expect((await a.call("DELETE", `/members/${ids.member}`)).status).toBe(404);
+    // Nor can someone's own apps go to a person in another organization.
+    const { body: mine } = await a.call("POST", "/apps", { name: "Ours", riskTier: "team" });
+    const { body: theirs } = await b.call("GET", "/people");
+    const leaving = await join(a.id, "member");
+    const { body: members } = await a.call("GET", "/members");
+    const { body: people } = await a.call("GET", "/people");
+    const idIn = (list: { id: string; email: string }[]) => list.find((p) => p.email === leaving.email)?.id;
+    await a.call("PATCH", `/apps/${mine.id}`, { ownerId: idIn(people) });
+    for (const owners of [[{ appId: mine.id, ownerId: theirs[0].id }], [{ appId: ids.app, ownerId: people[0].id }]]) {
+      const { status } = await a.call("DELETE", `/members/${idIn(members)}`, { owners });
+      expect([400, 409]).toContain(status);
+    }
+  },
+  "POST /apps/:id/confirm": async () => expect((await a.call("POST", `/apps/${ids.app}/confirm`)).status).toBe(404),
   "DELETE /members/:id/two-step": async () => {
     expect((await a.call("DELETE", `/members/${ids.member}/two-step`)).status).toBe(404);
     expect((await b.call("GET", "/members")).body[0].twoStep).toBe(true);
@@ -1295,7 +1311,11 @@ describe("the database enforces it without the app's help", () => {
       expect(changed.every((j) => j.organizationId === null)).toBe(true);
       expect(await tx.select().from(schema.app)).toEqual([]);
     });
-    await withScope(db, { organizationId: a.id }, async (tx) => expect(await typesIn(tx)).toEqual([]));
+    await withScope(db, { organizationId: a.id }, async (tx) => {
+      // Its apps have jobs of their own.
+      const seen = await tx.select({ organizationId: schema.job.organizationId }).from(schema.job);
+      expect(seen.every((j) => j.organizationId === a.id)).toBe(true);
+    });
     expect(await typesIn(db as unknown as Tx)).toEqual([]);
     await expect(
       withScope(db, { organizationId: a.id }, (tx) => addJob(tx, { organizationId: b.id, type: "x" })),
@@ -1340,7 +1360,14 @@ describe("the database enforces it without the app's help", () => {
       modules: ["systems", "services", "vendors", "use_cases", "artifacts", "incidents", "ai"],
     };
     expect(rows).toEqual([
-      { ...theirs, checklistDismissedAt: expect.any(Date), selfApproval: false, baseImages: [], aiReviewPushes: false },
+      {
+        ...theirs,
+        checklistDismissedAt: expect.any(Date),
+        selfApproval: false,
+        baseImages: [],
+        aiReviewPushes: false,
+        reviewDays: null,
+      },
     ]);
     expect(await db.select().from(schema.organizationSettings)).toEqual([]);
   });

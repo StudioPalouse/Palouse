@@ -38,6 +38,10 @@ export type PolicyFacts = {
    * then the check isn't in the result either, so it never says that everything is fine.
    */
   sensitiveSystems?: number;
+  /** Nobody owns it, or the owner was removed. Left out where nobody looked, as for a pull request. */
+  missingOwner?: boolean;
+  /** The date to say that it's still needed has passed. Left out the same way. */
+  lateReview?: boolean;
   /**
    * How many checks of the organization's policies the last scan couldn't answer. Left out when it was asked nothing, or
    * nobody looked, and then the check is only in the result when something breaks a policy.
@@ -83,6 +87,8 @@ function run(check: PolicyCheck, level: "block" | "warn", facts: PolicyFacts, se
     return result(last?.result !== "done" || old(last.finishedAt));
   }
   if (check === "sensitive-systems") return result(!!facts.sensitiveSystems, facts.sensitiveSystems);
+  if (check === "missing-owner") return result(!!facts.missingOwner);
+  if (check === "late-review") return result(!!facts.lateReview);
   const unchecked = check === "standards" ? (facts.standards?.unchecked ?? 0) : 0;
   if (unchecked) return { ...byFindings(), result: level, unchecked };
   return byFindings();
@@ -107,7 +113,11 @@ export function evaluate({ tier, settings }: Snapshot, facts: PolicyFacts): Omit
       ? facts.sensitiveSystems !== undefined
       : c === "standards"
         ? facts.standards !== undefined || facts.findings.some((f) => f.category === "standards" && f.count > 0)
-        : !isScannerCheck(c) || facts.scanners !== undefined;
+        : c === "missing-owner"
+          ? facts.missingOwner !== undefined
+          : c === "late-review"
+            ? facts.lateReview !== undefined
+            : !isScannerCheck(c) || facts.scanners !== undefined;
   const checks = [
     ...tier.block.filter(looked).map((c) => run(c, "block", facts, settings)),
     ...tier.warn.filter(looked).map((c) => run(c, "warn", facts, settings)),

@@ -3,8 +3,16 @@ import { Alert, Icon } from "@palouse/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
-import { api, queries, queryClient } from "../api.ts";
+import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { formatMoment, plural } from "../format.ts";
+
+/** Why an admin is asked about an app. The owner is asked without one. */
+const ASKED_BECAUSE: Record<string, string> = {
+  no_owner: "It has no owner.",
+  owner_left: "Its owner has left.",
+  no_account: "Its owner can't sign in to Palouse.",
+  no_answer: "Its owner hasn't answered.",
+};
 
 /** What to say, and where to go. */
 function news(n: Notification): { title: string; about: string; to: LinkProps } {
@@ -112,6 +120,26 @@ function news(n: Notification): { title: string; about: string; to: LinkProps } 
         title: `You own ${app} now`,
         about: "Check its details and findings.",
         to: n.app ? { to: "/apps/$id", params: { id: n.app.id } } : { to: "/apps" },
+      };
+    case "app_review_soon":
+    case "app_review_due":
+    case "app_review_late":
+      return {
+        title: `Is ${app} still needed?`,
+        about: [
+          ASKED_BECAUSE[n.detail ?? ""],
+          n.type === "app_review_soon" ? "Answer within two weeks." : "The answer is due.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        to: n.app ? { to: "/apps/$id", params: { id: n.app.id } } : { to: "/apps" },
+      };
+    case "apps_need_owner":
+      return {
+        title: `${plural(Number(n.detail), "app")} ${n.detail === "1" ? "needs" : "need"} an owner`,
+        about: "The person who owned them was removed. Choose who takes over.",
+        // Without modules, Apps is the home page.
+        to: { to: modulesOn() ? "/apps" : "/", hash: "needs-owner" },
       };
     case "member_joined":
       return { title: `${n.detail} joined`, about: "They accepted your invitation.", to: { to: "/members" } };

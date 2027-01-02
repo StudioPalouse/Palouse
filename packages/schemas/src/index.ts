@@ -687,6 +687,19 @@ export const baseImage = z
     "Write each image as you would after FROM, such as node:22-*",
   );
 export const MAX_BASE_IMAGES = 50;
+/** How long before the date people are asked. */
+export const REVIEW_NOTICE_DAYS = 14;
+export type ReviewDays = Record<RiskTier, number>;
+export const DEFAULT_REVIEW_DAYS: ReviewDays = { personal: 365, team: 180, "business-critical": 90 };
+const reviewEvery = z.int("Use a whole number").min(30, "Use 30 days or more").max(1_095, "Use 1,095 days or fewer");
+/** Who gets the apps of someone who's removed. The ones that aren't here need an owner later. */
+export const removeMemberInput = z.strictObject({
+  owners: z
+    .array(z.strictObject({ appId: z.uuid(), ownerId: z.uuid() }))
+    .max(1_000)
+    .refine((list) => new Set(list.map((o) => o.appId)).size === list.length, "The same app is listed twice"),
+});
+export type RemoveMemberInput = z.infer<typeof removeMemberInput>;
 export const updateOrganizationInput = z
   .strictObject({
     name,
@@ -695,6 +708,7 @@ export const updateOrganizationInput = z
     aiReviewPushes: z.boolean(),
     /** Whether people may approve a release they asked for themselves. */
     selfApproval: z.boolean(),
+    reviewDays: z.strictObject({ personal: reviewEvery, team: reviewEvery, "business-critical": reviewEvery }),
     /** The whole list. An empty one turns the check off. */
     baseImages: z.array(baseImage).max(MAX_BASE_IMAGES, `List ${MAX_BASE_IMAGES} images at most`),
     /** Only the ones to change. */
@@ -934,12 +948,25 @@ export const readNotificationsInput = z.strictObject({ ids: z.array(z.uuid()).ma
 export type PersonRef = { id: string; name: string };
 /** A host that an app calls, and that Palouse has no name for. */
 export type SeenHost = { host: string; places: string[] };
+export type AppReview = {
+  dueAt: string;
+  /** When someone last said so. */
+  confirmedAt: string | null;
+  /** Soon is when Palouse starts to ask, and late is once the date has passed. */
+  state: "later" | "soon" | "late";
+  /** Whether this person is one who can answer: the owner, or an admin. */
+  canConfirm: boolean;
+};
 export type App = {
   id: string;
   slug: string;
   name: string;
   description: string;
   owner: PersonRef | null;
+  /** An admin removed the owner from the organization. Someone who never had a login hasn't left. */
+  ownerLeft: boolean;
+  /** When someone has to say that it's still needed. Null when it's retired, and for people who can't edit the app. */
+  review: AppReview | null;
   team: PersonRef | null;
   builderTool: BuilderTool;
   sourceKind: SourceKind;
@@ -1270,6 +1297,10 @@ export type Notification = {
     | "scan_done"
     | "scan_failed"
     | "app_assigned"
+    | "app_review_soon"
+    | "app_review_due"
+    | "app_review_late"
+    | "apps_need_owner"
     | "member_joined"
     | "role_changed"
     | "join_requested"
@@ -1314,7 +1345,10 @@ export type Notification = {
   scanKind: ScanKind | null;
   /** For a finished scan. */
   counts: ScanCounts | null;
-  /** Who joined or asked to, the new role, the GitHub account, the system that needs approval, or the policy. */
+  /**
+   * Who joined or asked to, the new role, the GitHub account, the system that needs approval, the policy, why admins are
+   * asked about an app, or how many apps need an owner.
+   */
   detail: string | null;
   read: boolean;
   createdAt: string;
@@ -1663,7 +1697,8 @@ export type Repository = {
   archived: boolean;
 };
 /** Only admins are told who has been invited. To everyone else that's "none". */
-export type PersonAccess = "member" | "invited" | "none";
+/** "left" is for someone an admin removed. */
+export type PersonAccess = "member" | "invited" | "left" | "none";
 export type Person = PersonRef & {
   email: string | null;
   title: string | null;
@@ -1752,6 +1787,8 @@ export type Member = {
   isYou: boolean;
   twoStep: boolean;
 };
+/** An app that someone owns, for when an admin removes them. */
+export type MemberApp = PersonRef & { riskTier: RiskTier };
 /** Requested means that they asked to join and an admin hasn't answered yet. */
 export type Invitation = { id: string; email: string; role: Role; requested: boolean; expiresAt: string };
 export type Organization = {
@@ -1768,6 +1805,7 @@ export type Organization = {
   /** Whether it also reads each push. Otherwise only scans that a person starts. */
   aiReviewPushes: boolean;
   selfApproval: boolean;
+  reviewDays: ReviewDays;
   /** Base images that apps may be built on. Empty means that nobody checks. */
   baseImages: string[];
   /** The ones an admin chose. Use moduleOn to ask whether one is on. */

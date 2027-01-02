@@ -48,7 +48,7 @@ async function scanned(name: string, severity?: "critical" | "high" | "medium", 
 }
 /** Team apps can't ship with a high finding, or without a recent scan. */
 const STRICTER = DEFAULT_POLICY_YAML.replace(
-  'block: [secrets, "severity>=critical", sensitive-systems]\n    warn: ["severity>=high", standards]',
+  'block: [secrets, "severity>=critical", sensitive-systems]\n    warn: ["severity>=high", standards, missing-owner, late-review]',
   'block: [secrets, "severity>=high", stale-scan, sensitive-systems]\n    warn: []',
 );
 const preview = (yaml: string, who = admin) => who.call("POST", "/policy/preview", { yaml });

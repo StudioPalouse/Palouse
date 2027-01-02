@@ -921,6 +921,8 @@ export function ReleaseStatus({ app }: { app: App }) {
   const first = reach ? reach.live + reach.unknown : 0;
   const blocking = app.release?.checks.filter((c) => c.result === "block") ?? [];
   const onlySystems = blocking.length > 0 && blocking.every((c) => c.check === "sensitive-systems");
+  const aboutOwner = ["missing-owner", "late-review"];
+  const onlyOwner = blocking.length > 0 && blocking.every((c) => aboutOwner.includes(c.check));
   const text = {
     retired: "This app is no longer in use. Its record and history stay here.",
     not_scanned: app.source
@@ -934,9 +936,11 @@ export function ReleaseStatus({ app }: { app: App }) {
     passed: "The release rules found nothing that blocks this app, and nobody has to approve it.",
     blocked: onlySystems
       ? "The release rules block this app until a reviewer or an admin approves the systems it uses. See which ones under Systems it uses."
-      : app.canEdit
-        ? `The release rules block this app. Fix what's listed here, then ${last ? "scan it" : "check its address"} again.`
-        : "The release rules block this app. Its owner, reviewers and admins can see why.",
+      : onlyOwner
+        ? "The release rules block this app until it has an owner who says that it's still needed."
+        : app.canEdit
+          ? `The release rules block this app. Fix what's listed here, then ${last ? "scan it" : "check its address"} again.`
+          : "The release rules block this app. Its owner, reviewers and admins can see why.",
     approved: !last
       ? "A person approved this app for its address and the systems it uses. Palouse hasn't seen its code."
       : "The release rules found nothing that blocks this app, and a person approved this version of the code.",

@@ -64,6 +64,7 @@ import {
   publishRulesInput,
   publishStandardInput,
   readNotificationsInput,
+  removeMemberInput,
   reviewInput,
   ruledOutDecisionInput,
   searchQuery,
@@ -493,6 +494,11 @@ export function createServer(deps: {
   api.patch("/apps/:id", async (c) => {
     const saved = await core.updateApp(c.get("ctx"), idParam(c), await body(c, updateAppInput));
     // Another tier can change what GitHub shows.
+    deps.onJob?.();
+    return c.json(saved);
+  });
+  api.post("/apps/:id/confirm", async (c) => {
+    const saved = await core.confirmApp(c.get("ctx"), idParam(c));
     deps.onJob?.();
     return c.json(saved);
   });
@@ -1170,8 +1176,11 @@ export function createServer(deps: {
     await core.changeRole(c.get("ctx"), idParam(c), role);
     return c.body(null, 204);
   });
+  api.get("/members/:id/apps", async (c) => c.json(await core.memberApps(c.get("ctx"), idParam(c))));
   api.delete("/members/:id", confirmed, async (c) => {
-    await core.removeMember(c.get("ctx"), idParam(c));
+    // Without a body, their apps are left for later.
+    const given = c.req.header("content-type") ? await body(c, removeMemberInput) : undefined;
+    await core.removeMember(c.get("ctx"), idParam(c), given);
     return c.body(null, 204);
   });
 

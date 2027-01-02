@@ -1,10 +1,18 @@
-import { KEEP_DELETED_MONTHS, type Module, READY_MODULES, TWO_STEP_SKIP_DAYS } from "@palouse/schemas";
+import {
+  KEEP_DELETED_MONTHS,
+  type Module,
+  READY_MODULES,
+  type ReviewDays,
+  RISK_TIERS,
+  type RiskTier,
+  TWO_STEP_SKIP_DAYS,
+} from "@palouse/schemas";
 import { Alert, Icon, SelectField, TextArea, TextField } from "@palouse/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, currentOrg, modulesOn, queries, queryClient } from "../api.ts";
-import { ROLE_LABEL } from "../format.ts";
+import { ROLE_LABEL, TIER_LABEL } from "../format.ts";
 import { PageHeader, useMe } from "../layout.tsx";
 import { AllAgents } from "./agents.tsx";
 import { AllTokens } from "./tokens.tsx";
@@ -80,6 +88,7 @@ export function Organization() {
           <Rename key={org.id} name={org.name} slug={org.slug} />
           <TwoStepSetting key={`${org.id}${org.requireTwoStep}`} required={org.requireTwoStep} />
           <SelfApprovalSetting on={org.selfApproval} />
+          <ReviewSetting key={`reviews${org.id}${JSON.stringify(org.reviewDays)}`} days={org.reviewDays} />
           <ModuleSetting
             key={`modules${org.id}${org.modules}`}
             on={org.modules}
@@ -269,6 +278,52 @@ function SelfApprovalSetting({ on }: { on: boolean }) {
         {on ? "Stop allowing it" : "Allow it"}
       </button>
     </section>
+  );
+}
+
+/** How often owners are asked whether their app is still needed. */
+function ReviewSetting({ days }: { days: ReviewDays }) {
+  const save = useMutation({
+    mutationFn: (reviewDays: ReviewDays) => api.updateOrganization({ reviewDays }),
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+  return (
+    <form
+      id="reviews"
+      className="card flex max-w-[560px] flex-col gap-4 p-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = new FormData(e.currentTarget);
+        const of = (tier: RiskTier) => Number(form.get(tier));
+        save.mutate({ personal: of("personal"), team: of("team"), "business-critical": of("business-critical") });
+      }}
+    >
+      <h2>Checking that apps are still needed</h2>
+      <p>
+        Palouse asks each app's owner if it's still needed, two weeks before the date. Admins are asked when an app has
+        no owner who can sign in, and when the owner hasn't answered a week after the date.
+      </p>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {RISK_TIERS.map((tier) => (
+          <TextField
+            key={tier}
+            label={TIER_LABEL[tier]}
+            hint="Days between"
+            name={tier}
+            type="number"
+            inputMode="numeric"
+            min={30}
+            max={1095}
+            defaultValue={days[tier]}
+            required
+          />
+        ))}
+      </div>
+      {save.error && <Alert>{save.error.message}</Alert>}
+      <button type="submit" className="btn self-start" disabled={save.isPending}>
+        Save days
+      </button>
+    </form>
   );
 }
 

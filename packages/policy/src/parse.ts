@@ -93,10 +93,10 @@ tiers:
     warn: [secrets, "severity>=high", sensitive-systems, standards]
   team:
     block: [secrets, "severity>=critical", sensitive-systems]
-    warn: ["severity>=high", standards]
+    warn: ["severity>=high", standards, missing-owner, late-review]
   business-critical:
     block: [secrets, "severity>=high", stale-scan, sensitive-systems, standards]
-    warn: ["severity>=medium"]
+    warn: ["severity>=medium", missing-owner, late-review]
     approval:
       required: true
       count: 1

@@ -85,7 +85,7 @@ test("choose modules, look after people and teams, search, and turn modules off"
   await expect(page).toHaveURL(/\/apps$/);
   await expect(menu.getByRole("link", { name: "Apps" })).toHaveAttribute("aria-current", "page");
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Apps with no owner (1)" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Apps that need an owner (1)" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Recent activity" })).toBeVisible();
   await check(page);
   await shot("overview");

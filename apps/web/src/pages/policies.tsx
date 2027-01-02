@@ -260,8 +260,8 @@ export function SecurityPolicy() {
           copy for a while after that.
         </li>
         <li>
-          When someone leaves your organization, we keep their name and email address, so the activity log still says
-          who did what.
+          When someone leaves your organization, we keep their name, their email address and the date an admin removed
+          them, so the activity log still says who did what and you can see which apps need a new owner.
         </li>
         <li>Records of sign-ins are kept for a year, and notifications for 90 days.</li>
       </ul>

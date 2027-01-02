@@ -163,7 +163,7 @@ function Overview() {
       )}
       {renewals.total > 0 && <Renewals {...renewals} />}
       {appsWithoutOwner.total > 0 && (
-        <LinkGroup title={`Apps with no owner (${appsWithoutOwner.total})`}>
+        <LinkGroup title={`Apps that need an owner (${appsWithoutOwner.total})`}>
           {appsWithoutOwner.first.map((a) => (
             <Row key={a.id} to="/apps/$id" params={{ id: a.id }} name={a.name} />
           ))}

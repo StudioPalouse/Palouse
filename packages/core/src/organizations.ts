@@ -4,9 +4,11 @@ import {
   MODULES,
   type Module,
   type OnboardingInput,
+  type ReviewDays,
   type UpdateOrganizationInput,
 } from "@palouse/schemas";
 import { and, eq, inArray, isNull } from "drizzle-orm";
+import { moveReviews, reviewDays } from "./app-owners.ts";
 import { audit } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
@@ -114,6 +116,27 @@ async function changeSelfApproval(tx: Tx, ctx: Context, org: { id: string; name:
   });
 }
 
+/** "Team" alone would read as a team of people in the activity log. */
+const AUDIT_NAME = { personal: "personalDays", team: "teamDays", "business-critical": "criticalDays" } as const;
+
+async function changeReviewDays(tx: Tx, ctx: Context, org: { id: string; name: string }, wanted: ReviewDays) {
+  const before = await reviewDays(tx, ctx.organizationId);
+  const changed = (Object.keys(wanted) as (keyof ReviewDays)[]).filter((tier) => wanted[tier] !== before[tier]);
+  if (!changed.length) return;
+  await tx
+    .insert(organizationSettings)
+    .values({ organizationId: ctx.organizationId, reviewDays: wanted })
+    .onConflictDoUpdate({ target: organizationSettings.organizationId, set: { reviewDays: wanted } });
+  await moveReviews(tx, ctx.organizationId, before, wanted);
+  const only = (days: ReviewDays) => Object.fromEntries(changed.map((tier) => [AUDIT_NAME[tier], days[tier]]));
+  await audit(tx, ctx, {
+    action: "organization.review_days_changed",
+    entity: { type: "organization", id: org.id, name: org.name },
+    before: only(before),
+    after: only(wanted),
+  });
+}
+
 type ModuleChanges = NonNullable<UpdateOrganizationInput["modules"]>;
 
 /** The address follows the name, but a change such as capital letters doesn't move it. */
@@ -167,6 +190,7 @@ export function updateOrganization(ctx: Context, input: UpdateOrganizationInput)
     if (input.selfApproval !== undefined) {
       await changeSelfApproval(tx, ctx, { id: org.id, name }, input.selfApproval);
     }
+    if (input.reviewDays) await changeReviewDays(tx, ctx, { id: org.id, name }, input.reviewDays);
     if (input.baseImages) await changeBaseImages(tx, ctx, { id: org.id, name }, input.baseImages);
     if (input.modules) await changeModules(tx, ctx, { id: org.id, name }, input.modules);
   });
