@@ -42,7 +42,7 @@ describe("what an agent learns before it builds", () => {
     const { data, about } = await tool(s.only, "get_build_context", { app: "load board" });
     expect(data.about).toEqual({
       ...{ app: { id: appId, name: "Load board" }, riskTier: "team" },
-      ...{ systems: ["NetSuite"], unknownSystems: [] },
+      ...{ systems: ["NetSuite"], unknownSystems: [], unknownTeam: null },
     });
     expect(data.text).toContain("Use Entra ID.");
     expect(data.text).toContain("Use the REST API.");
@@ -62,9 +62,24 @@ describe("what an agent learns before it builds", () => {
     // Without systems, a policy for one might apply, so it's mentioned.
     const vague = (await tool(s.only, "get_build_context", { riskTier: "team" })).data.text;
     expect(vague).toContain("- Connect to NetSuite (version 1)");
-    for (const bad of [{}, { app: "Load board", riskTier: "team" }, { app: "Load" }, { riskTier: "team", team: "x" }]) {
+    for (const bad of [{}, { app: "Load board", riskTier: "team" }, { app: "Load" }]) {
       expect((await tool(s.only, "get_build_context", bad)).isError).toBe(true);
     }
+  });
+
+  it("still answers when an agent guesses at a team", async () => {
+    const { call } = s.admin;
+    const team = (await call("POST", "/teams", { name: "Dispatch" })).body.id;
+    await call("POST", "/standards", { title: "Dispatch only", guidance: "x", appliesTo: { teamIds: [team] } });
+    const asked = async (name: string) =>
+      (await tool(s.only, "get_build_context", { riskTier: "team", team: name })).data;
+    const guessed = await asked("IT");
+    expect(guessed.about.unknownTeam).toBe("IT");
+    // It might be for them, so it's mentioned.
+    expect(guessed.text).toContain("Dispatch only");
+    expect((await asked("dispatch")).about.unknownTeam).toBeNull();
+    const other = (await call("POST", "/teams", { name: "Billing" })).body.id;
+    expect((await asked(other)).text).not.toContain("Dispatch only");
   });
 
   it("never has a suggestion, a person or a finding in it", async () => {

@@ -37,6 +37,7 @@ async function findApp(tx: Tx, ctx: Context, wanted: string) {
   return rows[0];
 }
 
+/** Null when there's no such team. */
 async function findTeam(tx: Tx, ctx: Context, wanted: string) {
   const [found] = await tx
     .select({ id: team.id })
@@ -47,8 +48,7 @@ async function findTeam(tx: Tx, ctx: Context, wanted: string) {
         isId(wanted) ? eq(team.id, wanted) : eq(sql`lower(${team.name})`, wanted.toLowerCase()),
       ),
     );
-  if (!found) throw notFound("Team");
-  return found.id;
+  return found?.id ?? null;
 }
 
 /**
@@ -61,6 +61,7 @@ export function getBuildContext(ctx: Context, input: BuildContextInput): Promise
     const about = input.app ? await findApp(tx, ctx, input.app) : null;
     let target: BuildTarget;
     let unknownSystems: string[] = [];
+    let unknownTeam: string | null = null;
     let systems: { id: string; name: string; needsApproval: boolean; approvalNote: string }[];
     const columns = {
       id: system.id,
@@ -84,9 +85,12 @@ export function getBuildContext(ctx: Context, input: BuildContextInput): Promise
         .where(and(shownSystems(ctx), inArray(system.nameKey, [...keys.keys()])));
       systems = found;
       unknownSystems = [...keys].flatMap(([key, name]) => (found.some((s) => s.nameKey === key) ? [] : [name]));
+      const teamId = input.team ? await findTeam(tx, ctx, input.team) : null;
+      // Agents guess at names. What may be for this team still comes along, the same as when they name none.
+      if (input.team && !teamId) unknownTeam = input.team;
       target = {
         riskTier: input.riskTier,
-        teamId: input.team ? await findTeam(tx, ctx, input.team) : undefined,
+        teamId: teamId ?? undefined,
         builderTool: input.builderTool,
         systems: input.systems && found.map((s) => ({ id: s.id })),
       };
@@ -111,7 +115,7 @@ export function getBuildContext(ctx: Context, input: BuildContextInput): Promise
       standards: await standardsThatApply(tx, ctx, target),
     });
     return {
-      about: { app: about, riskTier, systems: notes.map((n) => n.name), unknownSystems },
+      about: { app: about, riskTier, systems: notes.map((n) => n.name), unknownSystems, unknownTeam },
       text: withoutSecrets(text),
       versions: { releaseRules: live?.version ?? null, policies },
       leftOut,

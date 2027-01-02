@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { schema } from "@palouse/db";
 import { eq } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { config } from "../src/config.ts";
 import { rpc, tool, toolNames } from "./agents.ts";
 import { join, newOrganization, ownerDb, server } from "./helpers.ts";
@@ -121,6 +121,11 @@ describe("the newest revision", () => {
     expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(READS);
     const answer = await client.callTool({ name: "find_owner", arguments: { system: "Power Platform" } });
     expect(JSON.stringify(answer.content)).toContain("Grace Hopper");
+    // Claude Code asks this each time it connects. It's turned down, and that isn't an error of ours.
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(client.listen({ toolsListChanged: true })).rejects.toThrow(/limit/i);
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
     await client.close();
   });
 });
