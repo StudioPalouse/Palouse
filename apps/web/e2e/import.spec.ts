@@ -43,7 +43,7 @@ test("fill the list from setup, a file and Microsoft Entra, then export it", asy
   await shot("getting-started");
 
   // A file with a mistake changes nothing.
-  await menu.getByRole("link", { name: "Systems" }).click();
+  await menu.getByRole("link", { name: "Systems", exact: true }).click();
   await page.getByRole("link", { name: "Import", exact: true }).click();
   await expect(heading("Import and export")).toBeVisible();
   await check(page);
@@ -97,7 +97,7 @@ test("fill the list from setup, a file and Microsoft Entra, then export it", asy
   await page.getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(page.getByRole("button", { name: "Connect Microsoft Entra ID" })).toBeVisible();
 
-  await menu.getByRole("link", { name: "Systems" }).click();
+  await menu.getByRole("link", { name: "Systems", exact: true }).click();
   for (const name of [/^Confluence/, /Load planner/, /Slack/]) {
     await expect(page.getByRole("link", { name }).filter({ visible: true })).toBeVisible();
   }

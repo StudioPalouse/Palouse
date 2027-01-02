@@ -52,6 +52,9 @@ export function Account() {
           <Link to="/release-rules" className="btn lg:hidden">
             Release rules
           </Link>
+          <Link to="/design-systems" className="btn lg:hidden">
+            Design systems
+          </Link>
         </div>
       </section>
       <TwoStep user={user} required={organizations.some((o) => needsTwoStep(o))} />

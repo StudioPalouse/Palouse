@@ -253,8 +253,13 @@ export type DesignSystemInUse = {
   newest: number;
   content: DesignSystemContent;
 };
+/** So policies aren't pushed out of what an agent reads by a long list of colors. */
+export const DESIGN_TEXT_MAX = 9_000;
 /** For a coding agent, in `room` characters at most. The rules come first, then the tokens that fit. */
-export function designSystemText({ name, version, newest, content }: DesignSystemInUse, room: number): string | null {
+export function designSystemText(
+  { name, version, newest, content }: DesignSystemInUse,
+  room = DESIGN_TEXT_MAX,
+): string | null {
   const head = [
     `## Design system: ${name} (version ${version})`,
     ...(newest > version ? [`This team stays on version ${version}. Version ${newest} is the newest.`] : []),

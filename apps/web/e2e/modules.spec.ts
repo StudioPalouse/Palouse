@@ -133,7 +133,7 @@ test("choose modules, look after people and teams, search, and turn modules off"
   await expect(page.getByLabel(/^Artifacts/)).toBeHidden();
   await check(page);
   await shot("modules-closed");
-  await expect(menu.getByRole("link", { name: "Systems" })).toBeHidden();
+  await expect(menu.getByRole("link", { name: "Systems", exact: true })).toBeHidden();
   await expect(menu.getByRole("link", { name: "Home", exact: true })).toBeVisible();
   if (!phone) {
     await expect(menu.getByRole("group", { name: "Manage" }).getByRole("link")).toHaveText(["Artifacts"]);
@@ -162,6 +162,7 @@ test("choose modules, look after people and teams, search, and turn modules off"
           "Findings",
           "Policies",
           "Release rules",
+          "Design systems",
           "People",
           "Settings",
           "User settings",
@@ -191,7 +192,7 @@ test("keep systems, their owners, vendors and status", async ({ browser }, info)
   await expect(heading("Home")).toBeVisible();
 
   // Pick two from the list.
-  await menu.getByRole("link", { name: "Systems" }).click();
+  await menu.getByRole("link", { name: "Systems", exact: true }).click();
   await expect(page.getByText("No systems yet.")).toBeVisible();
   await check(page);
   await page.getByRole("link", { name: "Pick from a list" }).click();
@@ -296,7 +297,7 @@ test("keep systems, their owners, vendors and status", async ({ browser }, info)
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText(/and that's overdue/)).toBeVisible();
 
-  await menu.getByRole("link", { name: "Systems" }).click();
+  await menu.getByRole("link", { name: "Systems", exact: true }).click();
   await expect(heading("Systems")).toBeVisible();
   await expect(page.getByText("Payroll run")).toBeHidden();
   await expect(page.getByText("Down").filter({ visible: true })).toBeVisible();
@@ -341,7 +342,7 @@ test("keep systems, their owners, vendors and status", async ({ browser }, info)
   }
 
   // Trello was a mistake.
-  await menu.getByRole("link", { name: "Systems" }).click();
+  await menu.getByRole("link", { name: "Systems", exact: true }).click();
   await page
     .getByRole("link", { name: /Trello/ })
     .filter({ visible: true })

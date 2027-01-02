@@ -4,6 +4,7 @@ import {
   BUILD_CONTEXT_MAX,
   type BuildParts,
   requiredTooLong,
+  STARTER_DESIGN_SYSTEM,
   type Standard,
   standardContent,
   writeBuildContext,
@@ -77,5 +78,26 @@ describe("the build context", () => {
     expect(requiredTooLong(required)).toMatch(/personal and team and business-critical/);
     const critical = required.map((s) => ({ ...s, appliesTo: { ...s.appliesTo, riskTiers: ["team" as const] } }));
     expect(requiredTooLong(critical)).toMatch(/for team apps/);
+  });
+});
+
+describe("the design system in it", () => {
+  const designSystem = { id: ERP, name: "Ridgeline", version: 2, newest: 2, content: STARTER_DESIGN_SYSTEM };
+  it("comes after the policies for its systems, and before the others", () => {
+    const note = make("NetSuite notes", { appliesTo: { systemIds: [ERP] } });
+    const system = { id: ERP, name: "NetSuite", needsApproval: false, approvalNote: "", state: null };
+    const { text } = write([make("Colors"), note], { designSystem, systems: [system] });
+    const at = ["### NetSuite notes", "## Design system: Ridgeline (version 2)", "## Other policies"].map((t) =>
+      text.indexOf(t),
+    );
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+  it("never pushes out a required policy, and says when it's left out itself", () => {
+    const long = make("Long", { required: true, guidance: "Do this. ".repeat(430) });
+    const many = Array.from({ length: 7 }, (_, i) => ({ ...long, id: randomUUID(), title: `Long ${i}` }));
+    const { text } = write(many, { designSystem });
+    for (const s of many) expect(text).toContain(`### ${s.title}`);
+    expect(text).toContain("The design system, Ridgeline, didn't fit here.");
   });
 });

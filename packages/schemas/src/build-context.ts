@@ -1,12 +1,10 @@
-import { type DesignSystemInUse, designSystemText } from "./design-system.ts";
+import { DESIGN_TEXT_MAX, type DesignSystemInUse, designSystemText } from "./design-system.ts";
 import type { PersonRef, RiskTier, Standard, SystemNeed } from "./index.ts";
 import type { RulesInWords } from "./release-rules.ts";
 import { standardApplies, standardText } from "./standards.ts";
 
 /** In characters, so roughly 6,000 tokens. An agent still has room to work after reading it. */
 export const BUILD_CONTEXT_MAX = 24_000;
-/** The most that a design system takes, so policies aren't pushed out by a long list of colors. */
-const DESIGN_MAX = 9_000;
 /** Room for the rest: the release rules, and what surrounds them. */
 const RESERVED = 4_000;
 
@@ -101,13 +99,6 @@ export function writeBuildContext({ riskTier, rules, systems, designSystem, stan
     "Palouse checks the result itself, and people approve it. Don't tell anyone that the app passed, is approved or can be released.";
   let left = BUILD_CONTEXT_MAX - parts.join("\n\n").length - end.length - 200;
   const leftOut: Ref[] = [];
-  const design = designSystem && designSystemText(designSystem, Math.min(DESIGN_MAX, left));
-  if (design) {
-    parts.push(design);
-    left -= design.length + 2;
-  } else if (designSystem) {
-    parts.push(`The design system, ${designSystem.name}, didn't fit here. Read it in Palouse.`);
-  }
   /** Keeps what fits, in order, and notes the rest. */
   const fit = (heading: string, items: Standard[], write: (s: Standard) => string, between: string) => {
     left -= heading.length + 2;
@@ -124,6 +115,13 @@ export function writeBuildContext({ riskTier, rules, systems, designSystem, stan
     if (kept.length) parts.push(`${heading}\n\n${kept.join(between)}`);
   };
   fit("## Policies for the systems this app uses", forSystem, whole, "\n\n");
+  const design = designSystem && designSystemText(designSystem, Math.min(DESIGN_TEXT_MAX, left));
+  if (design) {
+    parts.push(design);
+    left -= design.length + 2;
+  } else if (designSystem) {
+    parts.push(`The design system, ${designSystem.name}, didn't fit here. Read it in Palouse.`);
+  }
   fit(
     "## Other policies. Read one with get_standard when it's about what you're doing",
     others,

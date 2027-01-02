@@ -32,6 +32,7 @@ import type {
   CreateAppInput,
   CreateArtifactInput,
   CreateCapabilityInput,
+  CreateDesignSystemInput,
   CreateIncidentInput,
   CreatePersonInput,
   CreateStageInput,
@@ -45,6 +46,9 @@ import type {
   DecideAiRequestInput,
   DecideApprovalInput,
   DecideRequestInput,
+  DesignSystem,
+  DesignSystemPage,
+  DesignSystemVersion,
   Finding,
   FindingDetail,
   FindingState,
@@ -78,6 +82,7 @@ import type {
   PolicyView,
   PreviewChecksInput,
   ProposeStandardInput,
+  PublishDesignSystemInput,
   PublishRulesInput,
   PublishStandardInput,
   RemoveMemberInput,
@@ -87,6 +92,7 @@ import type {
   RolloutStatus,
   RuledOutDecision,
   RulesPreview,
+  SaveDesignDraftInput,
   Scan,
   ScanSummary,
   SearchHit,
@@ -108,11 +114,13 @@ import type {
   SystemUpdate,
   SystemUpdateInput,
   Team,
+  TeamDesignSystemInput,
   TeamDetail,
   UpdateAiRequestInput,
   UpdateAppInput,
   UpdateArtifactInput,
   UpdateCapabilityInput,
+  UpdateDesignSystemInput,
   UpdateIncidentInput,
   UpdateOrganizationInput,
   UpdatePersonInput,
@@ -261,6 +269,14 @@ export const queries = {
   policyVersions: get<PolicyVersionRef[]>(["policy", "versions"], "/v1/policy/versions"),
   policyVersion: (version: string) =>
     get<PolicyView>(["policy", "versions", version], `/v1/policy/versions/${encodeURIComponent(version)}`),
+  designSystems: get<DesignSystem[]>(["design-systems"], "/v1/design-systems"),
+  designSystem: (id: string) =>
+    get<DesignSystemPage>(["design-systems", id], `/v1/design-systems/${encodeURIComponent(id)}`),
+  designSystemVersion: (id: string, version: string) =>
+    get<DesignSystemVersion>(
+      ["design-systems", id, "versions", version],
+      `/v1/design-systems/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}`,
+    ),
   standards: get<Standard[]>(["standards"], "/v1/standards"),
   standard: (id: string) => get<StandardPage>(["standards", id], `/v1/standards/${encodeURIComponent(id)}`),
   standardVersion: (id: string, version: string) =>
@@ -363,6 +379,17 @@ export const api = {
     call<{ organizationId: string }>("POST", "/v1/sign-up/complete", input),
   askToJoin: (token: string) => call("POST", "/v1/sign-up/ask", { token }),
   finishOnboarding: (input: OnboardingInput) => call("POST", "/v1/organization/onboarding", input),
+  createDesignSystem: (input: CreateDesignSystemInput) => call<DesignSystemPage>("POST", "/v1/design-systems", input),
+  updateDesignSystem: (id: string, input: UpdateDesignSystemInput) =>
+    call<DesignSystemPage>("PATCH", `/v1/design-systems/${id}`, input),
+  deleteDesignSystem: (id: string) => call("DELETE", `/v1/design-systems/${id}`),
+  saveDesignDraft: (id: string, input: SaveDesignDraftInput) =>
+    call<DesignSystemPage>("PUT", `/v1/design-systems/${id}/draft`, input),
+  discardDesignDraft: (id: string) => call<DesignSystemPage>("DELETE", `/v1/design-systems/${id}/draft`),
+  publishDesignSystem: (id: string, input: PublishDesignSystemInput) =>
+    call<DesignSystemPage>("POST", `/v1/design-systems/${id}/versions`, input),
+  setTeamDesignSystem: (id: string, input: TeamDesignSystemInput) =>
+    call("PUT", `/v1/teams/${id}/design-system`, input),
   previewChecks: (input: PreviewChecksInput) => call<ChecksPreview>("POST", "/v1/standards/preview", input),
   createStandard: (input: CreateStandardInput) => call<Standard>("POST", "/v1/standards", input),
   publishStandard: (id: string, input: PublishStandardInput) =>

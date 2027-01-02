@@ -7,7 +7,7 @@ import { Back, PageHeader } from "../layout.tsx";
  * What Studio Palouse tells customers. Every sentence has to be true of the running product, so change these
  * pages in the same pull request as the thing they describe.
  */
-const UPDATED = "December 30, 2026";
+const UPDATED = "January 2, 2027";
 
 function Policy({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   return (
@@ -156,6 +156,11 @@ export function SecurityPolicy() {
           the note that goes with it. Only an admin can publish or delete one. Anyone can suggest a change. Admins and
           the person who sent it can read a suggestion, and it has no effect until an admin publishes it. When a policy
           is deleted, we keep its versions.
+        </li>
+        <li>
+          Everyone in the organization can read its published design systems, every version of them, who published it
+          and which teams use it. Only admins can see a draft, or publish one with a sign-in from the last 15 minutes.
+          When a design system is deleted, we keep its versions.
         </li>
         <li>
           If an admin turns on the Systems module, everyone in the organization can see its systems, people and teams:
@@ -309,10 +314,10 @@ export function AiPolicy() {
         </li>
         <li>
           People can connect an AI assistant or a coding agent of their own to Palouse. It gets your policies for
-          builders, your release rules and what they ask it to look up, such as systems, owners, vendors, incidents and
-          the names of apps and findings, and never code. For people who can see what a system costs, that includes its
-          cost and seats, but not the link to its contract. That goes to the company that runs the agent, under your
-          agreement with them. An admin can see and disconnect every agent.
+          builders, your design system, your release rules and what they ask it to look up, such as systems, owners,
+          vendors, incidents and the names of apps and findings, and never code. For people who can see what a system
+          costs, that includes its cost and seats, but not the link to its contract. That goes to the company that runs
+          the agent, under your agreement with them. An admin can see and disconnect every agent.
         </li>
         <li>
           AI governance is where your organization decides which AI tools people may use. People make those decisions,

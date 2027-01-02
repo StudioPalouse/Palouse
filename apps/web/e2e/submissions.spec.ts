@@ -141,7 +141,7 @@ test("send in an artifact, decline it, send it again, and record an incident", a
   // All of it shows on the system's page.
   await page.goto("/");
   await expect(heading("Open security incidents (1)", 2)).toBeVisible();
-  await menu.getByRole("link", { name: "Systems" }).click();
+  await menu.getByRole("link", { name: "Systems", exact: true }).click();
   await page
     .getByRole("link", { name: /Power Platform/ })
     .filter({ visible: true })
