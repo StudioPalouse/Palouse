@@ -30,6 +30,8 @@ test("choose modules, look after people and teams, search, and turn modules off"
     await shrink.click();
     await expect(shrink).toHaveAttribute("aria-expanded", "false");
     expect(await width()).toBe(64);
+    // In sight without scrolling, however much is in the menu.
+    await expect(menu.getByRole("button", { name: "Sign out" })).toBeInViewport({ ratio: 1 });
     await check(page);
     await shot("menu-small");
     await open("Findings");
@@ -39,6 +41,24 @@ test("choose modules, look after people and teams, search, and turn modules off"
     await shrink.press("Enter");
     await expect(shrink).toBeFocused();
     expect(await width()).toBe(full);
+
+    // An area closes, and keeps the page you're on. The icons show everything, because they have no names to open.
+    const build = menu.getByRole("button", { name: "Build", exact: true });
+    const policies = menu.getByRole("link", { name: "Policies", exact: true });
+    await build.click();
+    await expect(build).toHaveAttribute("aria-expanded", "false");
+    await expect(policies).toHaveCount(0);
+    await expect(menu.getByRole("link", { name: "Findings", exact: true })).toBeVisible();
+    await check(page);
+    await shot("menu-closed");
+    await page.reload();
+    await expect(build).toHaveAttribute("aria-expanded", "false");
+    await shrink.click();
+    await expect(policies).toBeVisible();
+    await shrink.click();
+    await expect(policies).toHaveCount(0);
+    await build.click();
+    await expect(policies).toBeVisible();
   }
 
   await open("Teams");

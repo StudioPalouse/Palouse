@@ -1,11 +1,10 @@
 import type { AppRequest, Role } from "@palouse/schemas";
 import { Icon, type IconName, Wordmark } from "@palouse/ui";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { Link, type LinkProps, Outlet, useLocation } from "@tanstack/react-router";
+import { Link, type LinkProps, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
-import { currentOrg, modulesOn, queries } from "./api.ts";
+import { api, currentOrg, modulesOn, queries, queryClient } from "./api.ts";
 import { Bell } from "./pages/notifications.tsx";
-import { SwitchOrganization } from "./pages/organization.tsx";
 import { ConfirmCode, TwoStepReminder, TwoStepWarning } from "./pages/two-step.tsx";
 
 export function useMe() {
@@ -13,6 +12,16 @@ export function useMe() {
   const org = currentOrg.pick(data.organizations);
   if (!org) throw new Error("No organization");
   return { ...data, org };
+}
+
+export function useSignOut() {
+  const navigate = useNavigate();
+  return async () => {
+    await api.signOut();
+    currentOrg.clear();
+    queryClient.clear();
+    await navigate({ to: "/sign-in" });
+  };
 }
 
 const here = { "aria-current": "page" as const };
@@ -202,9 +211,110 @@ function useSidebar() {
   return { small, toggle };
 }
 
+/** The areas someone closed, by name. Kept in this browser too. Only the full menu closes them, never the icons. */
+const CLOSED_KEY = "palouse-menu-closed";
+function useClosedAreas() {
+  const [closed, setClosed] = useState<string[]>(() => {
+    try {
+      const kept: unknown = JSON.parse(localStorage.getItem(CLOSED_KEY) ?? "[]");
+      return Array.isArray(kept) ? kept.filter((k) => typeof k === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  const toggle = (label: string) => {
+    const next = closed.includes(label) ? closed.filter((c) => c !== label) : [...closed, label];
+    localStorage.setItem(CLOSED_KEY, JSON.stringify(next));
+    setClosed(next);
+  };
+  return { closed, toggle };
+}
+
+/** One part of the menu, under its name and a line. A closed one still shows the page you're on and what waits. */
+function MenuArea({
+  label,
+  small,
+  closed,
+  onToggle,
+  hidden,
+  children,
+}: {
+  label: string;
+  small: boolean;
+  closed: boolean;
+  onToggle: () => void;
+  /** How many things wait for this person in the items that a closed area hides. */
+  hidden: number;
+  children: ReactNode;
+}) {
+  const id = `menu-${label.toLowerCase()}`;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form controls
+    <div role="group" aria-label={label} className="flex flex-col gap-0.5">
+      {label !== "Home" &&
+        (small ? (
+          <div className="nav-group" />
+        ) : (
+          <button
+            type="button"
+            className="nav-group small"
+            aria-expanded={!closed}
+            aria-controls={id}
+            onClick={onToggle}
+          >
+            {label}
+            <span className="nav-line" />
+            {hidden > 0 && <Count n={hidden} />}
+            <span className={closed ? "-rotate-90" : ""}>
+              <Icon name="down" size={12} />
+            </span>
+          </button>
+        ))}
+      <div id={id} className="flex flex-col gap-0.5">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .flatMap((word) => word.match(/[\p{L}\p{N}]/u)?.[0] ?? [])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase() || "?";
+/** One button for each organization, left of the menu. Only for people in more than one, and not on phones. */
+function OrganizationRail() {
+  const { org, organizations } = useMe();
+  if (organizations.length < 2) return null;
+  return (
+    <nav
+      aria-label="Organizations"
+      className="night sticky top-0 hidden h-dvh w-[60px] shrink-0 flex-col items-center gap-2 overflow-y-auto border-r py-5 lg:flex"
+    >
+      {organizations.map((o) => (
+        // A new page, so nothing from the other organization stays on screen.
+        <a
+          key={o.id}
+          href={`/${o.slug}`}
+          className="nav-org"
+          title={o.name}
+          aria-label={o.name}
+          {...(o.id === org.id ? { "aria-current": "true" as const } : {})}
+        >
+          {initials(o.name)}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 export function Shell() {
   const { small, toggle } = useSidebar();
-  const { user, org, organizations } = useMe();
+  const { closed, toggle: toggleArea } = useClosedAreas();
+  const signOut = useSignOut();
+  const { user, org } = useMe();
   const path = useLocation({ select: (l) => l.pathname });
   const waiting = useWaiting();
   const toApprove = useWaitingApprovals().length + useWaitingWaivers().length + useWaitingSystems().length;
@@ -219,6 +329,8 @@ export function Shell() {
     if (path === "/members") return to === people().to;
     return /^\/(security|ai-policy|council|import)$/.test(path) && to === "/organization";
   };
+  const onPage = ({ to }: Item) =>
+    under(to) || path === to || (to !== "/" && to !== "/apps" && path.startsWith(`${to}/`));
   const areasShown = areas(org.role);
   const bar = barItems(org.role);
   /** Without modules there's no More page, and the account page links to what isn't in the bar. */
@@ -236,10 +348,11 @@ export function Shell() {
         Skip to content
       </a>
       <div className="flex min-h-dvh">
+        <OrganizationRail />
         <nav
           aria-label="Main"
           id="sidebar"
-          className={`night sticky top-0 hidden h-dvh shrink-0 flex-col gap-0.5 overflow-y-auto border-r py-5 lg:flex ${small ? "sidebar-small w-[64px] px-[11px]" : "w-[224px] px-3"}`}
+          className={`night sticky top-0 hidden h-dvh shrink-0 flex-col border-r py-5 lg:flex ${small ? "sidebar-small w-[64px] px-[11px]" : "w-[224px] px-3"}`}
         >
           <div className={`flex items-center pb-3.5 ${small ? "flex-col gap-3" : "gap-2.5 pl-2.5"}`}>
             <img src="/icon.svg" alt="" width="30" height="30" />
@@ -258,28 +371,39 @@ export function Shell() {
               <Icon name="sidebar" size={18} />
             </button>
           </div>
-          {areasShown.map((a) => (
-            // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form controls
-            <div key={a.label} role="group" aria-label={a.label} className="flex flex-col gap-0.5">
-              {a.label !== "Home" && (
-                <p className="nav-group small text-(--onNightMuted)" aria-hidden="true">
-                  <span className="nav-label">{a.label}</span>
-                </p>
-              )}
-              {a.items.map((item) => (
-                <NavLink key={item.to} item={item} current={under(item.to)} waiting={badge(item.to)} tip={small} />
-              ))}
-            </div>
-          ))}
-          <div className="mt-auto flex flex-col gap-2 pt-4">
-            {organizations.length > 1 && !small && (
-              <div className="px-1">
-                <SwitchOrganization />
-              </div>
-            )}
+          {/* Only this part scrolls, so User settings and Sign out are always in sight. */}
+          <div
+            className={`flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto ${small ? "-mx-[11px] px-[11px]" : "-mx-3 px-3"}`}
+          >
+            {areasShown.map((a) => {
+              // Icons have no names to open an area by, so the small menu shows them all.
+              const isClosed = !small && closed.includes(a.label);
+              const shown = isClosed ? a.items.filter(onPage) : a.items;
+              const hidden = a.items.reduce((sum, i) => sum + (shown.includes(i) ? 0 : badge(i.to)), 0);
+              return (
+                <MenuArea
+                  key={a.label}
+                  label={a.label}
+                  small={small}
+                  closed={isClosed}
+                  onToggle={() => toggleArea(a.label)}
+                  hidden={hidden}
+                >
+                  {shown.map((item) => (
+                    <NavLink key={item.to} item={item} current={under(item.to)} waiting={badge(item.to)} tip={small} />
+                  ))}
+                </MenuArea>
+              );
+            })}
+          </div>
+          <div className="flex flex-col gap-0.5 border-t border-(--nightLine) pt-3">
             <NavLink item={ACCOUNT} tip={small} />
+            <button type="button" className="nav" title={small ? "Sign out" : undefined} onClick={signOut}>
+              <Icon name="sign-out" />
+              <span className="nav-label">Sign out</span>
+            </button>
             {!small && (
-              <div className="small px-3 pb-1">
+              <div className="small px-3 pt-1.5 pb-1">
                 <div className="[overflow-wrap:anywhere]">{org.name}</div>
                 {user.name}, {org.role}
               </div>
