@@ -34,6 +34,7 @@ import {
   type ScanCounts,
   type ScanReview,
   type ScanStandards,
+  type SeenAgentFile,
   STAGE_RULES,
   type StandardContent,
   type StandardRef,
@@ -1518,6 +1519,8 @@ export const scan = pgTable(
     review: jsonb("review").$type<ScanReview>(),
     /** Which policies it checked, and which it couldn't. Null for a scan from before there were checks. */
     standards: jsonb("standards").$type<ScanStandards>(),
+    /** Files for coding agents that hold a part Palouse made. Null when nobody looked. */
+    agentFiles: jsonb("agent_files").$type<SeenAgentFile[]>(),
     attempts: integer("attempts").notNull().default(0),
     /** Whoever runs it has until then. After that, another worker may take it. */
     leaseUntil: at("lease_until"),

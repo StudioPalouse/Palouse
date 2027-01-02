@@ -121,6 +121,33 @@ test("scan an app and follow a finding", async ({ page }, info) => {
   await expect(systems.getByText(`Dispatch ${info.project.name} added.`)).toBeVisible();
   await check(page);
 
+  // The repo has an old copy of our part. People get a new one, in the file they have.
+  const forAgents = page.getByRole("region", { name: "For coding agents" });
+  await expect(forAgents.getByText(/^AGENTS.md is out of date/)).toBeVisible();
+  const appPage = page.url();
+  await forAgents.getByRole("link", { name: "Get the new files" }).click();
+  await expect(page.getByRole("heading", { name: "Files for coding agents", level: 1 })).toBeVisible();
+  const most = page.getByRole("region", { name: "Most coding agents" });
+  await most.getByText("See what's in it").click();
+  await expect(most.getByText(/palouse:start from=[0-9a-f]{16}/)).toBeVisible();
+  await check(page);
+  await shot("agent-files");
+  const made = page.waitForEvent("download");
+  await most.getByLabel("Your AGENTS.md").setInputFiles({
+    name: "AGENTS.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from("# Our notes\n\nRun the tests first.\n"),
+  });
+  const saved = readFileSync(await (await made).path(), "utf8");
+  expect(saved).toMatch(/^# Our notes\n\nRun the tests first\.\n\n<!-- palouse:start /);
+  await most.getByLabel("Your AGENTS.md").setInputFiles({
+    name: "AGENTS.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from("<!-- palouse:end -->"),
+  });
+  await expect(most.getByRole("alert")).toContainText("can't tell which part of this file is its own");
+  await page.goto(appPage);
+
   // The list of what it's built from, with the file that couldn't be read.
   const packages = page.getByRole("region", { name: "Packages" });
   await expect(packages.getByText("2 packages, 1 only for development.")).toBeVisible();

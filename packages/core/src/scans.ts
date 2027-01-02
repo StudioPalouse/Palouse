@@ -1145,6 +1145,7 @@ export function finishScan(
         files: report.files,
         notes: [...notes, ...uncheckedNotes(report.standards), ...maybe],
         standards: keptOf(report.standards),
+        agentFiles: report.agentFiles,
         vulnerabilityDataAt: report.vulnerabilityDataAt,
         counts,
         review: report.review,

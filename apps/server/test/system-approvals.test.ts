@@ -109,6 +109,7 @@ async function scanSees(appId: string, names: string[], complete = true) {
       source: null,
       review: null,
       standards: null,
+      agentFiles: null,
     },
   );
 }

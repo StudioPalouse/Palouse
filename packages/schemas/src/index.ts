@@ -32,6 +32,7 @@ import type {
 } from "./release-rules.ts";
 import { vendorKey } from "./vendor-match.ts";
 
+export * from "./agent-files.ts";
 export * from "./ai.ts";
 export * from "./build-context.ts";
 export * from "./checks.ts";

@@ -29,6 +29,7 @@ const answer = JSON.stringify({
     ],
     complete: true,
   },
+  agentFiles: [{ path: "AGENTS.md", from: "0123456789abcdef", edited: false }],
   packages: {
     list: [
       { ecosystem: "npm", name: "marked", version: "0.3.5", path: "package-lock.json", direct: true, dev: false },

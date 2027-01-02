@@ -1,0 +1,1 @@
+ALTER TABLE "scan" ADD COLUMN "agent_files" jsonb;

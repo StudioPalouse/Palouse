@@ -89,6 +89,7 @@ const scan = async (appId: string, list: Sign[], complete = true) => {
       source: null,
       review: null,
       standards: null,
+      agentFiles: null,
     },
   );
 };

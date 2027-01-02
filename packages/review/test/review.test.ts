@@ -40,6 +40,7 @@ const report = (findings: ScanFinding[] = [], source: Partial<NonNullable<ScanRe
   source: { files: [{ path: "src/a.ts", text: ROUTE, cut: false }], left: [], leftCount: 0, imports: [], ...source },
   review: null,
   standards: null,
+  agentFiles: null,
 });
 const problem = (more: object = {}) => ({
   existing: null,

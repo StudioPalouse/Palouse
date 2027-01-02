@@ -6,6 +6,7 @@ import { useState } from "react";
 import { api, modulesOn, queries, queryClient } from "../api.ts";
 import { formatDay, formatPlainDay, plural, TIER_LABEL } from "../format.ts";
 import { Back, PageHeader, useMe, useWaitingApprovals, useWaitingSystems, useWaitingWaivers } from "../layout.tsx";
+import { AgentFilesCard } from "./agent-files.tsx";
 import { MissingOwner, needsOwner, ownerText, StillNeeded } from "./app-owner.tsx";
 import { AppSystems, Evidence } from "./app-systems.tsx";
 import { WaitingApprovals } from "./approvals.tsx";
@@ -396,6 +397,7 @@ export function AppDetail() {
             </dl>
           </section>
           <AppSystems app={app} />
+          {!retired && <AgentFilesCard app={app} />}
           {app.canEdit && <AppPackages app={app} />}
         </aside>
       </div>

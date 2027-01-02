@@ -4,6 +4,7 @@ import { detect, type Entra, EntraError, type GitHub, GitHubError, mainAuthor, p
 import { policyJsonSchema } from "@palouse/policy";
 import type { SafeGet } from "@palouse/safe-fetch";
 import {
+  AGENT_FORMATS,
   acceptInvitationInput,
   addSeenSystemInput,
   agentAskingInput,
@@ -647,6 +648,17 @@ export function createServer(deps: {
   api.get("/apps/:id/fix-prompt", async (c) => {
     const { findingId } = fixPromptQuery.parse(c.req.query());
     return c.json(await core.getFixPrompt(c.get("ctx"), idParam(c), findingId));
+  });
+  api.get("/apps/:id/agent-files", async (c) => c.json(await core.getAgentFiles(c.get("ctx"), idParam(c))));
+  /** One file as it is, for a script. */
+  api.get("/apps/:id/agent-files/:format", async (c) => {
+    const format = z.enum(AGENT_FORMATS).safeParse(c.req.param("format"));
+    if (!format.success) throw new core.AppError(404, `Choose one of ${AGENT_FORMATS.join(", ")}`);
+    const { files } = await core.getAgentFiles(c.get("ctx"), idParam(c));
+    const file = files.find((f) => f.format === format.data);
+    const name = file?.path?.split("/").at(-1) ?? "palouse.txt";
+    c.header("content-disposition", `attachment; filename="${name}"`);
+    return c.text(file?.text ?? "");
   });
   api.get("/scans/:id", async (c) => c.json(await core.getScan(c.get("ctx"), idParam(c))));
   api.get("/findings", async (c) => {

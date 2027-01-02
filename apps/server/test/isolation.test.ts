@@ -524,6 +524,15 @@ const cases: Record<string, () => Promise<void>> = {
     expect((await a.call("GET", `/apps/${ids.app}/fix-prompt`)).status).toBe(404);
     expect((await a.call("GET", `/apps/${ids.app}/fix-prompt?findingId=${ids.finding}`)).status).toBe(404);
   },
+  "GET /apps/:id/agent-files": async () => {
+    expect((await b.call("GET", `/apps/${ids.app}/agent-files`)).body.files).toHaveLength(4);
+    expect((await a.call("GET", `/apps/${ids.app}/agent-files`)).status).toBe(404);
+  },
+  "GET /apps/:id/agent-files/:format": async () => {
+    expect((await b.call("GET", `/apps/${ids.app}/agent-files/agents`)).status).toBe(200);
+    expect((await b.call("GET", `/apps/${ids.app}/agent-files/nothing`)).status).toBe(404);
+    expect((await a.call("GET", `/apps/${ids.app}/agent-files/agents`)).status).toBe(404);
+  },
   "GET /notifications": async () => {
     expect((await b.call("GET", "/notifications")).body.notifications).toHaveLength(1);
     expect((await a.call("GET", "/notifications")).body).toEqual({ notifications: [], unread: 0, waiting: false });

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { agentFiles } from "./agent-files.ts";
 import { CHECK_NAMES, type Report } from "./checks/main.ts";
 import {
   addExcerpts,
@@ -351,6 +352,7 @@ try {
       origins: await originsOf(src, reported),
       notLive,
       signs: own.signs,
+      agentFiles: await agentFiles(src).catch(() => null),
       standards: own.standards,
       packages,
       tools,
