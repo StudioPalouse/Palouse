@@ -271,7 +271,7 @@ Every tenant table has `organization_id`, and every foreign key between tenant t
 | `scan_run` | scan, tool, version, status, duration, error. The SARIF itself is read once and not kept: it is large, and could hold more of the customer's code than we need |
 | `pull_request` | app, number, when it last got new code |
 | `scan_finding` | what a pull request adds, apart from the app's findings. Insert-only |
-| `finding` | app, fingerprint, rule, tool, severity, category, location, redacted snippet, first seen, last seen, state, and what a reviewer said about the AI review ruling it out |
+| `finding` | app, fingerprint, rule, tool, severity, category, location, redacted snippet, first seen, last seen, state, what a reviewer said about the AI review ruling it out, and for a standard which version and check |
 | `finding_event` | finding, scan, whether it opened, resolved or came back. Changes made by people add an actor and reason |
 | `waiver` | finding, kind (accepted for now, or not a problem), how serious it was then, reason, days, requested by, state, who decided, when and why, and expires_at, which the database requires for a problem that was accepted |
 | `system_approval` | app, system, how sensitive its data is there, state, who asked and why, who decided, who withdrew it, and ended_at. Only one per app and system counts at a time. Started when a system that needs approval is found or added, and ended when the app stops using it or its data gets more sensitive |
@@ -400,10 +400,11 @@ Advice about reliability, such as a missing health check, is a note on the scan 
 | `palouse/security-headers` | Headers that no code or host settings mention, in apps with pages. One finding, always a low guess | Response headers. One finding that lists what's missing, never more than medium |
 | `palouse/committed-env-file` | A `.env` file in the repo with at least one value, unless its name says it's an example. Lists the names and never a value. Low when every name is one that browsers get, otherwise medium | No |
 | `palouse/unapproved-base-image` | `FROM` lines that build on an image an admin hasn't listed. Off while the list is empty. An image that only the build knows is a note on the scan | No |
+| `palouse-standard:` and the kind of check | What an admin asked for in a building standard (section 10) | No |
 | `palouse/cookie-settings` | No | Cookies without `Secure`, and sign-in cookies without `HttpOnly` |
 | `palouse/no-https` | No | Plain http that isn't sent to https |
 
-**What a scan is told.** Besides the code, a scan gets one settings object: whether to send code back for the AI review, and the approved base images. It's the customer's data, so it goes when the job does. A hosted scan gets it in a header, so it stays small.
+**What a scan is told.** Besides the code, a scan gets one settings object: whether to send code back for the AI review, the approved base images, and the kinds and names of the checks in section 10. If it can't read those checks, none of them counts as done. It's the customer's data, so it goes when the job does. A hosted scan gets it in a header, so it stays small.
 
 **Excerpts of settings files.** Lines of a `.env` file around a finding are saved without their values, whether or not a scanner recognized one as a secret.
 
@@ -427,6 +428,7 @@ Runs after the scanners when an admin has turned it on. It asks Claude twice: on
 
 - A place it names has to exist in the code it was sent, or it's dropped.
 - It can't change a scanner's severity. It adds a separate priority: now, soon or routine.
+- Findings about building standards aren't sent, so it can't rule them out.
 - It can't rule out a leaked secret, a flawed package or anything in a file it wasn't sent. To rule out any other scanner finding, it has to quote a line of code that's really there and isn't a comment.
 - Whether our code imports a package is worked out by reading imports, not by the model.
 - Findings are "likely" or "unverified". Palouse never runs scanned code, so nothing is "confirmed" by a test.
@@ -459,12 +461,12 @@ name: Company baseline
 tiers:
   personal:
     block: []
-    warn: [secrets, "severity>=high", sensitive-systems]
+    warn: [secrets, "severity>=high", sensitive-systems, standards]
   team:
     block: [secrets, "severity>=critical", sensitive-systems]
-    warn: ["severity>=high"]
+    warn: ["severity>=high", standards]
   business-critical:
-    block: [secrets, "severity>=high", stale-scan, sensitive-systems]
+    block: [secrets, "severity>=high", stale-scan, sensitive-systems, standards]
     warn: ["severity>=medium"]
     approval:
       required: true
@@ -477,7 +479,8 @@ settings:
 
 - Evaluation is a pure function of policy version, findings and app facts, so any past decision can be reproduced.
 - The conditions are a small fixed grammar. Policies cannot run code.
-- An unknown check name is an error, not a skip. So are an unknown field and a missing tier. `standards` and `design-conformance` join the default once [#54](https://github.com/StudioPalouse/Palouse/issues/54) and [#32](https://github.com/StudioPalouse/Palouse/issues/32) add those checks.
+- An unknown check name is an error, not a skip. So are an unknown field and a missing tier. `design-conformance` joins the default once [#32](https://github.com/StudioPalouse/Palouse/issues/32) adds that check.
+- `standards` counts the findings of section 10, and every check that the last scan couldn't do. One that has no answer is never a pass. An app that no checked standard is for has no result for it.
 - An organization has one set of rules. Until an admin publishes some, it has the default above, marked as the default.
 - The JSON Schema is at `/api/v1/policy/schema.json`, without sign-in, so editors can check a file.
 - A finding with low confidence only warns. A scan that failed, was partial or never ran is never a pass.
@@ -558,7 +561,7 @@ Published versions are immutable. Teams can follow the latest version or pin one
 
 ## 10. Building standards
 
-The app shows standards as **Policies**, because that is what companies call them. Each one has versions. The list is grouped by topic, and each policy has a page with what to use and avoid, who it is for, its owner, what a coding agent gets and its versions. Admins edit it in a form with fields. Everyone else can suggest a change in the same form. New organizations start by choosing from a few examples. Checks come with [#54](https://github.com/StudioPalouse/Palouse/issues/54).
+The app shows standards as **Policies**, because that is what companies call them. Each one has versions. The list is grouped by topic, and each policy has a page with what to use and avoid, who it is for, its owner, what a coding agent gets and its versions. Admins edit it in a form with fields. Everyone else can suggest a change in the same form. New organizations start by choosing from a few examples.
 
 Standards tell builders and their agents how things are done here: which sign-in service to use, how to connect to internal systems, how to manage users. Policies decide what can ship. The two work together but are edited separately.
 
@@ -577,13 +580,22 @@ guidance: |
   Ask IT for an app registration before you start.
 owner: identity-team
 checks:
-  - forbid_package: [passport-local, bcrypt]
+  - kind: forbid_package
+    names: [passport-local, bcrypt]
+    severity: high
 ```
 
 - Starter topics: authentication, user management, internal integrations, data storage, secrets, hosting, logging, and email. Companies can add their own. A topic is a few questions and an example beside an empty form, so nothing is stored, shown to others or sent to an agent until someone writes a policy and an admin publishes it.
 - `applies_to` narrows a standard by risk tier, team, builder tool, data classification or system. Each of these that's filled in has to fit, and one of the things it names is enough. When something isn't known, such as the builder tool of an app, the answer is "unsure" and never a silent no. One function, `standardsThatApply`, decides this for files, checks and agents.
 - **Versions** never change once published. Every change makes a new one, and so does going back. An edit names the version it started from, and is refused if someone published since. A deleted standard keeps its versions.
 - **Checks are optional.** A small fixed set (require or forbid a package, import or host) turns a standard into findings with the category `standards`. Policy then decides whether those findings warn or block. Standards without a check are guidance only, and the UI says so.
+  - A check is a kind, up to 20 names and a severity. There are no patterns to write, only a star at the end of a package name or at the start of a host. A `require` check is met by one of its names. All the standards of an organization name 500 things at most, because the list goes along with every scan.
+  - The scanner looks for them in the code and the lockfiles, like for everything else, and answers for each check whether it could tell. The server knows which standard a check belongs to and writes the finding, so what the scanner sends back can't change what a standard says or how serious it is.
+  - Tests, sample data and documents don't count, and neither do packages that only the app's tools bring in. A missing host only warns, because the address can be in a setting that isn't in the code.
+  - What can't be told is said: an incomplete list of packages, code in a language that can't be read where the name appears, or something about the app that isn't known and decides whether the standard is for it. It never resolves a finding.
+  - A finding names the standard and its version. When the standard changes, is deleted or isn't for the app anymore, its findings close at the next scan, and their history says why.
+  - In a pull request, a check that's newer than the scan it's compared with isn't held against the change, and counts as not checked.
+  - Before publishing, an admin sees which apps would break the package checks, from the packages of their last scans. For imports and hosts that's only known after the next scan.
 - Members can propose a change, and so can a coding agent over MCP when an admin allows it. A proposal has no effect until an admin publishes it, with a diff, and it goes in the audit log. A proposal that was written from an older version is put on top of the live one, so it can't undo what others changed, and parts that both changed are pointed out. A person can have 10 waiting, and an organization 100. A waiting proposal is untrusted text, and is never sent to other agents. Admins get a notification about a new one, and the sender about the answer. One from an agent names the agent and the person it worked for.
 - Guidance can name internal systems, but the editor refuses to save anything that looks like a secret.
 
@@ -652,7 +664,7 @@ REST under `/api/v1`, with OpenAPI at `/api/v1/openapi.json`. Session cookie or 
 | Approvals | `GET /approvals`, `GET /approvals/:id`, `POST /apps/:id/approvals` (asks), `POST /approvals/:id/decisions`, `POST /approvals/:id/withdraw`. Closed to tokens |
 | System approvals | `GET /system-approvals`, `GET /system-approvals/:id`, `POST /apps/:id/systems/:systemId/approval` (asks), `POST /system-approvals/:id/decisions`, `POST /system-approvals/:id/withdraw`. `GET, PUT /systems/:id/approval` says how many apps it affects, and turns it on or off (admins). Closed to tokens |
 | Design systems | `GET, POST /design-systems`, `GET /design-systems/:id/export/:format` |
-| Standards | `GET, POST /standards`, `GET, DELETE /standards/:id`, `POST /standards/:id/versions` (publishes), `GET /standards/:id/versions/:version`. `GET, POST /standard-proposals`, `GET /standard-proposals/:id`, `POST /standard-proposals/:id/decline`, `POST /standard-proposals/:id/withdraw`. Tokens can only list the published ones. `GET /build-context?app=`, or `?riskTier=&team=&builderTool=&system=` with `system` as often as needed |
+| Standards | `GET, POST /standards`, `GET, DELETE /standards/:id`, `POST /standards/:id/versions` (publishes), `GET /standards/:id/versions/:version`, `GET /standards/results` (which apps break each one), `POST /standards/preview` (for admins). `GET, POST /standard-proposals`, `GET /standard-proposals/:id`, `POST /standard-proposals/:id/decline`, `POST /standard-proposals/:id/withdraw`. Tokens can only list the published ones. `GET /build-context?app=`, or `?riskTier=&team=&builderTool=&system=` with `system` as often as needed |
 | Comments | `GET, POST /comments`, `PATCH /comments/:id` |
 | Tickets | `GET, POST /tickets`, `POST /hooks/tickets/:provider` |
 | Systems | `GET /systems`, `PATCH /systems/:id` (rename, or combine two). The Systems module adds the routes below |

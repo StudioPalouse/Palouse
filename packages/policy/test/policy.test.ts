@@ -129,6 +129,20 @@ describe("evaluating", () => {
     }
   });
 
+  it("counts what breaks a policy, and never passes one that nobody could check", () => {
+    const find = (f: PolicyFacts, tier: "team" | "business-critical" = "business-critical") =>
+      evaluate(rules(tier), f).checks.find((c) => c.check === "standards");
+    const broken = facts({ category: "standards", severity: "medium", count: 2 });
+    expect(find({ ...broken, standards: { unchecked: 0 } })).toMatchObject({ result: "block", findings: 2 });
+    expect(find(broken, "team")).toMatchObject({ result: "warn", findings: 2 });
+    expect(find({ ...facts(), standards: { unchecked: 0 } })).toMatchObject({ result: "pass" });
+    expect(find({ ...facts(), standards: { unchecked: 1 } })).toMatchObject({ result: "block", unchecked: 1 });
+    const unsure = facts({ category: "standards", severity: "medium", confidence: "low" });
+    expect(find({ ...unsure, standards: { unchecked: 0 } })).toMatchObject({ result: "warn" });
+    // Nobody asked about a policy, so the result says nothing about them.
+    expect(find(facts())).toBeUndefined();
+  });
+
   it("never passes without a finished scan, whatever was found", () => {
     for (const tier of ["personal", "team", "business-critical"] as const) {
       expect(outcome({ ...facts(), scan: null }, tier)).toBe("unknown");
@@ -179,7 +193,7 @@ describe("reading rules", () => {
     expect(changed("name: Company", "name: x\nname: Company")[0]?.message).toMatch(/unique/i);
   });
   it("refuses rules that don't make sense", () => {
-    expect(changed('["severity>=high"]', "[secrets]")[0]?.message).toContain("not both");
+    expect(changed('["severity>=high", standards]', "[secrets]")[0]?.message).toContain("not both");
     expect(changed("[secrets, ", "[secrets, secrets, ")[0]?.message).toContain("twice");
     for (const age of ["0d", "30", "30h", "-1d", "9999d", "1e3d"]) {
       expect(changed("stale_scan_after: 30d", `stale_scan_after: ${age}`)[0]?.line).toBe(18);
@@ -237,6 +251,7 @@ describe("the rules in words", () => {
         "A high or critical finding",
         "A last scan that's more than 30 days old",
         "A system that still needs approval for this app",
+        "A policy that the app breaks, or that the last scan couldn't check",
       ],
       warns: ["A medium, high or critical finding"],
       approval: "One reviewer or admin has to approve each version. That lasts 90 days.",

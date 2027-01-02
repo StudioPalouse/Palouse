@@ -58,6 +58,7 @@ import {
   type Organization,
   onboardingInput,
   packagesQuery,
+  previewChecksInput,
   previewRulesInput,
   proposeStandardInput,
   publishRulesInput,
@@ -1104,6 +1105,11 @@ export function createServer(deps: {
   api.get("/standards", async (c) => c.json(await core.listStandards(c.get("ctx"))));
   api.post("/standards", async (c) =>
     c.json(await core.createStandard(c.get("ctx"), await body(c, createStandardInput)), 201),
+  );
+  // Before the ids, or these would be taken for one.
+  api.get("/standards/results", async (c) => c.json(await core.listStandardResults(c.get("ctx"))));
+  api.post("/standards/preview", async (c) =>
+    c.json(await core.previewChecks(c.get("ctx"), await body(c, previewChecksInput))),
   );
   api.get("/standards/:id", async (c) => c.json(await core.getStandard(c.get("ctx"), idParam(c))));
   api.get("/standards/:id/versions/:version", async (c) =>

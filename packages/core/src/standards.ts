@@ -1,12 +1,21 @@
 import { schema, type Tx } from "@palouse/db";
 import {
+  type AskedCheck,
   type BuildTarget,
+  type ChecksPreview,
+  checkText,
   createStandardInput,
+  isNamed,
+  isPackageCheck,
+  isRequired,
+  MAX_CHECK_NAMES,
   mergeStandard,
   type NewProposal,
   type NewStandard,
   type NewStandardVersion,
   PROPOSALS_MAX,
+  type PreviewChecksInput,
+  previewChecksInput,
   requiredTooLong,
   STARTER_STANDARDS,
   type Standard,
@@ -14,22 +23,39 @@ import {
   type StandardPage,
   type StandardProposal,
   type StandardProposalDetail,
+  type StandardResult,
   type StandardVersion,
   standardApplies,
   standardChanges,
   standardContent,
 } from "@palouse/schemas";
-import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { audit, diff } from "./audit.ts";
 import { type Context, inTenant, requireRole } from "./context.ts";
 import { AppError, notFound } from "./errors.ts";
 import { notify } from "./notifications.ts";
 import { refuseSecrets } from "./secrets.ts";
+import { isOpen } from "./standing.ts";
 import { shownSystems } from "./system-access.ts";
 import { usesOf } from "./system-needs.ts";
+import { ownerJoin, visibleTo } from "./visible.ts";
 
-const { app, member, person, standard, standardProposal, standardVersion, system, team, user } = schema;
+const {
+  app,
+  appPackage,
+  finding,
+  member,
+  packageList,
+  person,
+  scan,
+  standard,
+  standardProposal,
+  standardVersion,
+  system,
+  team,
+  user,
+} = schema;
 type Published = typeof standardVersion.$inferSelect;
 type Proposal = typeof standardProposal.$inferSelect;
 const MAX = 100;
@@ -45,6 +71,7 @@ const contentOf = ({ note, proposalId, ...content }: NewStandard): StandardConte
 const words = (c: StandardContent) => [
   ...[c.title, c.topic, c.guidance],
   ...[...c.use, ...c.avoid].flatMap((x) => [x.name, x.package, x.note]),
+  ...c.checks.flatMap((x) => x.names),
 ];
 
 const idsIn = (contents: StandardContent[]) => ({
@@ -100,6 +127,7 @@ const logged = (c: StandardContent) => ({
   builderTools: c.appliesTo.builderTools,
   data: c.appliesTo.data,
   systemIds: c.appliesTo.systemIds,
+  checks: c.checks.map((x) => `${checkText(x)} (${x.severity})`),
 });
 
 function personOnly(ctx: Context) {
@@ -111,7 +139,7 @@ const isLive = and(
   eq(standardVersion.standardId, standard.id),
   eq(standardVersion.version, standard.version),
 );
-const here = (ctx: Context, id?: string) =>
+const here = (ctx: Pick<Context, "organizationId">, id?: string) =>
   and(
     eq(standard.organizationId, ctx.organizationId),
     isNull(standard.deletedAt),
@@ -174,18 +202,172 @@ export async function standardsThatApply(
 }
 
 /** What Palouse knows about an app that can decide which standards are for it. */
-export async function appToBuild(tx: Tx, ctx: Context, appId: string): Promise<BuildTarget> {
-  const [found] = await tx
-    .select({ riskTier: app.riskTier, teamId: app.teamId, builderTool: app.builderTool })
-    .from(app)
-    .where(and(eq(app.organizationId, ctx.organizationId), eq(app.id, appId)));
+export async function appToBuild(tx: Tx, { organizationId }: Organization, appId: string): Promise<BuildTarget> {
+  const [found] = await targetsOf(tx, organizationId, appId);
   if (!found) throw notFound("App");
+  return found.target;
+}
+type Organization = Pick<Context, "organizationId">;
+/** The same for one app, or for every app that's in use. */
+async function targetsOf(tx: Tx, organizationId: string, appId?: string) {
+  const apps = await tx
+    .select({
+      id: app.id,
+      name: app.name,
+      riskTier: app.riskTier,
+      teamId: app.teamId,
+      builderTool: app.builderTool,
+    })
+    .from(app)
+    .where(and(eq(app.organizationId, organizationId), appId ? eq(app.id, appId) : isNull(app.retiredAt)))
+    .orderBy(asc(app.name), asc(app.id));
   // Also what a scan found in the code and nobody has answered yet. How sensitive that is isn't known.
-  const systems = (await usesOf(tx, ctx.organizationId, { appIds: [appId] })).map((u) => ({
-    id: u.systemId,
-    classification: u.classification ?? undefined,
+  const uses = Map.groupBy(await usesOf(tx, organizationId, { appIds: apps.map((a) => a.id) }), (u) => u.appId);
+  return apps.map(({ id, name, builderTool, ...about }) => ({
+    app: { id, name },
+    target: {
+      ...about,
+      builderTool: builderTool as BuildTarget["builderTool"],
+      systems: (uses.get(id) ?? []).map((u) => ({ id: u.systemId, classification: u.classification ?? undefined })),
+    },
   }));
-  return { ...found, builderTool: found.builderTool as BuildTarget["builderTool"], systems };
+}
+
+/**
+ * What a scan of this app has to look for, as the policies are now. `unsure` has checks too, but something that isn't
+ * known about the app decides whether they're for it. The scan says so.
+ */
+export async function checksFor(
+  tx: Tx,
+  organization: Organization,
+  appId: string,
+): Promise<{ checks: AskedCheck[]; unsure: string[] }> {
+  const rows = await tx
+    .select({ id: standard.id, row: standardVersion })
+    .from(standard)
+    .innerJoin(standardVersion, isLive)
+    .where(here(organization))
+    .orderBy(asc(standard.id));
+  const all = rows.map(({ id, row }) => ({ id, version: row.version, content: read(row) }));
+  const some = all.filter((s) => s.content.checks.length);
+  if (!some.length) return { checks: [], unsure: [] };
+  const target = await appToBuild(tx, organization, appId);
+  const answers = some.map((s) => ({ ...s, answer: standardApplies(s.content, target) }));
+  return {
+    checks: answers.flatMap(({ id, version, content: { title, guidance, checks }, answer }) =>
+      answer === "yes" ? checks.map((c) => ({ ...c, standardId: id, version, title, guidance })) : [],
+    ),
+    unsure: answers.flatMap(({ content, answer }) => (answer === "unsure" ? [content.title] : [])),
+  };
+}
+
+/**
+ * Which apps a policy's checks would find something in, before anyone publishes it. It only knows the packages that the
+ * last scans listed. An app without a complete list is unknown, and never fine.
+ */
+export function previewChecks(ctx: Context, input: PreviewChecksInput): Promise<ChecksPreview> {
+  requireRole(ctx, "admin");
+  personOnly(ctx);
+  const { appliesTo, checks: all } = previewChecksInput.parse(input);
+  const checks = all.filter((c) => isPackageCheck(c.kind));
+  return inTenant(ctx, async (tx) => {
+    const answers = (await targetsOf(tx, ctx.organizationId)).map((t) => ({
+      ...t,
+      answer: standardApplies({ appliesTo }, t.target),
+    }));
+    const apps = answers.flatMap(({ app: a, answer }) => (answer === "yes" ? [a] : []));
+    const ids = apps.map((a) => a.id);
+    const names = [...new Set(checks.flatMap((c) => c.names))];
+    const matches = names.flatMap((name) => {
+      const start = name.replace(/\*$/, "").toLowerCase();
+      return [start, start.replace(/[-_.]+/g, "-")].map((key) =>
+        name.endsWith("*")
+          ? sql`${appPackage.nameKey} like ${`${key.replace(/[\\%_]/g, "\\$&")}%`}`
+          : eq(appPackage.nameKey, key),
+      );
+    });
+    const found =
+      ids.length && names.length
+        ? await tx
+            .selectDistinct({
+              appId: appPackage.appId,
+              name: appPackage.name,
+              ecosystem: appPackage.ecosystem,
+              direct: appPackage.direct,
+              dev: appPackage.dev,
+            })
+            .from(appPackage)
+            .where(
+              and(eq(appPackage.organizationId, ctx.organizationId), inArray(appPackage.appId, ids), or(...matches)),
+            )
+        : [];
+    const lists = ids.length
+      ? await tx
+          .select({ appId: packageList.appId, missing: packageList.missing, cut: packageList.cut })
+          .from(packageList)
+          .where(and(eq(packageList.organizationId, ctx.organizationId), inArray(packageList.appId, ids)))
+      : [];
+    const byApp = Map.groupBy(found, (f) => f.appId);
+    const complete = new Set(lists.filter((l) => !l.missing.length && !l.cut).map((l) => l.appId));
+    const results = apps.map((a) => {
+      const has = byApp.get(a.id) ?? [];
+      const named = (list: string[], p: (typeof has)[number]) =>
+        list.some((n) => isNamed(n, p.name, p.ecosystem === "pypi"));
+      const what = checks.flatMap((c) => {
+        const those = has.filter((p) => named(c.names, p));
+        if (!isRequired(c.kind)) return those.filter((p) => !(p.dev && p.direct === false)).map((p) => p.name);
+        if (those.some((p) => p.direct !== false) || !complete.has(a.id)) return [];
+        return [`missing ${c.names.join(" or ")}`];
+      });
+      return { app: a, what: [...new Set(what)].sort() };
+    });
+    return {
+      apps: apps.length,
+      unsure: answers.filter((a) => a.answer === "unsure").length,
+      breaks: results.filter((r) => r.what.length),
+      unknown: checks.length ? results.filter((r) => !r.what.length && !complete.has(r.app.id)).map((r) => r.app) : [],
+      later: checks.length < all.length,
+    };
+  });
+}
+
+/** Which apps break each policy, or couldn't be checked for it. Members only see the apps they added or own. */
+export function listStandardResults(ctx: Context): Promise<StandardResult[]> {
+  return inTenant(ctx, async (tx) => {
+    const standardId = sql<string>`${finding.standard}->>'id'`;
+    const mine = and(isNull(app.retiredAt), visibleTo(ctx));
+    const rows = await tx
+      .select({ standardId, id: app.id, name: app.name, findings: count() })
+      .from(finding)
+      .innerJoin(app, and(eq(app.organizationId, finding.organizationId), eq(app.id, finding.appId)))
+      .leftJoin(person, ownerJoin)
+      .where(and(eq(finding.organizationId, ctx.organizationId), eq(finding.category, "standards"), isOpen, mine))
+      .groupBy(standardId, app.id, app.name);
+    const scans = await tx
+      .selectDistinctOn([scan.appId], { id: app.id, name: app.name, standards: scan.standards })
+      .from(scan)
+      .innerJoin(app, and(eq(app.organizationId, scan.organizationId), eq(app.id, scan.appId)))
+      .leftJoin(person, ownerJoin)
+      .where(
+        and(
+          eq(scan.organizationId, ctx.organizationId),
+          eq(scan.kind, "code"),
+          inArray(scan.status, ["done", "failed"]),
+          mine,
+        ),
+      )
+      .orderBy(scan.appId, desc(scan.createdAt));
+    const results = new Map<string, StandardResult>();
+    const at = (s: string, { id, name }: { id: string; name: string }) => {
+      const key = `${s} ${id}`;
+      const one = results.get(key) ?? { standardId: s, app: { id, name }, findings: 0, unchecked: false };
+      results.set(key, one);
+      return one;
+    };
+    for (const r of rows) at(r.standardId, r).findings = r.findings;
+    for (const s of scans) for (const u of s.standards?.unchecked ?? []) at(u.id, s).unchecked = true;
+    return [...results.values()].sort((a, b) => a.app.name.localeCompare(b.app.name, "en"));
+  });
 }
 
 async function versionsOf(tx: Tx, ctx: Context, standardId: string, version?: number) {
@@ -291,6 +473,19 @@ async function add(tx: Tx, ctx: Context, input: NewStandard) {
   return row.id;
 }
 
+/** They all go along with every scan, so there's a limit to what they can name together. */
+async function checkRoom(tx: Tx, ctx: Context, content: StandardContent, id?: string) {
+  const namesIn = (c: StandardContent) => c.checks.reduce((n, x) => n + x.names.length, 0);
+  if (!namesIn(content)) return;
+  const others = (await live(tx, ctx)).filter((s) => s.id !== id);
+  if (others.reduce((n, s) => n + namesIn(s), namesIn(content)) > MAX_CHECK_NAMES) {
+    throw new AppError(
+      409,
+      `The checks of all policies can name ${MAX_CHECK_NAMES} things together. Take some out, or use a star, such as @aws-sdk/*.`,
+    );
+  }
+}
+
 /** The examples someone picked while setting up. */
 export async function addStarters(tx: Tx, ctx: Context, keys: string[]) {
   for (const { key, ...s } of STARTER_STANDARDS)
@@ -311,6 +506,7 @@ export function createStandard(ctx: Context, input: NewStandard): Promise<Standa
     if (n >= MAX) throw new AppError(409, `You can have ${MAX} policies. Combine or delete some first.`);
     if (input.proposalId) await waiting(tx, ctx, input.proposalId, null);
     await checkIds(tx, ctx, contentOf(input));
+    await checkRoom(tx, ctx, contentOf(input));
     return page(tx, ctx, await add(tx, ctx, input));
   });
 }
@@ -334,6 +530,7 @@ export function publishStandard(ctx: Context, id: string, input: NewStandardVers
       return page(tx, ctx, id);
     }
     await checkIds(tx, ctx, content, read(before));
+    await checkRoom(tx, ctx, content, id);
     await store(tx, ctx, id, before, { content, note: input.note, proposalId: input.proposalId });
     return page(tx, ctx, id);
   });

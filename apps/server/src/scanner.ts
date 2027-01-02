@@ -1,4 +1,4 @@
-import type { ScanStep } from "@palouse/schemas";
+import type { ScanStep, StandardCheck } from "@palouse/schemas";
 
 /** What to do with the code. Kept small, because a hosted scan gets it in a header. */
 export type ScanSettings = {
@@ -6,6 +6,8 @@ export type ScanSettings = {
   review: boolean;
   /** The base images an admin approved. With none, nobody checks them. */
   baseImages: string[];
+  /** What the organization's policies look for in this app. Which policy each one is from stays here. */
+  standards: Pick<StandardCheck, "kind" | "names">[];
 };
 
 /** Runs the scanner on one archive, somewhere it can't reach anything. Gives back its answer, unread. */

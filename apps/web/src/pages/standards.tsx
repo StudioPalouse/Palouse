@@ -1,4 +1,4 @@
-import { requiredTooLong, type Standard, standardText } from "@palouse/schemas";
+import { checkText, requiredTooLong, type Standard, standardText } from "@palouse/schemas";
 import { Alert, Icon } from "@palouse/ui";
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -55,16 +55,22 @@ function byTopic(standards: Standard[]): [topic: string, list: Standard[]][] {
 }
 
 const finds = (s: Standard, words: string) =>
-  [s.title, s.topic, s.guidance, ...[...s.use, ...s.avoid].flatMap((x) => [x.name, x.package, x.note])].some((t) =>
-    t.toLowerCase().includes(words),
-  );
+  [
+    s.title,
+    s.topic,
+    s.guidance,
+    ...s.checks.map(checkText),
+    ...[...s.use, ...s.avoid].flatMap((x) => [x.name, x.package, x.note]),
+  ].some((t) => t.toLowerCase().includes(words));
 
 export function Standards() {
   const { org } = useMe();
   const { data: standards } = useSuspenseQuery(queries.standards);
   const { data: suggestions } = useSuspenseQuery(queries.proposals);
+  const { data: results = [] } = useQuery(queries.standardResults);
   const [search, setSearch] = useState("");
   const isAdmin = org.role === "admin";
+  const breaks = (s: Standard) => results.filter((r) => r.standardId === s.id && r.findings > 0).length;
   const copy = useCopy();
   const tooLong = isAdmin && requiredTooLong(standards);
   const words = search.trim().toLowerCase();
@@ -84,7 +90,8 @@ export function Standards() {
       </PageHeader>
       <div className="px-1">
         <p className="max-w-[70ch]">
-          These say how to build. The release rules decide whether an app can be released, and don't check these yet.
+          These say how to build. The release rules decide whether an app can be released, and they can count the
+          policies that Palouse checks.
         </p>
         <Link to="/release-rules" className="inline-flex min-h-6 items-center">
           See the release rules
@@ -137,7 +144,14 @@ export function Standards() {
                   </span>
                   <span className="flex flex-wrap gap-2">
                     {s.required && <span className="pill pill-ok">Required</span>}
-                    <span className="pill pill-muted">Guidance</span>
+                    {breaks(s) > 0 && (
+                      <span className="pill pill-medium">
+                        {plural(breaks(s), "app")} {breaks(s) === 1 ? "breaks" : "break"} it
+                      </span>
+                    )}
+                    <span className={`pill ${s.checks.length ? "pill-ok" : "pill-muted"}`}>
+                      {s.checks.length ? "Checked" : "Guidance"}
+                    </span>
                   </span>
                 </Link>
               </li>
@@ -146,7 +160,7 @@ export function Standards() {
         </section>
       ))}
       <p className="small muted px-1">
-        Palouse doesn't check apps against these yet. Guidance is there to be read and followed.
+        Every scan looks for what breaks the ones marked Checked. Guidance is there to be read and followed.
         {!isAdmin && " Anyone can suggest a change, and an admin publishes it."}
       </p>
     </>

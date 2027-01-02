@@ -564,6 +564,29 @@ const cases: Record<string, () => Promise<void>> = {
     await seesNothing("/standards");
   },
   "POST /standards": () => staysHome("/standards", { title: "Ours", guidance: "Do this." }),
+  "GET /standards/results": async () => {
+    // A finding in B's app, for B's policy.
+    await ownerDb
+      .update(schema.finding)
+      .set({
+        category: "standards",
+        standard: { id: ids.standard ?? "", version: 1, kind: "forbid_package", names: ["x"] },
+      })
+      .where(eq(schema.finding.appId, ids.app ?? ""));
+    expect((await b.call("GET", "/standards/results")).body.length).toBeGreaterThan(0);
+    await seesNothing("/standards/results");
+  },
+  "POST /standards/preview": async () => {
+    const input = { appliesTo: {}, checks: [{ kind: "forbid_package", names: ["secret-b"] }] };
+    const said = async (who: typeof a) => JSON.stringify((await who.call("POST", "/standards/preview", input)).body);
+    expect(await said(b)).toContain("Secret B app");
+    expect(await said(a)).not.toContain("Secret B");
+    // Asking about B's team or system finds nothing, whether it's there or not.
+    for (const appliesTo of [{ teamIds: [ids.team] }, { systemIds: [ids.system] }]) {
+      const { body } = await a.call("POST", "/standards/preview", { ...input, appliesTo });
+      expect(body).toMatchObject({ breaks: [], unknown: [] });
+    }
+  },
   "GET /standards/:id": async () => {
     expect((await b.call("GET", `/standards/${ids.standard}`)).status).toBe(200);
     expect((await a.call("GET", `/standards/${ids.standard}`)).status).toBe(404);

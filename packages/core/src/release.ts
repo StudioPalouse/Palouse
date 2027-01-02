@@ -7,7 +7,14 @@ import {
   type PolicyFinding,
   snapshotOf,
 } from "@palouse/policy";
-import { type ApprovalRef, type OutsideScanner, outsideTool, type Release, type RiskTier } from "@palouse/schemas";
+import {
+  type ApprovalRef,
+  type OutsideScanner,
+  outsideTool,
+  type Release,
+  type RiskTier,
+  type ScanStandards,
+} from "@palouse/schemas";
 import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { detailsByApp } from "./app-details.ts";
 import { addJob } from "./jobs.ts";
@@ -26,6 +33,10 @@ const {
   scan,
   waiver,
 } = schema;
+
+/** Left out when a scan wasn't asked about any policy, so nothing says that the app follows them. */
+const uncheckedIn = (standards: ScanStandards | null | undefined): Pick<PolicyFacts, "standards"> =>
+  standards?.asked.length ? { standards: { unchecked: standards.unchecked.length } } : {};
 
 type Source = { repoId: string; folder: string; branch: string } | null;
 /** Whether a scan was of what the app is linked to now. Without a repo, that's whatever was uploaded last. */
@@ -149,6 +160,7 @@ export async function releasesByApp(
           branch: scan.branch,
           commit: scan.commit,
           uploadHash: scan.uploadHash,
+          standards: scan.standards,
         })
         .from(scan)
         .where(and(eq(scan.organizationId, organizationId), inArray(scan.appId, ids), eq(scan.kind, "code"), begun))
@@ -208,6 +220,7 @@ export async function releasesByApp(
             .filter((o) => o.current)
             .map((o) => [o.tool, { result: o.status, finishedAt: o.finishedAt }]),
         ),
+        ...uncheckedIn(over?.standards),
         ...(about ? { noSource: true as const } : {}),
         scan: over?.finishedAt
           ? { result: over.status === "done" ? "done" : "failed", finishedAt: over.finishedAt.toISOString() }
@@ -292,6 +305,7 @@ export async function recordPullRelease(
   row: typeof scan.$inferSelect,
   result: "done" | "failed",
   adds: Omit<PolicyFinding, "state" | "count">[],
+  standards: ScanStandards | null = null,
 ) {
   const { organizationId, appId } = row;
   const [found] = await tx
@@ -306,6 +320,7 @@ export async function recordPullRelease(
   const facts: PolicyFacts = {
     at: now.toISOString(),
     approvals: approval?.given ?? 0,
+    ...uncheckedIn(standards),
     scan: { result, finishedAt: now.toISOString() },
     findings: [...groups.values()].flatMap(([one, ...more]): PolicyFinding[] =>
       one

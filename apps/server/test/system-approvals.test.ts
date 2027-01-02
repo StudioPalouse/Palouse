@@ -76,9 +76,14 @@ async function scanSees(appId: string, names: string[], complete = true) {
       leaseUntil: new Date(Date.now() + 600_000),
     })
     .returning({ id: schema.scan.id });
-  const job = { id: row?.id ?? "", organizationId: org, appId, attempt: 1 } as NonNullable<
-    Awaited<ReturnType<typeof claimScan>>
-  >;
+  const job = {
+    id: row?.id ?? "",
+    organizationId: org,
+    appId,
+    attempt: 1,
+    checks: [],
+    unsure: [],
+  } as unknown as NonNullable<Awaited<ReturnType<typeof claimScan>>>;
   const list = names.map((name) => ({
     kind: "package" as const,
     name,
@@ -103,6 +108,7 @@ async function scanSees(appId: string, names: string[], complete = true) {
       packages: null,
       source: null,
       review: null,
+      standards: null,
     },
   );
 }

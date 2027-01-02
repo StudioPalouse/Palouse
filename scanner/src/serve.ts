@@ -57,7 +57,8 @@ function allowed(req: IncomingMessage) {
   return KEY_HASH.length === given.length && timingSafeEqual(KEY_HASH, given);
 }
 let used = false;
-const server = createServer(async (req, res) => {
+// The settings come in a header, and an organization's policies can name many packages.
+const server = createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
   const fail = (status: number, error: string) =>
     res.writeHead(status, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ error }));
   if (!allowed(req)) return fail(401, "Wrong key");

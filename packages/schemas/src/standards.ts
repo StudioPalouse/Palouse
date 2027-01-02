@@ -1,7 +1,8 @@
+import { checkText } from "./checks.ts";
 import type { BuilderTool, Classification, RiskTier, Standard, StandardContent } from "./index.ts";
 
 export const STANDARD_FIELDS = [
-  ...["title", "topic", "guidance", "use", "avoid", "required", "owner", "appliesTo"],
+  ...["title", "topic", "guidance", "use", "avoid", "required", "owner", "appliesTo", "checks"],
 ] as (keyof StandardContent)[];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -88,5 +89,6 @@ export function standardText(s: Standard): string {
     ...["", s.guidance],
     ...(s.use.length ? ["", "Use:", ...s.use.map(line)] : []),
     ...(s.avoid.length ? ["", "Avoid:", ...s.avoid.map(line)] : []),
+    ...(s.checks.length ? ["", "Checked on every scan:", ...s.checks.map((c) => `- ${checkText(c)}`)] : []),
   ].join("\n");
 }

@@ -1,0 +1,13 @@
+{
+  "fixed": true,
+  "findings": [
+    "medium standards palouse-standard:forbid_host src/app.ts:5",
+    "medium standards palouse-standard:forbid_import src/app.ts:1",
+    "medium standards palouse-standard:forbid_package package-lock.json:null",
+    "medium standards palouse-standard:forbid_package package.json:null",
+    "medium standards palouse-standard:require_host package.json:null",
+    "medium standards palouse-standard:require_import package.json:null",
+    "medium standards palouse-standard:require_package package.json:null"
+  ],
+  "packages": {}
+}

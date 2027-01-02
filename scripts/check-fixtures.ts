@@ -1,5 +1,5 @@
 import { deepStrictEqual } from "node:assert";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readScan } from "../packages/sarif/src/index.ts";
 
 /** Used by check-fixtures.sh: node check-fixtures.ts <results folder> <app>... */
@@ -10,7 +10,18 @@ const [results = "", ...apps] = process.argv.slice(2);
 let failed = false;
 for (const app of apps) {
   const expected: Expected = read(`fixtures/${app}/expected-findings.json`);
-  const scan = readScan(read(`${results}/${app}.json`));
+  const checks = `fixtures/${app}/policy-checks.json`;
+  const asked = existsSync(checks)
+    ? read(checks).map((c: object) => ({
+        ...c,
+        severity: "medium",
+        standardId: "1",
+        version: 1,
+        title: "A",
+        guidance: "B",
+      }))
+    : [];
+  const scan = readScan(read(`${results}/${app}.json`), asked);
   const packages: Record<string, string[]> = {};
   for (const f of scan.findings) {
     if (f.package) {
@@ -20,6 +31,7 @@ for (const app of apps) {
   }
   try {
     deepStrictEqual([scan.error, ...scan.runs.map((r) => r.error)], [null, null, null, null, null, null]);
+    deepStrictEqual(scan.standards?.unchecked, []);
     deepStrictEqual(
       scan.findings
         .filter((f) => !f.package)
@@ -31,7 +43,7 @@ for (const app of apps) {
       // A package that's fine today can get a new flaw tomorrow, which shouldn't fail CI for a fixed copy.
       for (const [name, ids] of Object.entries(packages))
         console.warn(`${app}: warning, ${name} has ${ids.join(", ")}`);
-      console.log(`${app}: no code findings, as expected`);
+      console.log(`${app}: ${expected.findings.length || "no"} code findings, as expected`);
       continue;
     }
     deepStrictEqual(Object.keys(packages).sort(), Object.keys(expected.packages).sort());

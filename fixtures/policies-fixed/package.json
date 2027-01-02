@@ -1,0 +1,8 @@
+{
+  "name": "policies-fixed-sample",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "@azure/msal-react": "3.0.20"
+  }
+}

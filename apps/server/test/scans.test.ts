@@ -1446,6 +1446,8 @@ describe("security headers in the code and at the live address", () => {
       repo: null,
       aiReview: false,
       baseImages: [],
+      checks: [],
+      unsure: [],
     };
     await finishScan(db, job, { commit: null, files: 0 }, report);
   };
@@ -1581,7 +1583,7 @@ const code = async function* () {
 const jobOf = (signal = AbortSignal.timeout(10_000)) => ({
   archive: async () => code(),
   folder: "apps/ünïcode",
-  settings: { review: false, baseImages: ["node:22-*"] },
+  settings: { review: false, baseImages: ["node:22-*"], standards: [] },
   signal,
   onStep: (_: ScanStep) => {},
 });
@@ -1642,6 +1644,7 @@ describe("handing code to the self-hosted scanner", () => {
         folder: jobOf().folder,
         review: false,
         baseImages: ["node:22-*"],
+        standards: [],
       });
       await rename(path(root, "in", `${id}.json`), path(root, "in", `${id}.taken`));
       await leave(path(root, "out", `${id}.json`));

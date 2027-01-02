@@ -16,6 +16,7 @@ import {
   type StageRule,
   TRAINING_ANSWERS,
 } from "./ai.ts";
+import { type StandardRef, standardCheck } from "./checks.ts";
 import { IMPORT_MAX_CHARS } from "./csv.ts";
 import { COST_MAX, COST_PERIODS, CURRENCIES } from "./money.ts";
 import { type OutsideScanner, outsideLabel, outsideName } from "./outside.ts";
@@ -33,6 +34,7 @@ import { vendorKey } from "./vendor-match.ts";
 
 export * from "./ai.ts";
 export * from "./build-context.ts";
+export * from "./checks.ts";
 export * from "./csv.ts";
 export * from "./money.ts";
 export * from "./outside.ts";
@@ -743,6 +745,8 @@ export const standardContent = z.strictObject({
       systemIds: z.array(z.uuid()).max(50).default([]),
     })
     .prefault({}),
+  /** What a scan looks for. Without any, it's guidance that Palouse doesn't check. */
+  checks: z.array(standardCheck).max(10, "Add 10 checks at most").default([]),
 });
 export type StandardContent = z.output<typeof standardContent>;
 const standardNote = z.string().trim().max(500, "Use 500 characters or fewer").default("");
@@ -760,6 +764,9 @@ export type PublishStandardInput = z.input<typeof publishStandardInput>;
 export type NewStandardVersion = z.output<typeof publishStandardInput>;
 /** For each person, and for everyone together. */
 export const PROPOSALS_MAX = { person: 10, organization: 100 };
+/** What an admin can try before publishing. */
+export const previewChecksInput = standardContent.pick({ appliesTo: true, checks: true });
+export type PreviewChecksInput = z.input<typeof previewChecksInput>;
 export const PROPOSAL_STATES = ["waiting", "published", "declined", "withdrawn"] as const;
 export type ProposalState = (typeof PROPOSAL_STATES)[number];
 export const proposeStandardInput = z
@@ -1011,7 +1018,7 @@ export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 export type Severity = (typeof SEVERITIES)[number];
 export type SeverityCounts = Record<Severity, number>;
 export type ScanCounts = SeverityCounts & { opened: number; resolved: number };
-export type FindingCategory = "secrets" | "dependencies" | "code" | "config";
+export type FindingCategory = "secrets" | "dependencies" | "code" | "config" | "standards";
 /**
  * Whether a problem can affect the app that people use: "live" when it may, "dev" when only building and
  * testing touch it, null when Palouse can't tell. It never changes the severity, and null is treated as live.
@@ -1083,6 +1090,7 @@ export type AddedFinding = Pick<
   message: string;
   snippet: { startLine: number; text: string } | null;
   link: string | null;
+  standard: StandardRef | null;
 };
 export type Scan = ScanSummary & {
   app: PersonRef;
@@ -1223,8 +1231,18 @@ export type Finding = {
  */
 /** `waived` and `false_positive` are what a reviewer said, for as long as that stands. The code still has the problem. */
 export type FindingState = "open" | "ruled_out" | "waived" | "false_positive" | "resolved" | "cleared";
-export type FindingEventType = "opened" | "resolved" | "reopened" | "ruled_out" | "cleared" | RuledOutDecision;
+export type FindingEventType =
+  | "opened"
+  | "resolved"
+  | "reopened"
+  | "ruled_out"
+  | "cleared"
+  /** The policy it broke was changed or removed, or isn't for this app anymore. Nobody knows if the code changed. */
+  | "policy_changed"
+  | RuledOutDecision;
 export type FindingDetail = Finding & {
+  /** The policy it breaks, as it was when the scan ran. `live` is null when that was deleted. */
+  standard: (StandardRef & { title: string; live: number | null }) | null;
   review: FindingReview | null;
   /** What a reviewer said about the AI review ruling it out. Null when nobody has, or when there's nothing to answer. */
   decision: { answer: RuledOutDecision; by: string; at: string } | null;
