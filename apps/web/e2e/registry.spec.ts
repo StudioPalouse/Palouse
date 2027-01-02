@@ -851,6 +851,17 @@ test("move between organizations", async ({ page }, info) => {
   const pick = page.getByRole("main").getByLabel("Switch organization");
   await check(page);
   await page.screenshot({ path: `test-results/shots/${info.project.name}-switch.png` });
+  // A desktop has a button for each one, left of the menu.
+  const rail = page.getByRole("navigation", { name: "Organizations" });
+  if (info.project.name === "phone") await expect(rail).toBeHidden();
+  else {
+    await expect(rail.getByRole("link", { name: "Ridgeline Freight" })).toHaveAttribute("aria-current", "true");
+    await rail.getByRole("link", { name: "Ridgeline Labs" }).click();
+    await expect(page).toHaveURL(/\/labs$/);
+    await expect(rail.getByRole("link", { name: "Ridgeline Labs" })).toHaveAttribute("aria-current", "true");
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "Ridgeline Freight", level: 1 })).toBeVisible();
+  }
   await pick.selectOption("Ridgeline Labs");
   await expect(page.getByRole("heading", { name: "Add your first app" })).toBeVisible();
   await expect(page).toHaveURL(/\/labs$/);
@@ -960,7 +971,9 @@ test("sign out, and get sent to sign in", async ({ browser }, info) => {
   await page.getByLabel("New password").fill("a long test password");
   await page.getByRole("button", { name: "Change password" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  // On a phone it's on the account page, and a desktop also has it at the bottom of the menu.
+  const from = info.project.name === "phone" ? page.getByRole("main") : page.getByRole("navigation", { name: "Main" });
+  await from.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/sign-in$/);
   await context.close();
 });

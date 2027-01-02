@@ -126,7 +126,11 @@ The menu has the same areas whatever is on. An item shows when its module is on,
 | Build | Apps, Findings, Policies |
 | Manage | Systems, with AI tools under it, then Artifacts, Services, Vendors, Use cases. All are modules |
 | Organization | Teams (any module), People, Settings |
-| At the bottom | Switch organization, User settings |
+| At the bottom | User settings, Sign out |
+
+The name of an area opens and closes it, and the browser remembers that. A closed area still shows the page the person is on, and how many things wait for them in what it hides. Shrunk to icons, the menu shows every area with a line between them, because there's no name to open one by.
+
+Someone in more than one organization gets a narrow rail left of the menu, with a button for each. On a phone they switch on the More page or in User settings.
 
 **People** has two parts: everyone who's listed, and the members who can sign in. With every module off there are only members.
 
@@ -137,7 +141,7 @@ The menu has the same areas whatever is on. An item shows when its module is on,
 | None | Apps, Findings, Requests, People, Activity (admins and reviewers), Account |
 | Any | Home, Apps, Findings, Systems (if on), Requests, More |
 
-**More** is a page that lists everything else under the same headings as the sidebar.
+**More** is a page that lists everything else under the same headings as the sidebar, with Sign out at the end.
 
 - **Search** opens from the page header, beside notifications, on every size. It covers apps, findings, requests, systems, services, vendors, people, teams, use cases, artifacts and incidents, and only what the person may open.
 - **Owners who leave:** when an admin removes a member, Palouse keeps the date and shows the apps they own, so the admin can hand them over right there or skip it. Other admins are told how many still need an owner, and Apps has a filter for them. Someone who left the company and wasn't removed here can't be told apart yet.

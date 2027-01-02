@@ -9,6 +9,7 @@ import {
   moreGroups,
   PageHeader,
   useMe,
+  useSignOut,
   useWaitingApprovals,
   useWaitingSystems,
   useWaitingWaivers,
@@ -357,6 +358,7 @@ function Checklist({ steps, withoutOwner }: GettingStarted) {
 /** On phones, where the bar has no room for everything. */
 export function More() {
   const { org } = useMe();
+  const signOut = useSignOut();
   return (
     <>
       <PageHeader title="More" sub={`Everything else in ${org.name}.`} />
@@ -368,6 +370,9 @@ export function More() {
           ))}
         </LinkGroup>
       ))}
+      <button type="button" className="btn self-start" onClick={signOut}>
+        Sign out
+      </button>
     </>
   );
 }

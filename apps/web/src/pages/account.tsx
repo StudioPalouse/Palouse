@@ -1,10 +1,10 @@
 import { needsTwoStep, PASSWORD_MIN } from "@palouse/schemas";
 import { Alert, TextField } from "@palouse/ui";
 import { useMutation } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { api, currentOrg, queryClient } from "../api.ts";
+import { Link } from "@tanstack/react-router";
+import { api } from "../api.ts";
 import { ROLE_LABEL } from "../format.ts";
-import { PageHeader, useMe } from "../layout.tsx";
+import { PageHeader, useMe, useSignOut } from "../layout.tsx";
 import { YourAgents } from "./agents.tsx";
 import { Policies, SwitchOrganization } from "./organization.tsx";
 import { YourTokens } from "./tokens.tsx";
@@ -12,20 +12,11 @@ import { TwoStep } from "./two-step.tsx";
 
 export function Account() {
   const { user, org, organizations } = useMe();
-  const navigate = useNavigate();
+  const signOut = useSignOut();
   return (
     <>
       <PageHeader title="User settings" sub={user.email}>
-        <button
-          type="button"
-          className="btn"
-          onClick={async () => {
-            await api.signOut();
-            currentOrg.clear();
-            queryClient.clear();
-            await navigate({ to: "/sign-in" });
-          }}
-        >
+        <button type="button" className="btn" onClick={signOut}>
           Sign out
         </button>
       </PageHeader>

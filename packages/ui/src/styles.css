@@ -219,8 +219,50 @@
     line-height: 20px;
     text-align: center;
   }
+  /* The name of an area, a line, and what opens or closes it. */
   .nav-group {
-    padding: 12px 12px 4px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    margin-top: 6px;
+    padding: 0 12px;
+    border-radius: var(--radius-control);
+    color: var(--onNightMuted);
+    text-align: left;
+    cursor: pointer;
+  }
+  .nav-group:hover {
+    color: var(--onNight);
+  }
+  .nav-group .nav-count {
+    margin-left: 0;
+  }
+  .nav-line {
+    flex: 1;
+    border-top: 1px solid var(--nightLine);
+  }
+  .nav-org {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--nightLine);
+    border-radius: var(--radius-control);
+    color: var(--onNightMuted);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .nav-org:hover {
+    border-color: var(--onNightMuted);
+    color: var(--onNight);
+  }
+  .nav-org[aria-current] {
+    border-color: var(--wheat);
+    background: var(--nightRaised);
+    color: var(--onNight);
   }
   /* A part of the item above it. */
   .nav-part {
@@ -242,9 +284,10 @@
       padding: 0;
     }
     .nav-group {
-      position: relative;
+      min-height: 0;
       margin: 8px;
       padding: 0;
+      border-radius: 0;
       border-top: 1px solid var(--nightLine);
     }
     .nav-count {
