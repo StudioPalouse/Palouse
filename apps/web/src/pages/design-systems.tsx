@@ -114,7 +114,7 @@ export function NewDesignSystem() {
           <SelectField
             label="Start with"
             name="start"
-            hint="The starter set has neutral colors for light and dark, sizes and ten rules. Change whatever you like."
+            hint="The starter set has neutral colors for light and dark, sizes, ten rules and ten components in words. Change whatever you like."
           >
             <option value="starter">A starter set</option>
             <option value="empty">Nothing</option>
@@ -246,6 +246,7 @@ function Draft({ page: d, draft }: { page: DesignSystemPage; draft: NonNullable<
 }
 
 const valuesOf = (t: DesignToken) => (t.dark === null ? t.value : `${t.value}, dark ${t.dark}`);
+const KIND_LABEL = { added: "Added", changed: "Changed", removed: "Removed" };
 function Changes({ changes: c }: { changes: DesignChanges }) {
   const more = (b: DesignToken, a: DesignToken) =>
     [
@@ -278,11 +279,15 @@ function Changes({ changes: c }: { changes: DesignChanges }) {
         {(["added", "changed", "removed"] as const).flatMap((kind) =>
           c.images[kind].map((i) => (
             <li key={`${i.name} ${i.theme}`} className="[overflow-wrap:anywhere]">
-              <strong className="font-semibold">
-                {{ added: "Added", changed: "Changed", removed: "Removed" }[kind]}
-              </strong>{" "}
-              the file {i.name}
+              <strong className="font-semibold">{KIND_LABEL[kind]}</strong> the file {i.name}
               {i.theme !== "any" && `, ${THEME_LABEL[i.theme].toLowerCase()}`}
+            </li>
+          )),
+        )}
+        {(["added", "changed", "removed"] as const).flatMap((kind) =>
+          c.components[kind].map((name) => (
+            <li key={`component ${name}`} className="[overflow-wrap:anywhere]">
+              <strong className="font-semibold">{KIND_LABEL[kind]}</strong> the component {name}
             </li>
           )),
         )}
@@ -340,7 +345,7 @@ export const Picture = ({ systemId, image }: { systemId: string; image: Pick<Des
   </span>
 );
 
-function Content({ id, content: { tokens, rules, images } }: { id: string; content: DesignSystemContent }) {
+function Content({ id, content: { tokens, rules, images, components } }: { id: string; content: DesignSystemContent }) {
   const of = (type: TokenType) => tokens.filter((t) => t.type === type);
   return (
     <>
@@ -366,6 +371,29 @@ function Content({ id, content: { tokens, rules, images } }: { id: string; conte
                 </a>
                 {i.theme !== "any" && <span className="small muted">{THEME_LABEL[i.theme]}</span>}
                 {i.purpose && <span className="small [overflow-wrap:anywhere]">{i.purpose}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {components.length > 0 && (
+        <section className="card flex flex-col gap-4 p-5" aria-label="Components">
+          <h2>Components</h2>
+          <ul className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+            {components.map((c) => (
+              <li key={c.name} className="flex min-w-0 flex-col gap-0.5 [overflow-wrap:anywhere]">
+                <h3 className="font-semibold">{c.name}</h3>
+                <p>{c.purpose}</p>
+                {c.avoid && (
+                  <p>
+                    <strong className="font-semibold">When not to use it:</strong> {c.avoid}
+                  </p>
+                )}
+                {c.replaces && (
+                  <p className="small muted">
+                    Instead of a plain <code className={mono}>{c.replaces}</code>
+                  </p>
+                )}
               </li>
             ))}
           </ul>
